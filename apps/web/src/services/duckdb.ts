@@ -222,7 +222,16 @@ export async function loadSQLiteBuffer(fileName: string, buffer: Uint8Array): Pr
     } catch (_) {}
 
     await conn.query(`ATTACH '${fileName}' AS ${schemaName} (TYPE SQLITE);`);
-    await conn.query(`USE ${schemaName};`);
+    try {
+      const tablesRes = await conn.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = '${schemaName}'`);
+      const tables = tablesRes.toArray().map((r: any) => r.toJSON().table_name);
+      for (const t of tables) {
+        if (t) {
+          await conn.query(`CREATE OR REPLACE TABLE main."${t}" AS SELECT * FROM ${schemaName}."${t}";`);
+        }
+      }
+      await conn.query(`USE main;`);
+    } catch (_) {}
     return schemaName;
   } catch (attachErr) {
     console.warn('SQLite scanner attach failed, falling back to direct table copy:', attachErr);

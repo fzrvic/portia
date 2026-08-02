@@ -14,11 +14,12 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use models::{DataEnvironment, QueryEngine, QueryExecutionEvent, Storage, User, Workspace};
 use routes::{
     create_data_environment_handler, create_query_execution_handler,
-    create_workspace_dataset_handler, create_workspace_handler,
+    create_workspace_dataset_handler, create_workspace_handler, download_dataset_handler,
     execute_sqlite_environment_query_handler, get_me_handler,
     get_sqlite_environment_schema_handler, get_workspace_details_handler,
     list_data_environments_handler, list_workspace_datasets_handler,
-    list_workspace_executions_handler, list_workspaces_handler, ws_handler,
+    list_workspace_executions_handler, list_workspaces_handler, load_environment_dataset_handler,
+    ws_handler,
 };
 
 pub struct AppState {
@@ -74,6 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route("/api/auth/me", get(get_me_handler))
+        .route("/api/datasets/:dataset_id/download", get(download_dataset_handler))
         .route(
             "/api/workspaces",
             get(list_workspaces_handler).post(create_workspace_handler),
@@ -90,6 +92,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/workspaces/:id/environments/:env_id/schema",
             get(get_sqlite_environment_schema_handler),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/load-dataset",
+            axum::routing::post(load_environment_dataset_handler),
         )
         .route(
             "/api/workspaces/:id/environments/:env_id/query",

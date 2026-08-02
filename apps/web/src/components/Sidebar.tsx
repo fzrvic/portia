@@ -86,16 +86,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           <Database className="w-3.5 h-3.5" />
-          Data Sources
+          Select Dataset
         </button>
       </div>
 
-      {/* TAB 1: DATA SOURCES */}
+      {/* TAB 1: SELECT DATASET */}
       {activeTab === 'sources' && (
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
             <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-              Pre-loaded SQLite Sample Databases
+              Available Datasets Catalog
             </h3>
             <div className="space-y-2">
               {SAMPLE_DATASETS.map((ds) => {
@@ -103,7 +103,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <div
                     key={ds.id}
-                    onClick={() => !isLoadingDataset && onSelectDataset(ds.id)}
+                    onClick={() => {
+                      if (!isLoadingDataset) {
+                        onSelectDataset(ds.id);
+                        setActiveTab('schema');
+                      }
+                    }}
                     className={`p-3 rounded-lg border transition cursor-pointer ${
                       isActive
                         ? 'bg-cyan-950/40 border-cyan-500/50 shadow-md shadow-cyan-950/30'
@@ -117,15 +122,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </div>
                       {isActive && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                          ACTIVE
+                          LOADED
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed mb-2">{ds.description}</p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/60">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">
                       <span>{ds.tableCount} Tables</span>
                       <span>~{ds.estimatedRows} Rows</span>
-                      <span className="text-cyan-400 font-medium">1-Click Load</span>
+                      <span className="text-cyan-400 font-semibold">DataLoader</span>
                     </div>
                   </div>
                 );

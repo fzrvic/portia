@@ -183,6 +183,36 @@ export async function queryBackendSqlite(
   }
 }
 
+export async function downloadDatasetFile(datasetId: string): Promise<ArrayBuffer | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/datasets/${datasetId}/download`);
+    if (!res.ok) return null;
+    return await res.arrayBuffer();
+  } catch (err) {
+    console.warn(`Failed to download dataset '${datasetId}':`, err);
+    return null;
+  }
+}
+
+export async function loadDatasetIntoEnvironment(
+  workspaceId: string,
+  envId: string,
+  datasetId: string
+): Promise<{ success: boolean; dataset_id: string; db_path: string } | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/load-dataset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataset_id: datasetId }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error(`Failed to load dataset '${datasetId}' into environment:`, err);
+    return null;
+  }
+}
+
 export async function fetchQueryExecutions(workspaceId: string): Promise<QueryExecutionRecord[]> {
   try {
     const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/executions`);

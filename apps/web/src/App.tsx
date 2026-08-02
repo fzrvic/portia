@@ -8,6 +8,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { LoadingProgressOverlay } from './components/LoadingProgressOverlay';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
+import { DatasetLoadingOverlay } from './components/DatasetLoadingOverlay';
 import {
   initDuckDB,
   executeQuery,
@@ -25,6 +26,7 @@ import {
   fetchEnvironmentSchema,
   createDataEnvironment,
   queryBackendSqlite,
+  loadDatasetIntoEnvironment,
 } from './services/api';
 import type { Workspace, QueryExecutionRecord, DataEnvironment } from './services/api';
 import { telemetryWs } from './services/telemetryWs';
@@ -241,13 +243,23 @@ export function App() {
     }
   }, [activeEnvironment, refreshSchema]);
 
+  const [datasetLoadingMsg, setDatasetLoadingMsg] = useState('DataLoader: Loading dataset into Data Repository...');
+
   const handleSelectDataset = async (datasetId: string) => {
     setIsLoadingDataset(true);
     const ds = SAMPLE_DATASETS.find((d) => d.id === datasetId);
     if (ds) {
       setActiveDatasetId(datasetId);
       setActiveDatasetName(ds.name);
-      await loadSampleDataset(datasetId);
+
+      if (activeEnvironment?.provider_type === 'SQLITE' && activeWorkspace) {
+        setDatasetLoadingMsg(`DataLoader: Provisioning '${ds.name}' into backend Data Repository...`);
+        await loadDatasetIntoEnvironment(activeWorkspace.id, activeEnvironment.id, datasetId);
+      } else {
+        setDatasetLoadingMsg(`DataLoader: Downloading '${ds.name}' binary from Data Source into VFS...`);
+        await loadSampleDataset(datasetId);
+      }
+
       await refreshSchema();
 
       if (datasetId === 'chinook') {
@@ -466,6 +478,13 @@ export function App() {
         onSelectEnvironment={(env) => setActiveEnvironment(env)}
         onCreateEnvironment={handleCreateDataEnvironment}
         onClose={() => setIsEnvSelectorOpen(false)}
+      />
+
+      {/* Dataset DataLoader Loading Progress Overlay */}
+      <DatasetLoadingOverlay
+        isLoading={isLoadingDataset}
+        datasetName={activeDatasetName}
+        loadingMessage={datasetLoadingMsg}
       />
 
       {/* WASM Download & Loading Progress Overlay */}

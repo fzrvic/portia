@@ -11,6 +11,7 @@ use futures_util::{SinkExt, StreamExt};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use serde::Deserialize;
 use crate::models::{
     CreateDatasetReq, CreateEnvironmentReq, CreateWorkspaceReq, DataEnvironment, Dataset,
     ExecuteSqliteReq, QueryEngine, QueryExecution, QueryExecutionEvent, Storage, User, Workspace,
@@ -315,6 +316,108 @@ async fn handle_ws_socket(socket: WebSocket, workspace_id: Uuid, state: Arc<AppS
         _ = (&mut send_task) => recv_task.abort(),
         _ = (&mut recv_task) => send_task.abort(),
     };
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoadDatasetReq {
+    pub dataset_id: String,
+}
+
+/// GET /api/datasets/:dataset_id/download - Download raw dataset .sqlite file bytes
+pub async fn download_dataset_handler(
+    Path(dataset_id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let p1 = format!("./data/templates/{}.db", dataset_id);
+    let p2 = format!("./apps/api/data/templates/{}.db", dataset_id);
+
+    let path = if std::path::Path::new(&p1).exists() {
+        p1
+    } else if std::path::Path::new(&p2).exists() {
+        p2
+    } else {
+        return Err((StatusCode::NOT_FOUND, format!("Dataset template '{}' not found", dataset_id)));
+    };
+
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    };
+
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/x-sqlite3"),
+    );
+    let disposition = format!("attachment; filename=\"{}.sqlite\"", dataset_id);
+    if let Ok(val) = axum::http::HeaderValue::from_str(&disposition) {
+        headers.insert(axum::http::header::CONTENT_DISPOSITION, val);
+    }
+
+    Ok((headers, bytes))
+}
+
+/// POST /api/workspaces/:id/environments/:env_id/load-dataset - DataLoader provisions dataset into Data Repository
+pub async fn load_environment_dataset_handler(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, env_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<LoadDatasetReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let env = sqlx::query_as::<_, DataEnvironment>(
+        "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(env_id)
+    .bind(workspace_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let env = match env {
+        Some(e) => e,
+        None => return Err((StatusCode::NOT_FOUND, "Data Environment not found".to_string())),
+    };
+
+    if env.provider_type != "SQLITE" {
+        return Err((StatusCode::BAD_REQUEST, "Environment is not a backend SQLite provider".to_string()));
+    }
+
+    let env_uuid = env.config.get("env_uuid")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&env.id.to_string())
+        .to_string();
+
+    let target_dir = format!("./data/env_storage/{}", env_uuid);
+    let _ = std::fs::create_dir_all(&target_dir);
+
+    let p1 = format!("./data/templates/{}.db", payload.dataset_id);
+    let p2 = format!("./apps/api/data/templates/{}.db", payload.dataset_id);
+    let template_path = if std::path::Path::new(&p1).exists() { p1 } else { p2 };
+
+    let target_file = format!("{}/{}.db", target_dir, payload.dataset_id);
+
+    if std::path::Path::new(&template_path).exists() {
+        let _ = std::fs::copy(&template_path, &target_file);
+    } else if !std::path::Path::new(&target_file).exists() {
+        let _ = rusqlite::Connection::open(&target_file);
+    }
+
+    let mut new_config = env.config.clone();
+    new_config["db_path"] = serde_json::json!(target_file);
+    new_config["active_dataset_id"] = serde_json::json!(payload.dataset_id);
+
+    let _updated_env = sqlx::query_as::<_, DataEnvironment>(
+        "UPDATE data_environments SET config = $1 WHERE id = $2 RETURNING *"
+    )
+    .bind(&new_config)
+    .bind(env_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "dataset_id": payload.dataset_id,
+        "db_path": target_file
+    })))
 }
 
 /// GET /api/workspaces/:id/environments - List data environments for workspace
