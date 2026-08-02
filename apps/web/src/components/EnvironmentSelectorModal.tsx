@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cpu, Server, Check, Plus, Folder } from 'lucide-react';
+import { Cpu, Server, Check, Plus } from 'lucide-react';
 import type { DataEnvironment } from '../services/api';
 
 interface EnvironmentSelectorModalProps {
@@ -21,15 +21,13 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
 }) => {
   const [isCreatingSqlite, setIsCreatingSqlite] = useState(false);
   const [envName, setEnvName] = useState('');
-  const [selectedDataset, setSelectedDataset] = useState('chinook');
-  const [dbPath, setDbPath] = useState('');
 
   if (!isOpen) return null;
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (envName.trim()) {
-      onCreateEnvironment(envName.trim(), 'SQLITE', selectedDataset, dbPath.trim());
+      onCreateEnvironment(envName.trim(), 'SQLITE');
       setEnvName('');
       setIsCreatingSqlite(false);
     }
@@ -143,42 +141,19 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
               <form onSubmit={handleCreateSubmit} className="bg-slate-900 p-4 rounded-xl border border-slate-800 space-y-3">
                 <h4 className="text-xs font-bold text-slate-200 m-0">Add Backend SQLite Environment</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="text-[11px] text-slate-400 block mb-1">Environment Name</label>
                     <input
                       type="text"
-                      placeholder="e.g. Chinook SQLite DB"
+                      placeholder="e.g. Analytics Data Repository (SQLite)"
                       value={envName}
                       onChange={(e) => setEnvName(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
                       required
                     />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Dataset Template</label>
-                    <select
-                      value={selectedDataset}
-                      onChange={(e) => setSelectedDataset(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                    >
-                      <option value="chinook">Chinook Music Store</option>
-                      <option value="northwind">Northwind Traders</option>
-                      <option value="ecommerce">Global E-Commerce Analytics</option>
-                      <option value="custom">Empty / Custom Upload</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Custom File Path (Optional)</label>
-                    <div className="relative">
-                      <Folder className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
-                      <input
-                        type="text"
-                        placeholder="Auto-generated in UUID folder"
-                        value={dbPath}
-                        onChange={(e) => setDbPath(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                      />
-                    </div>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Provisions a new isolated Data Repository root directory (`./data/env_storage/&lt;uuid&gt;/`) on the backend.
+                    </p>
                   </div>
                 </div>
 
