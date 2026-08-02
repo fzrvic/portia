@@ -1,62 +1,98 @@
-# LearnSQL Monorepo 🚀
+# LearnSQL
 
-Enterprise interactive SQL learning workbench powered by **React**, **TypeScript**, **DuckDB WebAssembly**, **Axum (Rust)**, and **PostgreSQL**.
+An interactive SQL workbench for exploring sample databases. The React client provides a Monaco-based editor, schema browser, results view, dataset picker, and query history. Query execution is owned by the backend: the browser submits SQL to the selected remote environment and receives its results and telemetry.
 
----
+## What is in this repository
 
-## 🏗 Monorepo Architecture
+| Area | Technology | Responsibility |
+| --- | --- | --- |
+| `apps/web` | React 19, TypeScript, Vite, Monaco | The browser UI and API/WebSocket client. |
+| `apps/api` | Rust, Axum, SQLx, SQLite, DuckDB | Remote-environment API, backend SQL execution, database migrations, and telemetry WebSocket. |
+| `apps/api/migrations` | PostgreSQL SQL | Schema for users, workspaces, engines, storage, environments, datasets, and query executions. |
+| `docker-compose.yml` | Docker Compose, PostgreSQL 16 | Local PostgreSQL plus production-style API and static-web containers. |
 
-```text
-learnSQL/
-├── apps/
-│   ├── web/                # React 19 + TypeScript + Vite + Monaco Editor Frontend
-│   │   ├── src/
-│   │   │   ├── components/  # SqlEditor, ResultsViewer, Sidebar, WorkspaceSelector, QueryHistoryDrawer
-│   │   │   ├── services/    # duckdb.ts, sampleData.ts, api.ts, telemetryWs.ts
-│   │   │   └── App.tsx
-│   │   └── package.json
-│   │
-│   └── api/                # Axum + SQLx + Tokio Async Rust Backend
-│       ├── migrations/     # 0001_initial_schema.sql (PostgreSQL DDL)
-│       ├── src/
-│       │   ├── models.rs   # User, Workspace, QueryEngine, Storage, Dataset, QueryExecution
-│       │   ├── routes.rs   # REST API & WebSocket Real-time Telemetry Stream
-│       │   └── main.rs
-│       └── Cargo.toml
-│
-├── docker-compose.yml      # PostgreSQL 16 Database Service
-├── package.json            # Monorepo Workspace scripts
-└── README.md
+The API seeds a development user, a default workspace, and DuckDB/SQLite data environments on its first connection to an empty PostgreSQL database.
+
+## Prerequisites
+
+- Node.js 20+ and npm
+- Rust toolchain with Cargo
+- Python 3 (to generate the sample SQLite files)
+- Docker and Docker Compose (for PostgreSQL or the containerized stack)
+
+## Run locally
+
+Install the web dependencies once:
+
+```bash
+npm install
 ```
 
----
+Generate the three backend sample databases. Run this from `apps/api` so the files are placed where the API expects them:
 
-## 🗄 Domain Entities & Relationships
+```bash
+cd apps/api
+python3 seed_all_datasets.py
+cd ../..
+```
 
-- **User**: System user account (`id`, `email`, `name`). A user can own multiple workspaces.
-- **Workspace**: Isolated workspace environment (`id`, `user_id`, `name`, `slug`).
-- **QueryEngine**: Execution engine associated with a workspace (`DUCKDB_WASM`, `PRESTO`, etc.).
-- **Storage**: Storage unit connected 1-to-1 with a QueryEngine (`LOCAL_VFS`, `S3`, etc.).
-- **Dataset**: Registered dataset in a workspace (`SQLITE`, `CSV`).
-- **QueryExecution**: Unique SQL execution record with UUID, SQL text, execution status (`RUNNING`, `COMPLETED`, `FAILED`), latency (`ms`), row count, and error diagnostics. Broadcasted in real-time over WebSockets to `apps/api` and persisted in PostgreSQL.
+Start PostgreSQL, then run the API and web app in separate terminals:
 
----
-
-## 🚀 Quick Start Guide
-
-### 1. Start PostgreSQL Database
 ```bash
 npm run db:up
-```
-
-### 2. Start Rust Backend API (`apps/api`)
-```bash
 npm run dev:api
-```
-*Axum REST API listening at `http://localhost:4000`, WebSockets at `ws://localhost:4000/ws/workspaces/:id`*
-
-### 3. Start React Frontend Web App (`apps/web`)
-```bash
 npm run dev:web
 ```
-*Frontend running live at `http://localhost:5173`*
+
+Open <http://localhost:5173>. The API listens at <http://localhost:4000> and exposes workspace telemetry at `ws://localhost:4000/ws/workspaces/:workspace_id`.
+
+The default local PostgreSQL connection is:
+
+```text
+postgres://learnsql:learnsql_password@localhost:5432/learnsql_db
+```
+
+Set `DATABASE_URL` before starting the API to use a different PostgreSQL instance. The API runs migrations automatically.
+
+### Containerized stack
+
+To build and start PostgreSQL, the API, and the web server together:
+
+```bash
+docker-compose up --build
+```
+
+The web container is served at <http://localhost:5173>, and the API at <http://localhost:4000>. Stop the stack with `npm run db:down` (this removes the Compose resources but retains the named PostgreSQL volume).
+
+> **Sample-data note:** SQLite template files are intentionally ignored by Git and are not copied into the API image. Generate them as above for local development. A container build that needs backend sample datasets must supply `apps/api/data/templates/*.db` as a build/runtime asset.
+
+## Query architecture
+
+1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
+2. Load a sample dataset—Chinook, Northwind, or E-commerce—into that environment's backend data repository.
+3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The frontend sends it to the API; the selected backend environment executes it and returns the result.
+4. The browser sends query status updates over WebSocket. The API persists execution history in PostgreSQL and broadcasts updates to clients subscribed to that workspace.
+
+The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in local development; in a deployment, this storage belongs to the API runtime. The ongoing architecture migration removes browser-side DuckDB-WASM execution and local client-side database loading. Do not add new features that rely on either path.
+
+## API documentation
+
+The README documents system behavior and how to run it, not a hand-maintained endpoint reference. As the backend contract settles, publish an OpenAPI specification and serve Swagger UI from the API; that provides an executable, versioned API reference without duplicating routes here.
+
+## Useful commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev:web` | Start the Vite development server. |
+| `npm run build:web` | Type-check and build the web app. |
+| `npm run dev:api` | Run the Axum API from `apps/api`. |
+| `npm run build:api` | Build the API release binary. |
+| `npm run db:up` | Start only PostgreSQL in the background. |
+| `npm run db:down` | Stop the Compose stack. |
+
+## Development notes
+
+- Local generated databases (`*.db`) and build outputs are ignored. Re-run `seed_all_datasets.py` after deleting the API data directory.
+- `npm run db:down` does not delete `postgres_data`. To reset the database completely, explicitly remove that named Docker volume after stopping the stack.
+- The frontend currently targets `localhost:4000` directly. Deployments on another host need a matching API URL and WebSocket endpoint configuration.
+- DuckDB-WASM-related frontend code is transitional compatibility code, not part of the target execution architecture.

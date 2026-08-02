@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, Table, Code2, RefreshCw } from 'lucide-react';
-import type { QueryResult } from '../services/duckdb';
+import type { QueryResult } from '../services/api';
 
 interface SamplePreviewModalProps {
   tableName: string | null;
@@ -61,7 +61,7 @@ export const SamplePreviewModal: React.FC<SamplePreviewModalProps> = ({
           {isLoading ? (
             <div className="flex flex-col items-center justify-center h-48 text-slate-400 text-xs gap-2">
               <RefreshCw className="w-5 h-5 text-cyan-400 animate-spin" />
-              <span>Fetching sample data from DuckDB WASM...</span>
+              <span>Fetching sample data from the remote environment...</span>
             </div>
           ) : !sampleData || sampleData.rows.length === 0 ? (
             <div className="text-center p-8 text-slate-500 text-xs">

@@ -1,15 +1,11 @@
 import React from 'react';
-import { Database, Cpu, Moon, Sun, HelpCircle, Upload, CheckCircle2, AlertCircle, RefreshCw, History } from 'lucide-react';
-import type { InitProgress } from '../services/duckdb';
+import { Database, Cpu, Moon, Sun, HelpCircle, CheckCircle2, AlertCircle, History } from 'lucide-react';
 import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
 import { Server } from 'lucide-react';
 
 interface NavbarProps {
   currentDbName: string;
-  isEngineReady: boolean;
-  isInitializing: boolean;
-  progress: InitProgress | null;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
   activeEnvironment: DataEnvironment | null;
@@ -20,14 +16,10 @@ interface NavbarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
-  onFileUpload: (file: File) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentDbName,
-  isEngineReady,
-  isInitializing,
-  progress,
   workspaces,
   activeWorkspace,
   activeEnvironment,
@@ -38,17 +30,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   theme,
   onToggleTheme,
   onOpenShortcuts,
-  onFileUpload,
 }) => {
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      onFileUpload(e.target.files[0]);
-      e.target.value = '';
-    }
-  };
-
   return (
     <header className="h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none">
       {/* Brand logo, Workspace selector & Active Environment Badge */}
@@ -63,10 +45,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 LearnSQL Workbench
               </h1>
               <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded">
-                DuckDB WASM
+                Unified Remote Engine
               </span>
             </div>
-            <p className="text-xs text-slate-400 m-0">Interactive In-Browser SQL Engine</p>
+            <p className="text-xs text-slate-400 m-0">Interactive SQL Workbench</p>
           </div>
         </div>
 
@@ -96,7 +78,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
       </div>
 
-      {/* Active Database Badge & Quick Upload */}
+      {/* Active Dataset Badge */}
       <div className="flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700/60 text-xs">
           <span className="text-slate-400">Active Dataset:</span>
@@ -106,22 +88,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </div>
 
-        <input
-          type="file"
-          ref={fileInputRef}
-          onChange={handleFileChange}
-          accept=".sqlite,.db,.sqlite3"
-          className="hidden"
-        />
-
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg border border-slate-700 transition flex items-center gap-1.5 text-xs font-medium cursor-pointer"
-          title="Upload local .sqlite or .db file"
-        >
-          <Upload className="w-3.5 h-3.5 text-cyan-400" />
-          <span className="hidden md:inline">Upload SQLite File</span>
-        </button>
       </div>
 
       {/* Status Bar & Action Controls */}
@@ -129,18 +95,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Engine status indicator */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/60 border border-slate-700/50 text-xs">
           <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-          {isInitializing ? (
-            <span className="text-amber-400 flex items-center gap-1 font-mono font-medium">
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              Loading WASM ({progress ? `${progress.percentage}%` : '...'})
-            </span>
-          ) : isEngineReady ? (
+          {activeEnvironment ? (
             <span className="text-emerald-400 flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Engine Ready
+              <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Remote Ready
             </span>
           ) : (
             <span className="text-rose-400 flex items-center gap-1">
-              <AlertCircle className="w-3 h-3" /> Offline
+              <AlertCircle className="w-3 h-3" /> Select Environment
             </span>
           )}
         </div>

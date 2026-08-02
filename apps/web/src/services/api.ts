@@ -50,11 +50,25 @@ export interface DataEnvironment {
   id: string;
   workspace_id: string;
   name: string;
-  provider_type: 'LOCAL' | 'SQLITE';
+  provider_type: 'DUCKDB' | 'SQLITE';
   engine_type: string;
   storage_type: string;
   config: { db_path?: string; [key: string]: any };
   created_at: string;
+}
+
+export interface TableSchema {
+  name: string;
+  rowCount: number;
+  columns: Array<{ name: string; type: string; primaryKey?: boolean }>;
+}
+
+export interface QueryResult {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  executionTimeMs: number;
+  rowCount: number;
+  error?: string;
 }
 
 export interface QueryExecutionRecord {
@@ -126,7 +140,7 @@ export async function fetchDataEnvironments(workspaceId: string): Promise<DataEn
 export async function fetchEnvironmentSchema(
   workspaceId: string,
   envId: string
-): Promise<any[]> {
+): Promise<TableSchema[]> {
   try {
     const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/schema`);
     if (!res.ok) return [];
@@ -140,7 +154,7 @@ export async function fetchEnvironmentSchema(
 export async function createDataEnvironment(
   workspaceId: string,
   name: string,
-  providerType: 'LOCAL' | 'SQLITE',
+  providerType: 'DUCKDB' | 'SQLITE',
   datasetId?: string,
   dbPath?: string
 ): Promise<DataEnvironment | null> {
@@ -162,11 +176,11 @@ export async function createDataEnvironment(
   }
 }
 
-export async function queryBackendSqlite(
+export async function queryEnvironment(
   workspaceId: string,
   envId: string,
   sqlText: string
-): Promise<{ columns: string[]; rows: any[]; executionTimeMs: number; rowCount: number; error?: string }> {
+): Promise<QueryResult> {
   try {
     const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/query`, {
       method: 'POST',

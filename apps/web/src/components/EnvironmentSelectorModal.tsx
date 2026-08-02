@@ -7,7 +7,7 @@ interface EnvironmentSelectorModalProps {
   environments: DataEnvironment[];
   activeEnvironment: DataEnvironment | null;
   onSelectEnvironment: (env: DataEnvironment) => void;
-  onCreateEnvironment: (name: string, providerType: 'LOCAL' | 'SQLITE', datasetId?: string, dbPath?: string) => void;
+  onCreateEnvironment: (name: string, providerType: 'DUCKDB' | 'SQLITE', datasetId?: string, dbPath?: string) => void;
   onClose: () => void;
 }
 
@@ -57,42 +57,9 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Preset Local DuckDB WASM option if list empty */}
-              {environments.length === 0 && (
-                <div
-                  onClick={() => {
-                    onSelectEnvironment({
-                      id: 'local-default',
-                      workspace_id: 'default',
-                      name: 'Local DuckDB WASM Environment',
-                      provider_type: 'LOCAL',
-                      engine_type: 'DUCKDB_WASM',
-                      storage_type: 'LOCAL_VFS',
-                      config: {},
-                      created_at: new Date().toISOString(),
-                    });
-                    onClose();
-                  }}
-                  className="p-4 rounded-xl border border-cyan-500/40 bg-cyan-950/30 hover:bg-cyan-900/30 transition cursor-pointer space-y-2 group"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Cpu className="w-4 h-4 text-cyan-400" />
-                      <span className="text-sm font-bold text-slate-100">Local DuckDB WASM</span>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                      CLIENT
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Client-side DuckDB WASM engine + In-Browser VFS storage. Zero backend execution required.
-                  </p>
-                </div>
-              )}
-
               {environments.map((env) => {
                 const isSelected = activeEnvironment?.id === env.id;
-                const isLocal = env.provider_type === 'LOCAL';
+                const isDuckDb = env.provider_type === 'DUCKDB';
 
                 return (
                   <div
@@ -109,7 +76,7 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        {isLocal ? (
+                        {isDuckDb ? (
                           <Cpu className="w-4 h-4 text-cyan-400" />
                         ) : (
                           <Server className="w-4 h-4 text-emerald-400" />
@@ -120,9 +87,9 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
                     </div>
 
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      {isLocal
-                        ? 'Client-side DuckDB WASM processing engine & In-Browser VFS storage.'
-                        : `Backend SQLite execution engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`}
+                      {isDuckDb
+                        ? `Remote DuckDB analytical processing engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`
+                        : `Remote SQLite transactional processing engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`}
                     </p>
 
                     <div className="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">

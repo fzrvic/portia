@@ -11,5 +11,8 @@
     "build:api": "cd apps/api && cargo build --release",
     "db:up": "docker-compose up -d postgres",
     "db:down": "docker-compose down"
+  },
+  "devDependencies": {
+    "playwright": "^1.62.1"
   }
 }

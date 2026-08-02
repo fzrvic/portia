@@ -1,0 +1,10 @@
+.git
+node_modules
+**/node_modules
+dist
+**/dist
+target
+**/target
+data
+**/data
+npm-debug.log*

@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ChevronDown,
   Eye,
-  FolderOpen,
   Music,
   ShoppingBag,
   BarChart2,
@@ -14,7 +13,7 @@ import {
   Code2
 } from 'lucide-react';
 import { SAMPLE_DATASETS } from '../services/sampleData';
-import type { TableSchema } from '../services/duckdb';
+import type { TableSchema } from '../services/api';
 
 interface SidebarProps {
   activeDatasetId: string;
@@ -23,7 +22,6 @@ interface SidebarProps {
   onSelectDataset: (id: string) => void;
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
-  onFileUpload: (file: File) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -33,7 +31,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectDataset,
   onPreviewTable,
   onInsertQuery,
-  onFileUpload,
 }) => {
   const [activeTab, setActiveTab] = useState<'sources' | 'schema'>('schema');
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
@@ -138,27 +135,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Custom SQLite File Upload */}
-          <div className="pt-3 border-t border-slate-800">
-            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-              Custom SQLite File
-            </h3>
-            <label className="border-2 border-dashed border-slate-700 hover:border-cyan-500/60 bg-slate-900/40 hover:bg-slate-800/40 rounded-lg p-4 flex flex-col items-center justify-center text-center cursor-pointer transition">
-              <FolderOpen className="w-6 h-6 text-cyan-400 mb-1" />
-              <span className="text-xs font-medium text-slate-200">Upload .sqlite or .db file</span>
-              <span className="text-[10px] text-slate-400 mt-0.5">Drag & drop or click to browse</span>
-              <input
-                type="file"
-                accept=".sqlite,.db,.sqlite3"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    onFileUpload(e.target.files[0]);
-                  }
-                }}
-              />
-            </label>
-          </div>
         </div>
       )}
 

@@ -12,7 +12,7 @@ import {
   ArrowDown,
   Table as TableIcon
 } from 'lucide-react';
-import type { QueryResult } from '../services/duckdb';
+import type { QueryResult } from '../services/api';
 
 interface ResultsViewerProps {
   result: QueryResult | null;
@@ -108,7 +108,7 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ result, isExecutin
     return (
       <div className="h-full bg-slate-950 flex flex-col items-center justify-center text-slate-400 text-xs gap-3">
         <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-        <span>Executing query in DuckDB WASM...</span>
+        <span>Executing query in the remote environment...</span>
       </div>
     );
   }

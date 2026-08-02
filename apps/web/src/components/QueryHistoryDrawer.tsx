@@ -118,7 +118,7 @@ export const QueryHistoryDrawer: React.FC<QueryHistoryDrawerProps> = ({
 
                     <div className="flex items-center gap-1 text-[10px] text-slate-500">
                       <Cpu className="w-3 h-3 text-purple-400" />
-                      DuckDB WASM Unit
+                      Remote Environment
                     </div>
                   </div>
                 </div>

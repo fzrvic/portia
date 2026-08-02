@@ -3,7 +3,7 @@ import Editor from '@monaco-editor/react';
 import type { OnMount } from '@monaco-editor/react';
 import { Play, Sparkles, Trash2, Code } from 'lucide-react';
 import { format } from 'sql-formatter';
-import type { TableSchema } from '../services/duckdb';
+import type { TableSchema } from '../services/api';
 
 interface SqlEditorProps {
   value: string;

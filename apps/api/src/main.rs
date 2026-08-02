@@ -1,5 +1,6 @@
 mod models;
 mod routes;
+mod storage;
 
 use axum::{
     routing::get,
@@ -165,23 +166,10 @@ async fn seed_default_data(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
         .fetch_one(pool)
         .await?;
 
-        // Seed 1: Local DuckDB WASM Data Environment
-        let _local_env = sqlx::query_as::<_, DataEnvironment>(
-            "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
-        )
-        .bind(workspace.id)
-        .bind("Local DuckDB WASM Environment")
-        .bind("LOCAL")
-        .bind("DUCKDB_WASM")
-        .bind("LOCAL_VFS")
-        .bind(serde_json::json!({"note": "Client-side processing engine & in-browser VFS storage"}))
-        .fetch_one(pool)
-        .await?;
-
-        // Seed 2: SQLite Backend Data Environment
-        let env_uuid = uuid::Uuid::new_v4();
-        let target_dir = format!("./data/env_storage/{}", env_uuid);
-        let _ = std::fs::create_dir_all(&target_dir);
+        // Seed 1: Remote DuckDB Engine Environment
+        let duckdb_env_uuid = uuid::Uuid::new_v4();
+        let duckdb_target_dir = format!("./data/env_storage/{}", duckdb_env_uuid);
+        let _ = std::fs::create_dir_all(&duckdb_target_dir);
 
         let template_p1 = "./data/templates/chinook.db";
         let template_p2 = "./apps/api/data/templates/chinook.db";
@@ -191,22 +179,50 @@ async fn seed_default_data(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
             template_p2
         };
 
-        let target_file = format!("{}/chinook.db", target_dir);
+        let duckdb_target_file = format!("{}/chinook.duckdb", duckdb_target_dir);
+        crate::storage::provision_environment_database(
+            "DUCKDB",
+            std::path::Path::new(template_path).exists().then(|| std::path::Path::new(template_path)),
+            std::path::Path::new(&duckdb_target_file),
+        )?;
+
+        let _duckdb_env = sqlx::query_as::<_, DataEnvironment>(
+            "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+        )
+        .bind(workspace.id)
+        .bind("DuckDB Engine Environment")
+        .bind("DUCKDB")
+        .bind("DUCKDB_FILE")
+        .bind("BACKEND_FILE")
+        .bind(serde_json::json!({
+            "db_path": duckdb_target_file,
+            "env_uuid": duckdb_env_uuid.to_string(),
+            "active_dataset_id": "chinook"
+        }))
+        .fetch_one(pool)
+        .await?;
+
+        // Seed 2: Remote SQLite Engine Environment
+        let sqlite_env_uuid = uuid::Uuid::new_v4();
+        let sqlite_target_dir = format!("./data/env_storage/{}", sqlite_env_uuid);
+        let _ = std::fs::create_dir_all(&sqlite_target_dir);
+
+        let sqlite_target_file = format!("{}/chinook.db", sqlite_target_dir);
         if std::path::Path::new(template_path).exists() {
-            let _ = std::fs::copy(template_path, &target_file);
+            let _ = std::fs::copy(template_path, &sqlite_target_file);
         }
 
         let _sqlite_env = sqlx::query_as::<_, DataEnvironment>(
             "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
         )
         .bind(workspace.id)
-        .bind("SQLite Backend Environment")
+        .bind("SQLite Engine Environment")
         .bind("SQLITE")
         .bind("SQLITE_FILE")
         .bind("BACKEND_FILE")
         .bind(serde_json::json!({
-            "db_path": target_file,
-            "env_uuid": env_uuid.to_string(),
+            "db_path": sqlite_target_file,
+            "env_uuid": sqlite_env_uuid.to_string(),
             "active_dataset_id": "chinook"
         }))
         .fetch_one(pool)

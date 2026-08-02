@@ -17,3 +17,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dotenvy = "0.15"
 futures-util = "0.3"
 rusqlite = { version = "0.31", features = ["bundled"] }
+duckdb = "~1.10505.0"

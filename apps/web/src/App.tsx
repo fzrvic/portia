@@ -5,19 +5,10 @@ import { SqlEditor } from './components/SqlEditor';
 import { ResultsViewer } from './components/ResultsViewer';
 import { SamplePreviewModal } from './components/SamplePreviewModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
-import { LoadingProgressOverlay } from './components/LoadingProgressOverlay';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
 import { DatasetLoadingOverlay } from './components/DatasetLoadingOverlay';
-import {
-  initDuckDB,
-  executeQuery,
-  getSchema,
-  getTableSample,
-  loadSQLiteBuffer,
-} from './services/duckdb';
-import type { TableSchema, QueryResult, InitProgress } from './services/duckdb';
-import { SAMPLE_DATASETS, loadSampleDataset } from './services/sampleData';
+import { SAMPLE_DATASETS } from './services/sampleData';
 import {
   fetchMe,
   createWorkspace,
@@ -25,20 +16,14 @@ import {
   fetchDataEnvironments,
   fetchEnvironmentSchema,
   createDataEnvironment,
-  queryBackendSqlite,
+  queryEnvironment,
   loadDatasetIntoEnvironment,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema } from './services/api';
 import { telemetryWs } from './services/telemetryWs';
 import type { QueryExecutionEvent } from './services/telemetryWs';
 
 export function App() {
-  const [isInitializing, setIsInitializing] = useState(true);
-  const [isEngineReady, setIsEngineReady] = useState(false);
-  const [initProgress, setInitProgress] = useState<InitProgress | null>(null);
-  const [initError, setInitError] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
-
   // Backend Workspace & Environment state
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
@@ -56,7 +41,7 @@ export function App() {
 
   // Editor and execution state
   const [sqlCode, setSqlCode] = useState<string>(
-    `-- Welcome to LearnSQL Workbench powered by DuckDB WASM!\n-- Write SQL queries below and press Ctrl+Enter (or click "Run Query")\n\nSELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;\n`
+    `-- Welcome to the LearnSQL remote workbench.\n-- Queries run in the selected backend environment. Press Ctrl+Enter (or click "Run Query").\n\nSELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;\n`
   );
 
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
@@ -74,30 +59,6 @@ export function App() {
   // Vertical split ratio for editor & results (in percentage)
   const [editorHeightPercent, setEditorHeightPercent] = useState(45);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
-
-  // Setup DuckDB WASM Engine with real-time download progress tracking
-  const setupEngine = useCallback(async () => {
-    try {
-      setIsInitializing(true);
-      setInitError(null);
-
-      await initDuckDB((prog) => {
-        setInitProgress(prog);
-      });
-
-      setIsEngineReady(true);
-      await handleSelectDataset('chinook');
-    } catch (err: any) {
-      console.error('Engine startup error:', err);
-      setInitError(err?.message || String(err));
-    } finally {
-      setIsInitializing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    setupEngine();
-  }, [setupEngine]);
 
   // Connect to backend API & WebSocket telemetry
   useEffect(() => {
@@ -117,23 +78,7 @@ export function App() {
         setExecutions(history);
         setEnvironments(envs);
 
-        if (envs.length > 0) {
-          setActiveEnvironment(envs[0]);
-        } else {
-          // Default local environment fallback
-          const defaultLocalEnv: DataEnvironment = {
-            id: 'local-default',
-            workspace_id: defaultWs.id,
-            name: 'Local DuckDB WASM Environment',
-            provider_type: 'LOCAL',
-            engine_type: 'DUCKDB_WASM',
-            storage_type: 'LOCAL_VFS',
-            config: {},
-            created_at: new Date().toISOString(),
-          };
-          setEnvironments([defaultLocalEnv]);
-          setActiveEnvironment(defaultLocalEnv);
-        }
+        setActiveEnvironment(envs[0] ?? null);
 
         // Connect WebSocket streaming
         telemetryWs.connect(defaultWs.id);
@@ -199,7 +144,7 @@ export function App() {
 
   const handleCreateDataEnvironment = async (
     name: string,
-    providerType: 'LOCAL' | 'SQLITE',
+    providerType: 'DUCKDB' | 'SQLITE',
     datasetId?: string,
     dbPath?: string
   ) => {
@@ -211,19 +156,11 @@ export function App() {
     }
   };
 
-  const handleRetryInit = () => {
-    setRetryCount((c) => c + 1);
-    setupEngine();
-  };
-
   const refreshSchema = useCallback(async () => {
-    if (activeEnvironment?.provider_type === 'SQLITE' && activeWorkspace) {
+    if (activeEnvironment && activeWorkspace) {
       const backendSchemas = await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id);
       setSchemas(backendSchemas);
-    } else {
-      const tableSchemas = await getSchema();
-      setSchemas(tableSchemas);
-    }
+    } else setSchemas([]);
   }, [activeEnvironment, activeWorkspace]);
 
   useEffect(() => {
@@ -252,12 +189,9 @@ export function App() {
       setActiveDatasetId(datasetId);
       setActiveDatasetName(ds.name);
 
-      if (activeEnvironment?.provider_type === 'SQLITE' && activeWorkspace) {
+      if (activeWorkspace && activeEnvironment) {
         setDatasetLoadingMsg(`DataLoader: Provisioning '${ds.name}' into backend Data Repository...`);
         await loadDatasetIntoEnvironment(activeWorkspace.id, activeEnvironment.id, datasetId);
-      } else {
-        setDatasetLoadingMsg(`DataLoader: Downloading '${ds.name}' binary from Data Source into VFS...`);
-        await loadSampleDataset(datasetId);
       }
 
       await refreshSchema();
@@ -279,24 +213,6 @@ export function App() {
     setIsLoadingDataset(false);
   };
 
-  const handleFileUpload = async (file: File) => {
-    setIsLoadingDataset(true);
-    try {
-      const buffer = new Uint8Array(await file.arrayBuffer());
-      const fileName = file.name;
-      const schemaName = await loadSQLiteBuffer(fileName, buffer);
-      setActiveDatasetId('custom');
-      setActiveDatasetName(`Uploaded: ${file.name} (${schemaName})`);
-      await refreshSchema();
-      setSqlCode(`-- Loaded custom SQLite file: ${file.name}\nSELECT * FROM information_schema.tables;`);
-    } catch (err) {
-      console.error('Failed to load custom SQLite file:', err);
-      alert(`Error loading file ${file.name}: ${err}`);
-    } finally {
-      setIsLoadingDataset(false);
-    }
-  };
-
   const handleExecuteQuery = async (queryToRun: string) => {
     setIsExecuting(true);
     const executionId = crypto.randomUUID();
@@ -311,15 +227,9 @@ export function App() {
     };
     telemetryWs.sendExecutionEvent(runningEvt);
 
-    let res: QueryResult;
-
-    // Check if active environment is Backend SQLITE
-    if (activeEnvironment?.provider_type === 'SQLITE') {
-      res = await queryBackendSqlite(currentWorkspaceId, activeEnvironment.id, queryToRun);
-    } else {
-      // Execute local DuckDB WASM query
-      res = await executeQuery(queryToRun);
-    }
+    const res: QueryResult = activeEnvironment && activeWorkspace
+      ? await queryEnvironment(currentWorkspaceId, activeEnvironment.id, queryToRun)
+      : { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: 'Select a remote data environment before running a query.' };
 
     setQueryResult(res);
     setIsExecuting(false);
@@ -336,15 +246,16 @@ export function App() {
     };
     telemetryWs.sendExecutionEvent(completionEvt);
 
-    if (activeEnvironment?.provider_type === 'LOCAL') {
-      refreshSchema();
-    }
+    refreshSchema();
   };
 
   const handlePreviewTable = async (tableName: string) => {
     setPreviewTableName(tableName);
     setIsLoadingPreview(true);
-    const sample = await getTableSample(tableName, 25);
+    const escapedTableName = tableName.replaceAll('"', '""');
+    const sample = activeEnvironment && activeWorkspace
+      ? await queryEnvironment(activeWorkspace.id, activeEnvironment.id, `SELECT * FROM "${escapedTableName}" LIMIT 25`)
+      : null;
     setPreviewSampleData(sample);
     setIsLoadingPreview(false);
   };
@@ -393,9 +304,6 @@ export function App() {
       {/* Top Navbar */}
       <Navbar
         currentDbName={activeDatasetName}
-        isEngineReady={isEngineReady}
-        isInitializing={isInitializing}
-        progress={initProgress}
         workspaces={workspaces}
         activeWorkspace={activeWorkspace}
         activeEnvironment={activeEnvironment}
@@ -406,7 +314,6 @@ export function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
-        onFileUpload={handleFileUpload}
       />
 
       {/* Main Workspace split */}
@@ -419,7 +326,6 @@ export function App() {
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}
           onInsertQuery={handleInsertQuery}
-          onFileUpload={handleFileUpload}
         />
 
         {/* Center/Right Area: Split Editor & Results */}
@@ -485,14 +391,6 @@ export function App() {
         isLoading={isLoadingDataset}
         datasetName={activeDatasetName}
         loadingMessage={datasetLoadingMsg}
-      />
-
-      {/* WASM Download & Loading Progress Overlay */}
-      <LoadingProgressOverlay
-        progress={initProgress}
-        error={initError}
-        retryCount={retryCount}
-        onRetry={handleRetryInit}
       />
     </div>
   );

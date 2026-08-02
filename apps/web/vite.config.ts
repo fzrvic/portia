@@ -11,7 +11,4 @@ export default defineConfig({
       'Cross-Origin-Embedder-Policy': 'credentialless',
     },
   },
-  optimizeDeps: {
-    exclude: ['@duckdb/duckdb-wasm'],
-  },
 })
