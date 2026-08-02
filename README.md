@@ -64,7 +64,7 @@ docker-compose up --build
 
 The web container is served at <http://localhost:5173>, and the API at <http://localhost:4000>. Stop the stack with `npm run db:down` (this removes the Compose resources but retains the named PostgreSQL volume).
 
-> **Sample-data note:** SQLite template files are intentionally ignored by Git and are not copied into the API image. Generate them as above for local development. A container build that needs backend sample datasets must supply `apps/api/data/templates/*.db` as a build/runtime asset.
+> **Sample-data note:** SQLite template files are generated assets and are intentionally ignored by Git. Generate them as above for host development; the API image generates and packages them during its build.
 
 ## Query architecture
 
@@ -73,7 +73,7 @@ The web container is served at <http://localhost:5173>, and the API at <http://l
 3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The frontend sends it to the API; the selected backend environment executes it and returns the result.
 4. The browser sends query status updates over WebSocket. The API persists execution history in PostgreSQL and broadcasts updates to clients subscribed to that workspace.
 
-The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in local development; in a deployment, this storage belongs to the API runtime. The ongoing architecture migration removes browser-side DuckDB-WASM execution and local client-side database loading. Do not add new features that rely on either path.
+The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Both DuckDB and SQLite execute in the API runtime; the browser only submits queries and displays results. Do not add browser-side database execution or loading paths.
 
 ## API documentation
 
@@ -95,4 +95,4 @@ The README documents system behavior and how to run it, not a hand-maintained en
 - Local generated databases (`*.db`) and build outputs are ignored. Re-run `seed_all_datasets.py` after deleting the API data directory.
 - `npm run db:down` does not delete `postgres_data`. To reset the database completely, explicitly remove that named Docker volume after stopping the stack.
 - The frontend currently targets `localhost:4000` directly. Deployments on another host need a matching API URL and WebSocket endpoint configuration.
-- DuckDB-WASM-related frontend code is transitional compatibility code, not part of the target execution architecture.
+- Backend environment files must use persistent storage in production; container-local files are otherwise lost when the API container is replaced.

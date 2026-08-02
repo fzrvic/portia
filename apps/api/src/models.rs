@@ -1,7 +1,7 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
-use chrono::{DateTime, Utc};
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct User {
@@ -26,7 +26,7 @@ pub struct QueryEngine {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub name: String,
-    pub engine_type: String, // 'DUCKDB_WASM', 'PRESTO'
+    pub engine_type: String, // 'DUCKDB'
     pub config: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
@@ -37,7 +37,7 @@ pub struct Storage {
     pub workspace_id: Uuid,
     pub engine_id: Option<Uuid>,
     pub name: String,
-    pub storage_type: String, // 'LOCAL_VFS', 'S3'
+    pub storage_type: String, // 'BACKEND_FILE', 'S3'
     pub config: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
@@ -88,9 +88,9 @@ pub struct DataEnvironment {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub name: String,
-    pub provider_type: String, // 'LOCAL', 'SQLITE'
-    pub engine_type: String,   // 'DUCKDB_WASM', 'SQLITE_FILE'
-    pub storage_type: String,  // 'LOCAL_VFS', 'BACKEND_FILE'
+    pub provider_type: String, // 'DUCKDB', 'SQLITE'
+    pub engine_type: String,   // 'DUCKDB_FILE', 'SQLITE_FILE'
+    pub storage_type: String,  // 'BACKEND_FILE'
     pub config: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
@@ -98,13 +98,46 @@ pub struct DataEnvironment {
 #[derive(Debug, Deserialize)]
 pub struct CreateEnvironmentReq {
     pub name: String,
-    pub provider_type: String, // 'LOCAL', 'SQLITE'
+    pub provider_type: String, // 'DUCKDB', 'SQLITE'
     pub config: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct ExecuteSqliteReq {
+pub struct ExecuteQueryReq {
     pub sql_text: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoadDatasetReq {
+    pub dataset_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnSchema {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
+    pub primary_key: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableSchema {
+    pub name: String,
+    pub row_count: i64,
+    pub columns: Vec<ColumnSchema>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<serde_json::Value>,
+    pub execution_time_ms: f64,
+    pub row_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

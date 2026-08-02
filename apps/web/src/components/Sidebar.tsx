@@ -160,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {isLoadingDataset ? (
               <div className="flex flex-col items-center justify-center h-48 text-slate-400 text-xs gap-2">
                 <RefreshCw className="w-5 h-5 text-cyan-400 animate-spin" />
-                <span>Loading SQLite database tables...</span>
+                <span>Loading remote environment tables...</span>
               </div>
             ) : filteredSchemas.length === 0 ? (
               <div className="text-center p-6 text-slate-400 text-xs">

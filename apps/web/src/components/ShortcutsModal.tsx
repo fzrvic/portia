@@ -14,7 +14,6 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
     { key: 'Alt + Shift + F', desc: 'Format SQL query code' },
     { key: 'Click Table Eye Icon', desc: 'Preview sample 20 rows of table' },
     { key: 'Click Table Code Icon', desc: 'Insert SELECT * FROM table LIMIT 30 into editor' },
-    { key: 'Upload SQLite File', desc: 'Drag and drop or select local .sqlite/.db file' },
   ];
 
   return (
