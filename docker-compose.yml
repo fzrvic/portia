@@ -14,9 +14,32 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U learnsql -d learnsql_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: learnsql-api
+    environment:
+      DATABASE_URL: postgres://learnsql:learnsql_password@postgres:5432/learnsql_db
+    ports:
+      - '4000:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: learnsql-web
+    ports:
+      - '5173:80'
+    depends_on:
+      - api
 
 volumes:
   postgres_data:
