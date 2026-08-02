@@ -1,0 +1,183 @@
+mod duckdb;
+mod sqlite;
+
+use std::{sync::Arc, time::Instant};
+
+use crate::models::{QueryResult, TableSchema};
+
+pub const MAX_RESULT_ROWS: usize = 1_000;
+
+pub enum EngineInterrupt {
+    DuckDb(Arc<::duckdb::InterruptHandle>),
+    Sqlite(rusqlite::InterruptHandle),
+}
+
+impl EngineInterrupt {
+    pub fn interrupt(&self) {
+        match self {
+            Self::DuckDb(handle) => handle.interrupt(),
+            Self::Sqlite(handle) => handle.interrupt(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Provider {
+    DuckDb,
+    Sqlite,
+}
+
+impl Provider {
+    fn parse(provider_type: &str) -> Result<Self, String> {
+        match provider_type {
+            "DUCKDB" => Ok(Self::DuckDb),
+            "SQLITE" => Ok(Self::Sqlite),
+            _ => Err(format!("Unsupported environment provider: {provider_type}")),
+        }
+    }
+}
+
+pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
+    let provider = Provider::parse(&provider_type)?;
+    tokio::task::spawn_blocking(move || schema_sync(provider, &db_path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+pub async fn query<F>(
+    provider_type: String,
+    db_path: String,
+    sql: String,
+    register_interrupt: F,
+) -> QueryResult
+where
+    F: FnOnce(EngineInterrupt) + Send + 'static,
+{
+    let started = Instant::now();
+    let result = match Provider::parse(&provider_type) {
+        Ok(provider) => tokio::task::spawn_blocking(move || {
+            query_sync(provider, &db_path, &sql, register_interrupt)
+        })
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result),
+        Err(error) => Err(error),
+    };
+    let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
+
+    match result {
+        Ok((columns, rows, truncated)) => QueryResult {
+            row_count: rows.len(),
+            columns,
+            rows,
+            execution_time_ms,
+            truncated,
+            error: None,
+        },
+        Err(error) => QueryResult {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            execution_time_ms,
+            row_count: 0,
+            truncated: false,
+            error: Some(error),
+        },
+    }
+}
+
+fn schema_sync(provider: Provider, db_path: &str) -> Result<Vec<TableSchema>, String> {
+    match provider {
+        Provider::DuckDb => duckdb::schema(db_path),
+        Provider::Sqlite => sqlite::schema(db_path),
+    }
+}
+
+fn query_sync<F>(
+    provider: Provider,
+    db_path: &str,
+    sql: &str,
+    register_interrupt: F,
+) -> Result<QueryRows, String>
+where
+    F: FnOnce(EngineInterrupt),
+{
+    match provider {
+        Provider::DuckDb => duckdb::query(db_path, sql, register_interrupt),
+        Provider::Sqlite => sqlite::query(db_path, sql, register_interrupt),
+    }
+}
+
+pub(super) type QueryRows = (Vec<String>, Vec<serde_json::Value>, bool);
+
+pub(super) fn quote_identifier(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+pub(super) fn require_database_file(db_path: &str) -> Result<(), String> {
+    if std::path::Path::new(db_path).is_file() {
+        Ok(())
+    } else {
+        Err(format!("Environment database file not found: {db_path}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{query_sync, schema_sync, Provider, MAX_RESULT_ROWS};
+
+    #[test]
+    fn queries_both_engines_read_only_with_capped_results() {
+        let directory =
+            std::env::temp_dir().join(format!("learnsql-engine-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let sqlite_path = directory.join("test.sqlite");
+        let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
+        sqlite
+            .execute_batch("CREATE TABLE items AS SELECT 1 AS id, 'one' AS name;")
+            .unwrap();
+        drop(sqlite);
+        let duckdb_path = directory.join("test.duckdb");
+        let duckdb = ::duckdb::Connection::open(&duckdb_path).unwrap();
+        duckdb
+            .execute_batch("CREATE TABLE items AS SELECT range AS id FROM range(0, 1002);")
+            .unwrap();
+        drop(duckdb);
+
+        for (provider, path) in [
+            (Provider::Sqlite, &sqlite_path),
+            (Provider::DuckDb, &duckdb_path),
+        ] {
+            let path = path.to_string_lossy();
+            assert_eq!(schema_sync(provider, &path).unwrap()[0].name, "items");
+            assert!(
+                query_sync(provider, &path, "CREATE TABLE blocked (id INTEGER)", |_| {}).is_err()
+            );
+        }
+
+        let (_, rows, truncated) = query_sync(
+            Provider::DuckDb,
+            &duckdb_path.to_string_lossy(),
+            "SELECT * FROM items",
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(rows.len(), MAX_RESULT_ROWS);
+        assert!(truncated);
+        assert!(query_sync(
+            Provider::DuckDb,
+            &directory.join("missing.duckdb").to_string_lossy(),
+            "SELECT 1",
+            |_| {}
+        )
+        .is_err());
+        assert!(query_sync(
+            Provider::Sqlite,
+            &directory.join("missing.sqlite").to_string_lossy(),
+            "SELECT 1",
+            |_| {}
+        )
+        .is_err());
+        assert!(Provider::parse("POSTGRES").is_err());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
