@@ -10,16 +10,18 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  Table as TableIcon
+  Table as TableIcon,
+  XCircle,
 } from 'lucide-react';
 import type { QueryResult } from '../services/api';
 
 interface ResultsViewerProps {
   result: QueryResult | null;
   isExecuting: boolean;
+  onCancel?: () => void;
 }
 
-export const ResultsViewer: React.FC<ResultsViewerProps> = ({ result, isExecuting }) => {
+export const ResultsViewer: React.FC<ResultsViewerProps> = ({ result, isExecuting, onCancel }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -108,7 +110,15 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ result, isExecutin
     return (
       <div className="h-full bg-slate-950 flex flex-col items-center justify-center text-slate-400 text-xs gap-3">
         <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-        <span>Executing query in the remote environment...</span>
+        <span>Query queued or executing in the remote environment...</span>
+        {onCancel && (
+          <button
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded border border-rose-700 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50 flex items-center gap-1.5 cursor-pointer"
+          >
+            <XCircle className="w-3.5 h-3.5" /> Cancel query
+          </button>
+        )}
       </div>
     );
   }
@@ -158,6 +168,11 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({ result, isExecutin
           <span className="text-slate-300 font-mono bg-slate-800 px-2 py-0.5 rounded">
             {result.rowCount} rows returned
           </span>
+          {result.truncated && (
+            <span className="text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
+              Showing first 1,000 rows
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-3">

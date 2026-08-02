@@ -1,19 +1,19 @@
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
-    extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, State,
-    },
+    extract::{Path, State},
     http::StatusCode,
-    response::IntoResponse,
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     Json,
 };
-use futures_util::{SinkExt, StreamExt};
+use futures_util::stream;
 use uuid::Uuid;
 
 use crate::{
-    models::{QueryExecution, QueryExecutionEvent},
+    models::{QueryExecution, QueryResult},
     services::execution,
     AppState,
 };
@@ -30,55 +30,99 @@ pub async fn list(
         .map_err(internal_error)
 }
 
-pub async fn create(
+pub async fn get(
     State(state): State<Arc<AppState>>,
-    Path(workspace_id): Path<Uuid>,
-    Json(event): Json<QueryExecutionEvent>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<QueryExecution>> {
-    let saved = execution::create(&state.pool, workspace_id, &event)
+    execution::get(&state.pool, workspace_id, job_id)
         .await
-        .map_err(internal_error)?;
-    let _ = state.tx.send(execution::event(saved.clone()));
-    Ok(Json(saved))
+        .map_err(internal_error)?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))
 }
 
-pub async fn websocket(
-    websocket: WebSocketUpgrade,
-    Path(workspace_id): Path<Uuid>,
+pub async fn result(
     State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
-    websocket.on_upgrade(move |socket| handle_socket(socket, workspace_id, state))
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let record = match execution::result(&state.pool, workspace_id, job_id).await {
+        Ok(Some(record)) => record,
+        Ok(None) => {
+            return (StatusCode::NOT_FOUND, "Query job not found").into_response();
+        }
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+        }
+    };
+    match record {
+        (status, Some(value), _) if status == "COMPLETED" => {
+            match serde_json::from_value::<QueryResult>(value) {
+                Ok(result) => Json(result).into_response(),
+                Err(error) => {
+                    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+                }
+            }
+        }
+        (status, None, _) if status == "COMPLETED" => (
+            StatusCode::GONE,
+            Json(serde_json::json!({
+                "status": status,
+                "error": "Stored result is unavailable for this historical execution",
+            })),
+        )
+            .into_response(),
+        (status, _, error) if matches!(status.as_str(), "FAILED" | "CANCELLED") => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"status": status, "error": error})),
+        )
+            .into_response(),
+        (status, _, _) => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"status": status})),
+        )
+            .into_response(),
+    }
 }
 
-async fn handle_socket(socket: WebSocket, workspace_id: Uuid, state: Arc<AppState>) {
-    let (mut sender, mut receiver) = socket.split();
-    let mut subscription = state.tx.subscribe();
-    let mut send_task = tokio::spawn(async move {
-        while let Ok(event) = subscription.recv().await {
-            if event.workspace_id == workspace_id {
-                if let Ok(message) = serde_json::to_string(&event) {
-                    if sender.send(Message::Text(message)).await.is_err() {
-                        break;
-                    }
+pub async fn cancel(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<QueryExecution>> {
+    state
+        .jobs
+        .cancel(workspace_id, job_id)
+        .await
+        .map_err(internal_error)?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))
+}
+
+pub async fn events(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
+    let receiver = state.jobs.subscribe();
+    let events = stream::unfold(receiver, move |mut receiver| async move {
+        loop {
+            match receiver.recv().await {
+                Ok(job) if job.workspace_id == workspace_id => {
+                    let event = Event::default()
+                        .id(job.id.to_string())
+                        .event(job.status.to_ascii_lowercase())
+                        .json_data(job)
+                        .expect("query job serialization cannot fail");
+                    return Some((Ok(event), receiver));
                 }
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
             }
         }
     });
-    let pool = state.pool.clone();
-    let tx = state.tx.clone();
-    let mut receive_task = tokio::spawn(async move {
-        while let Some(Ok(Message::Text(message))) = receiver.next().await {
-            if let Ok(event) = serde_json::from_str::<QueryExecutionEvent>(&message) {
-                if let Ok(saved) = execution::upsert(&pool, workspace_id, &event).await {
-                    let _ = tx.send(execution::event(saved));
-                }
-            }
-        }
-    });
-    tokio::select! {
-        _ = (&mut send_task) => receive_task.abort(),
-        _ = (&mut receive_task) => send_task.abort(),
-    };
+    Sse::new(events).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keep-alive"),
+    )
 }
 
 fn internal_error(error: sqlx::Error) -> (StatusCode, String) {

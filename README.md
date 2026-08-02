@@ -6,8 +6,8 @@ An interactive SQL workbench for exploring sample databases. The React client pr
 
 | Area | Technology | Responsibility |
 | --- | --- | --- |
-| `apps/web` | React 19, TypeScript, Vite, Monaco | The browser UI and API/WebSocket client. |
-| `apps/api` | Rust, Axum, SQLx, SQLite, DuckDB | Remote-environment API, backend SQL execution, database migrations, and telemetry WebSocket. |
+| `apps/web` | React 19, TypeScript, Vite, Monaco | The browser UI, async query-job client, and SSE history subscriber. |
+| `apps/api` | Rust, Axum, SQLx, SQLite, DuckDB | Remote-environment API, read-only query scheduler, database migrations, and SSE job events. |
 | `apps/api/migrations` | PostgreSQL SQL | Schema for users, workspaces, engines, storage, environments, datasets, and query executions. |
 | `docker-compose.yml` | Docker Compose, PostgreSQL 16 | Local PostgreSQL plus production-style API and static-web containers. |
 
@@ -44,7 +44,7 @@ npm run dev:api
 npm run dev:web
 ```
 
-Open <http://localhost:5173>. The API listens at <http://localhost:4000> and exposes workspace telemetry at `ws://localhost:4000/ws/workspaces/:workspace_id`.
+Open <http://localhost:5173>. The API listens at <http://localhost:4000>; live workspace job events are available under `/api/workspaces/:workspace_id/executions/events`.
 
 The default local PostgreSQL connection is:
 
@@ -70,10 +70,10 @@ The web container is served at <http://localhost:5173>, and the API at <http://l
 
 1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
 2. Load a sample dataset—Chinook, Northwind, or E-commerce—into that environment's backend data repository.
-3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The frontend sends it to the API; the selected backend environment executes it and returns the result.
-4. The browser sends query status updates over WebSocket. The API persists execution history in PostgreSQL and broadcasts updates to clients subscribed to that workspace.
+3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, executes it against the selected environment, and retains at most 1,000 result rows.
+4. The initiating browser polls the durable job and fetches its completed result. SSE broadcasts editor-job status changes to other clients viewing the workspace.
 
-The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Both DuckDB and SQLite execute in the API runtime; the browser only submits queries and displays results. Do not add browser-side database execution or loading paths.
+The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Both DuckDB and SQLite execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
 
 ## API documentation
 
@@ -94,5 +94,5 @@ The README documents system behavior and how to run it, not a hand-maintained en
 
 - Local generated databases (`*.db`) and build outputs are ignored. Re-run `seed_all_datasets.py` after deleting the API data directory.
 - `npm run db:down` does not delete `postgres_data`. To reset the database completely, explicitly remove that named Docker volume after stopping the stack.
-- The frontend currently targets `localhost:4000` directly. Deployments on another host need a matching API URL and WebSocket endpoint configuration.
+- The frontend currently targets `localhost:4000` directly. Deployments on another host need a matching API and SSE base URL configuration.
 - Backend environment files must use persistent storage in production; container-local files are otherwise lost when the API container is replaced.

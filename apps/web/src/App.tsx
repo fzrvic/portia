@@ -16,12 +16,38 @@ import {
   fetchDataEnvironments,
   fetchEnvironmentSchema,
   createDataEnvironment,
-  queryEnvironment,
+  submitQueryJob,
+  fetchQueryExecution,
+  fetchQueryResult,
+  cancelQueryJob,
   loadDatasetIntoEnvironment,
 } from './services/api';
 import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema } from './services/api';
-import { telemetryWs } from './services/telemetryWs';
-import type { QueryExecutionEvent } from './services/telemetryWs';
+import { subscribeToExecutionEvents } from './services/executionEvents';
+
+const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
+
+const queryError = (error: unknown): QueryResult => ({
+  columns: [],
+  rows: [],
+  executionTimeMs: 0,
+  rowCount: 0,
+  truncated: false,
+  error: error instanceof Error ? error.message : String(error),
+});
+
+async function waitForQueryJob(
+  workspaceId: string,
+  jobId: string,
+  onUpdate: (job: QueryExecutionRecord) => void
+): Promise<QueryExecutionRecord> {
+  while (true) {
+    const job = await fetchQueryExecution(workspaceId, jobId);
+    onUpdate(job);
+    if (TERMINAL_JOB_STATES.has(job.status)) return job;
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+  }
+}
 
 export function App() {
   // Backend Workspace & Environment state
@@ -46,6 +72,7 @@ export function App() {
 
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
+  const [activeJob, setActiveJob] = useState<{ workspaceId: string; jobId: string } | null>(null);
 
   // Modals & Panels
   const [previewTableName, setPreviewTableName] = useState<string | null>(null);
@@ -60,7 +87,18 @@ export function App() {
   const [editorHeightPercent, setEditorHeightPercent] = useState(45);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
 
-  // Connect to backend API & WebSocket telemetry
+  const upsertExecution = useCallback((job: QueryExecutionRecord) => {
+    if (job.purpose !== 'EDITOR') return;
+    setExecutions((previous) => {
+      const existing = previous.findIndex((execution) => execution.id === job.id);
+      if (existing < 0) return [job, ...previous].slice(0, 50);
+      const updated = [...previous];
+      updated[existing] = job;
+      return updated;
+    });
+  }, []);
+
+  // Load initial backend state.
   useEffect(() => {
     async function loadBackendData() {
       const data = await fetchMe();
@@ -80,43 +118,18 @@ export function App() {
 
         setActiveEnvironment(envs[0] ?? null);
 
-        // Connect WebSocket streaming
-        telemetryWs.connect(defaultWs.id);
       }
     }
     loadBackendData();
-
-    // Listen to streaming execution telemetry events from WebSocket
-    const unsubscribe = telemetryWs.onEvent((event) => {
-      setExecutions((prev) => {
-        const existingIdx = prev.findIndex((e) => e.id === event.id);
-        const record: QueryExecutionRecord = {
-          id: event.id,
-          workspace_id: event.workspace_id,
-          query_engine_id: event.query_engine_id,
-          dataset_id: event.dataset_id,
-          sql_text: event.sql_text,
-          status: event.status,
-          execution_time_ms: event.execution_time_ms,
-          row_count: event.row_count,
-          error_message: event.error_message,
-          executed_at: new Date().toISOString(),
-        };
-
-        if (existingIdx >= 0) {
-          const updated = [...prev];
-          updated[existingIdx] = record;
-          return updated;
-        }
-        return [record, ...prev];
-      });
-    });
-
-    return () => {
-      unsubscribe();
-      telemetryWs.disconnect();
-    };
   }, []);
+
+  // SSE is only for live cross-client history; the initiating query polls its own job.
+  useEffect(() => {
+    if (!activeWorkspace) return;
+    return subscribeToExecutionEvents(activeWorkspace.id, upsertExecution, async () => {
+      setExecutions(await fetchQueryExecutions(activeWorkspace.id));
+    });
+  }, [activeWorkspace, upsertExecution]);
 
   const handleSelectWorkspace = async (ws: Workspace) => {
     setActiveWorkspace(ws);
@@ -128,10 +141,7 @@ export function App() {
     setExecutions(history);
     setEnvironments(envs);
 
-    if (envs.length > 0) {
-      setActiveEnvironment(envs[0]);
-    }
-    telemetryWs.connect(ws.id);
+    setActiveEnvironment(envs[0] ?? null);
   };
 
   const handleCreateWorkspace = async (name: string, desc?: string) => {
@@ -214,50 +224,67 @@ export function App() {
   };
 
   const handleExecuteQuery = async (queryToRun: string) => {
+    if (!activeWorkspace || !activeEnvironment) {
+      setQueryResult(queryError('Select a remote data environment before running a query.'));
+      return;
+    }
     setIsExecuting(true);
-    const executionId = crypto.randomUUID();
-    const currentWorkspaceId = activeWorkspace ? activeWorkspace.id : '00000000-0000-0000-0000-000000000000';
+    setQueryResult(null);
+    try {
+      const job = await submitQueryJob(
+        activeWorkspace.id,
+        activeEnvironment.id,
+        queryToRun,
+        'EDITOR'
+      );
+      setActiveJob({ workspaceId: activeWorkspace.id, jobId: job.id });
+      upsertExecution(job);
+      const completed = await waitForQueryJob(activeWorkspace.id, job.id, upsertExecution);
+      if (completed.status === 'COMPLETED') {
+        setQueryResult(await fetchQueryResult(activeWorkspace.id, job.id));
+      } else {
+        setQueryResult(queryError(completed.error_message || `Query ${completed.status.toLowerCase()}`));
+      }
+    } catch (error) {
+      setQueryResult(queryError(error));
+    } finally {
+      setActiveJob(null);
+      setIsExecuting(false);
+    }
+  };
 
-    // Broadcast RUNNING event via WebSocket
-    const runningEvt: QueryExecutionEvent = {
-      id: executionId,
-      workspace_id: currentWorkspaceId,
-      sql_text: queryToRun,
-      status: 'RUNNING',
-    };
-    telemetryWs.sendExecutionEvent(runningEvt);
-
-    const res: QueryResult = activeEnvironment && activeWorkspace
-      ? await queryEnvironment(currentWorkspaceId, activeEnvironment.id, queryToRun)
-      : { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: 'Select a remote data environment before running a query.' };
-
-    setQueryResult(res);
-    setIsExecuting(false);
-
-    // Broadcast COMPLETED or FAILED event via WebSocket
-    const completionEvt: QueryExecutionEvent = {
-      id: executionId,
-      workspace_id: currentWorkspaceId,
-      sql_text: queryToRun,
-      status: res.error ? 'FAILED' : 'COMPLETED',
-      execution_time_ms: res.executionTimeMs,
-      row_count: res.rowCount,
-      error_message: res.error,
-    };
-    telemetryWs.sendExecutionEvent(completionEvt);
-
-    refreshSchema();
+  const handleCancelQuery = async () => {
+    if (!activeJob) return;
+    try {
+      upsertExecution(await cancelQueryJob(activeJob.workspaceId, activeJob.jobId));
+    } catch (error) {
+      console.warn('Failed to cancel query job:', error);
+    }
   };
 
   const handlePreviewTable = async (tableName: string) => {
     setPreviewTableName(tableName);
     setIsLoadingPreview(true);
     const escapedTableName = tableName.replaceAll('"', '""');
-    const sample = activeEnvironment && activeWorkspace
-      ? await queryEnvironment(activeWorkspace.id, activeEnvironment.id, `SELECT * FROM "${escapedTableName}" LIMIT 25`)
-      : null;
-    setPreviewSampleData(sample);
-    setIsLoadingPreview(false);
+    try {
+      if (!activeEnvironment || !activeWorkspace) throw new Error('Select a remote environment first.');
+      const job = await submitQueryJob(
+        activeWorkspace.id,
+        activeEnvironment.id,
+        `SELECT * FROM "${escapedTableName}" LIMIT 25`,
+        'PREVIEW'
+      );
+      const completed = await waitForQueryJob(activeWorkspace.id, job.id, () => {});
+      setPreviewSampleData(
+        completed.status === 'COMPLETED'
+          ? await fetchQueryResult(activeWorkspace.id, job.id)
+          : queryError(completed.error_message || `Preview ${completed.status.toLowerCase()}`)
+      );
+    } catch (error) {
+      setPreviewSampleData(queryError(error));
+    } finally {
+      setIsLoadingPreview(false);
+    }
   };
 
   const handleInsertQuery = (query: string) => {
@@ -351,7 +378,11 @@ export function App() {
 
           {/* Bottom Panel: Query Results Viewer */}
           <div style={{ height: `${100 - editorHeightPercent}%` }} className="w-full relative">
-            <ResultsViewer result={queryResult} isExecuting={isExecuting} />
+            <ResultsViewer
+              result={queryResult}
+              isExecuting={isExecuting}
+              onCancel={activeJob ? handleCancelQuery : undefined}
+            />
           </div>
         </main>
       </div>

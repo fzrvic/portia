@@ -2,17 +2,15 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header::RETRY_AFTER, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use uuid::Uuid;
 
 use crate::{
-    models::{
-        CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, LoadDatasetReq, QueryResult,
-        TableSchema,
-    },
-    services::{environment, sql_engine},
+    models::{CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, LoadDatasetReq, TableSchema},
+    services::{environment, execution::SubmitError, sql_engine},
     AppState,
 };
 
@@ -78,29 +76,39 @@ pub async fn query(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, environment_id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<ExecuteQueryReq>,
-) -> ApiResult<Json<QueryResult>> {
-    let environment = find(&state, workspace_id, environment_id).await?;
-    let Some(db_path) = environment
-        .config
-        .get("db_path")
-        .and_then(|value| value.as_str())
-    else {
-        return Ok(Json(QueryResult {
-            columns: Vec::new(),
-            rows: Vec::new(),
-            execution_time_ms: 0.0,
-            row_count: 0,
-            error: Some("Environment database path is not configured".to_string()),
-        }));
+) -> Response {
+    let environment = match find(&state, workspace_id, environment_id).await {
+        Ok(environment) => environment,
+        Err(error) => return error.into_response(),
     };
-    Ok(Json(
-        sql_engine::query(
-            environment.provider_type,
-            db_path.to_string(),
-            payload.sql_text,
+    if payload.sql_text.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "SQL text cannot be empty").into_response();
+    }
+    let purpose = payload
+        .purpose
+        .unwrap_or_else(|| "EDITOR".to_string())
+        .to_uppercase();
+    if !matches!(purpose.as_str(), "EDITOR" | "PREVIEW") {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Query purpose must be EDITOR or PREVIEW",
         )
-        .await,
-    ))
+            .into_response();
+    }
+    let job = state
+        .jobs
+        .submit(workspace_id, &environment, payload.sql_text, purpose)
+        .await;
+    match job {
+        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
+        Err(SubmitError::QueueFull) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(RETRY_AFTER, "1")],
+            "Query queue is full; retry later",
+        )
+            .into_response(),
+        Err(SubmitError::Database(error)) => internal_error(error).into_response(),
+    }
 }
 
 async fn find(

@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:4000/api';
+export const API_BASE_URL = 'http://localhost:4000/api';
 
 export interface User {
   id: string;
@@ -68,20 +68,26 @@ export interface QueryResult {
   rows: Record<string, unknown>[];
   executionTimeMs: number;
   rowCount: number;
+  truncated: boolean;
   error?: string;
 }
 
 export interface QueryExecutionRecord {
   id: string;
   workspace_id: string;
+  environment_id?: string;
   query_engine_id?: string;
   dataset_id?: string;
   sql_text: string;
+  purpose: 'EDITOR' | 'PREVIEW';
   status: string;
   execution_time_ms?: number;
   row_count?: number;
   error_message?: string;
+  cancel_requested: boolean;
   executed_at: string;
+  started_at?: string;
+  completed_at?: string;
 }
 
 export async function fetchMe(): Promise<{ user: User; workspaces: Workspace[] } | null> {
@@ -176,25 +182,48 @@ export async function createDataEnvironment(
   }
 }
 
-export async function queryEnvironment(
+export async function submitQueryJob(
   workspaceId: string,
   envId: string,
-  sqlText: string
-): Promise<QueryResult> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/query`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql_text: sqlText }),
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      return { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: errText };
-    }
-    return await res.json();
-  } catch (err: any) {
-    return { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: err?.message || String(err) };
+  sqlText: string,
+  purpose: 'EDITOR' | 'PREVIEW'
+): Promise<QueryExecutionRecord> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql_text: sqlText, purpose }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function fetchQueryExecution(
+  workspaceId: string,
+  jobId: string
+): Promise<QueryExecutionRecord> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/executions/${jobId}`);
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function fetchQueryResult(workspaceId: string, jobId: string): Promise<QueryResult> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/executions/${jobId}/result`);
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: `Result request failed with ${res.status}` }));
+    throw new Error(payload.error || payload.status || `Result request failed with ${res.status}`);
   }
+  return await res.json();
+}
+
+export async function cancelQueryJob(
+  workspaceId: string,
+  jobId: string
+): Promise<QueryExecutionRecord> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/executions/${jobId}/cancel`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
 }
 
 export async function downloadDatasetFile(datasetId: string): Promise<ArrayBuffer | null> {

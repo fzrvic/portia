@@ -6,14 +6,13 @@ mod storage;
 use std::{env, sync::Arc};
 
 use sqlx::{postgres::PgPoolOptions, PgPool};
-use tokio::sync::broadcast;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use models::QueryExecutionEvent;
+use services::execution::JobManager;
 
 pub struct AppState {
     pub pool: PgPool,
-    pub tx: broadcast::Sender<QueryExecutionEvent>,
+    pub jobs: JobManager,
 }
 
 #[tokio::main]
@@ -48,8 +47,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     services::workspace::seed_default_data(&pool).await?;
 
-    let (tx, _rx) = broadcast::channel(100);
-    let app = routes::router(Arc::new(AppState { pool, tx }));
+    let jobs = JobManager::new(pool.clone());
+    let recovered = jobs.recover().await?;
+    if recovered > 0 {
+        println!("♻️ Requeued {recovered} interrupted query job(s)");
+    }
+    let app = routes::router(Arc::new(AppState { pool, jobs }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");
     let listener = tokio::net::TcpListener::bind(address).await?;

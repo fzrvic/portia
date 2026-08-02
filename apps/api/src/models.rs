@@ -58,14 +58,19 @@ pub struct Dataset {
 pub struct QueryExecution {
     pub id: Uuid,
     pub workspace_id: Uuid,
+    pub environment_id: Option<Uuid>,
     pub query_engine_id: Option<Uuid>,
     pub dataset_id: Option<Uuid>,
     pub sql_text: String,
-    pub status: String, // 'RUNNING', 'COMPLETED', 'FAILED'
+    pub purpose: String, // 'EDITOR', 'PREVIEW'
+    pub status: String,  // 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'
     pub execution_time_ms: Option<f64>,
     pub row_count: Option<i32>,
     pub error_message: Option<String>,
+    pub cancel_requested: bool,
     pub executed_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,6 +110,7 @@ pub struct CreateEnvironmentReq {
 #[derive(Debug, Deserialize)]
 pub struct ExecuteQueryReq {
     pub sql_text: String,
+    pub purpose: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,26 +135,14 @@ pub struct TableSchema {
     pub columns: Vec<ColumnSchema>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryResult {
     pub columns: Vec<String>,
     pub rows: Vec<serde_json::Value>,
     pub execution_time_ms: f64,
     pub row_count: usize,
+    pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct QueryExecutionEvent {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub query_engine_id: Option<Uuid>,
-    pub dataset_id: Option<Uuid>,
-    pub sql_text: String,
-    pub status: String,
-    pub execution_time_ms: Option<f64>,
-    pub row_count: Option<i32>,
-    pub error_message: Option<String>,
 }

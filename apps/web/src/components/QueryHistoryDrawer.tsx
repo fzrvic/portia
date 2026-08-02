@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, History, Clock, CheckCircle2, AlertTriangle, Play, Copy, Database, Cpu } from 'lucide-react';
+import { X, History, Clock, CheckCircle2, AlertTriangle, Play, Copy, Database, Cpu, XCircle } from 'lucide-react';
 import type { QueryExecutionRecord } from '../services/api';
 
 interface QueryHistoryDrawerProps {
@@ -28,7 +28,7 @@ export const QueryHistoryDrawer: React.FC<QueryHistoryDrawerProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-100 m-0">Query Execution Telemetry History</h2>
-              <p className="text-[11px] text-slate-400 m-0">Real-time WebSocket UUID Execution Log</p>
+              <p className="text-[11px] text-slate-400 m-0">Remote query job history with live updates</p>
             </div>
           </div>
 
@@ -44,12 +44,14 @@ export const QueryHistoryDrawer: React.FC<QueryHistoryDrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950/40">
           {executions.length === 0 ? (
             <div className="text-center p-8 text-slate-500 text-xs">
-              No query executions logged yet. Run SQL queries in the editor to view streaming execution telemetry!
+              No query executions logged yet. Run SQL in the editor to create a remote query job.
             </div>
           ) : (
             executions.map((exec) => {
               const isCompleted = exec.status === 'COMPLETED';
               const isFailed = exec.status === 'FAILED';
+              const isCancelled = exec.status === 'CANCELLED';
+              const isQueued = exec.status === 'QUEUED';
 
               return (
                 <div
@@ -69,6 +71,14 @@ export const QueryHistoryDrawer: React.FC<QueryHistoryDrawerProps> = ({
                       ) : isFailed ? (
                         <span className="flex items-center gap-1 text-[10px] text-rose-400 font-semibold bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20">
                           <AlertTriangle className="w-3 h-3" /> FAILED
+                        </span>
+                      ) : isCancelled ? (
+                        <span className="flex items-center gap-1 text-[10px] text-slate-400 font-semibold bg-slate-500/10 px-2 py-0.5 rounded border border-slate-500/20">
+                          <XCircle className="w-3 h-3" /> CANCELLED
+                        </span>
+                      ) : isQueued ? (
+                        <span className="flex items-center gap-1 text-[10px] text-amber-300 font-semibold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                          <Clock className="w-3 h-3" /> QUEUED
                         </span>
                       ) : (
                         <span className="flex items-center gap-1 text-[10px] text-amber-400 font-semibold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">

@@ -1,6 +1,22 @@
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use crate::models::{ColumnSchema, QueryResult, TableSchema};
+
+pub const MAX_RESULT_ROWS: usize = 1_000;
+
+pub enum EngineInterrupt {
+    DuckDb(Arc<duckdb::InterruptHandle>),
+    Sqlite(rusqlite::InterruptHandle),
+}
+
+impl EngineInterrupt {
+    pub fn interrupt(&self) {
+        match self {
+            Self::DuckDb(handle) => handle.interrupt(),
+            Self::Sqlite(handle) => handle.interrupt(),
+        }
+    }
+}
 
 pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
     tokio::task::spawn_blocking(move || schema_sync(&provider_type, &db_path))
@@ -8,20 +24,31 @@ pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableS
         .map_err(|error| error.to_string())?
 }
 
-pub async fn query(provider_type: String, db_path: String, sql: String) -> QueryResult {
+pub async fn query<F>(
+    provider_type: String,
+    db_path: String,
+    sql: String,
+    register_interrupt: F,
+) -> QueryResult
+where
+    F: FnOnce(EngineInterrupt) + Send + 'static,
+{
     let started = Instant::now();
-    let result = tokio::task::spawn_blocking(move || query_sync(&provider_type, &db_path, &sql))
-        .await
-        .map_err(|error| error.to_string())
-        .and_then(|result| result);
+    let result = tokio::task::spawn_blocking(move || {
+        query_sync(&provider_type, &db_path, &sql, register_interrupt)
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|result| result);
     let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
 
     match result {
-        Ok((columns, rows)) => QueryResult {
+        Ok((columns, rows, truncated)) => QueryResult {
             row_count: rows.len(),
             columns,
             rows,
             execution_time_ms,
+            truncated,
             error: None,
         },
         Err(error) => QueryResult {
@@ -29,6 +56,7 @@ pub async fn query(provider_type: String, db_path: String, sql: String) -> Query
             rows: Vec::new(),
             execution_time_ms,
             row_count: 0,
+            truncated: false,
             error: Some(error),
         },
     }
@@ -42,14 +70,18 @@ fn schema_sync(provider_type: &str, db_path: &str) -> Result<Vec<TableSchema>, S
     }
 }
 
-fn query_sync(
+fn query_sync<F>(
     provider_type: &str,
     db_path: &str,
     sql: &str,
-) -> Result<(Vec<String>, Vec<serde_json::Value>), String> {
+    register_interrupt: F,
+) -> Result<(Vec<String>, Vec<serde_json::Value>, bool), String>
+where
+    F: FnOnce(EngineInterrupt),
+{
     match provider_type {
-        "DUCKDB" => duckdb_query(db_path, sql),
-        "SQLITE" => sqlite_query(db_path, sql),
+        "DUCKDB" => duckdb_query(db_path, sql, register_interrupt),
+        "SQLITE" => sqlite_query(db_path, sql, register_interrupt),
         _ => Err(format!("Unsupported environment provider: {provider_type}")),
     }
 }
@@ -66,9 +98,16 @@ fn require_database_file(db_path: &str) -> Result<(), String> {
     }
 }
 
-fn duckdb_schema(db_path: &str) -> Result<Vec<TableSchema>, String> {
+fn open_duckdb_read_only(db_path: &str) -> Result<duckdb::Connection, String> {
     require_database_file(db_path)?;
-    let connection = duckdb::Connection::open(db_path).map_err(|error| error.to_string())?;
+    let config = duckdb::Config::default()
+        .access_mode(duckdb::AccessMode::ReadOnly)
+        .map_err(|error| error.to_string())?;
+    duckdb::Connection::open_with_flags(db_path, config).map_err(|error| error.to_string())
+}
+
+fn duckdb_schema(db_path: &str) -> Result<Vec<TableSchema>, String> {
+    let connection = open_duckdb_read_only(db_path)?;
     let mut statement = connection
         .prepare("SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema', 'pg_catalog') ORDER BY table_name")
         .map_err(|error| error.to_string())?;
@@ -162,9 +201,16 @@ fn sqlite_schema(db_path: &str) -> Result<Vec<TableSchema>, String> {
         .collect()
 }
 
-fn duckdb_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json::Value>), String> {
-    require_database_file(db_path)?;
-    let connection = duckdb::Connection::open(db_path).map_err(|error| error.to_string())?;
+fn duckdb_query<F>(
+    db_path: &str,
+    sql: &str,
+    register_interrupt: F,
+) -> Result<(Vec<String>, Vec<serde_json::Value>, bool), String>
+where
+    F: FnOnce(EngineInterrupt),
+{
+    let connection = open_duckdb_read_only(db_path)?;
+    register_interrupt(EngineInterrupt::DuckDb(connection.interrupt_handle()));
     let mut statement = connection.prepare(sql).map_err(|error| error.to_string())?;
     let mut rows = statement.query([]).map_err(|error| error.to_string())?;
     let column_count = rows.as_ref().map(|row| row.column_count()).unwrap_or(0);
@@ -178,7 +224,10 @@ fn duckdb_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json
         .collect::<Vec<_>>();
     let mut result = Vec::new();
 
-    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+    while result.len() <= MAX_RESULT_ROWS {
+        let Some(row) = rows.next().map_err(|error| error.to_string())? else {
+            break;
+        };
         let mut values = serde_json::Map::new();
         for (index, column) in columns.iter().enumerate() {
             let value = match row.get_ref(index).map_err(|error| error.to_string())? {
@@ -197,15 +246,25 @@ fn duckdb_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json
         }
         result.push(serde_json::Value::Object(values));
     }
-    Ok((columns, result))
+    let truncated = result.len() > MAX_RESULT_ROWS;
+    result.truncate(MAX_RESULT_ROWS);
+    Ok((columns, result, truncated))
 }
 
-fn sqlite_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json::Value>), String> {
+fn sqlite_query<F>(
+    db_path: &str,
+    sql: &str,
+    register_interrupt: F,
+) -> Result<(Vec<String>, Vec<serde_json::Value>, bool), String>
+where
+    F: FnOnce(EngineInterrupt),
+{
     let connection = rusqlite::Connection::open_with_flags(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|error| format!("Failed to open backend SQLite file at '{db_path}': {error}"))?;
+    register_interrupt(EngineInterrupt::Sqlite(connection.get_interrupt_handle()));
     let mut statement = connection.prepare(sql).map_err(|error| error.to_string())?;
     let columns = statement
         .column_names()
@@ -215,7 +274,10 @@ fn sqlite_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json
     let mut rows = statement.query([]).map_err(|error| error.to_string())?;
     let mut result = Vec::new();
 
-    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+    while result.len() <= MAX_RESULT_ROWS {
+        let Some(row) = rows.next().map_err(|error| error.to_string())? else {
+            break;
+        };
         let mut values = serde_json::Map::new();
         for (index, column) in columns.iter().enumerate() {
             let value = match row.get_ref(index).map_err(|error| error.to_string())? {
@@ -233,49 +295,57 @@ fn sqlite_query(db_path: &str, sql: &str) -> Result<(Vec<String>, Vec<serde_json
         }
         result.push(serde_json::Value::Object(values));
     }
-    Ok((columns, result))
+    let truncated = result.len() > MAX_RESULT_ROWS;
+    result.truncate(MAX_RESULT_ROWS);
+    Ok((columns, result, truncated))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{query_sync, schema_sync};
+    use super::{query_sync, schema_sync, MAX_RESULT_ROWS};
 
     #[test]
-    fn queries_duckdb_and_sqlite_with_the_same_contract() {
+    fn queries_both_engines_read_only_with_capped_results() {
         let directory =
             std::env::temp_dir().join(format!("learnsql-engine-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
-
         let sqlite_path = directory.join("test.sqlite");
         let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
         sqlite
-            .execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES (1, 'one');")
+            .execute_batch("CREATE TABLE items AS SELECT 1 AS id, 'one' AS name;")
             .unwrap();
-
+        drop(sqlite);
         let duckdb_path = directory.join("test.duckdb");
         let duckdb = duckdb::Connection::open(&duckdb_path).unwrap();
         duckdb
-            .execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR); INSERT INTO items VALUES (1, 'one');")
+            .execute_batch("CREATE TABLE items AS SELECT range AS id FROM range(0, 1002);")
             .unwrap();
         drop(duckdb);
 
-        for (provider, path) in [("SQLITE", sqlite_path), ("DUCKDB", duckdb_path)] {
+        for (provider, path) in [("SQLITE", &sqlite_path), ("DUCKDB", &duckdb_path)] {
             let path = path.to_string_lossy();
-            let schema = schema_sync(provider, &path).unwrap();
-            let (columns, rows) = query_sync(provider, &path, "SELECT * FROM items").unwrap();
-            assert_eq!(schema[0].row_count, 1);
-            assert_eq!(columns, ["id", "name"]);
-            assert_eq!(rows.len(), 1);
+            assert_eq!(schema_sync(provider, &path).unwrap()[0].name, "items");
+            assert!(
+                query_sync(provider, &path, "CREATE TABLE blocked (id INTEGER)", |_| {}).is_err()
+            );
         }
 
-        assert!(schema_sync("UNKNOWN", "unused").is_err());
+        let (_, rows, truncated) = query_sync(
+            "DUCKDB",
+            &duckdb_path.to_string_lossy(),
+            "SELECT * FROM items",
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(rows.len(), MAX_RESULT_ROWS);
+        assert!(truncated);
         assert!(query_sync(
             "DUCKDB",
             &directory.join("missing.duckdb").to_string_lossy(),
-            "SELECT 1"
+            "SELECT 1",
+            |_| {}
         )
         .is_err());
-
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

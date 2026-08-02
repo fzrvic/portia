@@ -48,11 +48,23 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/workspaces/:id/environments/:env_id/query",
             post(environments::query),
         )
+        .route("/api/workspaces/:id/executions", get(executions::list))
         .route(
-            "/api/workspaces/:id/executions",
-            get(executions::list).post(executions::create),
+            "/api/workspaces/:id/executions/events",
+            get(executions::events),
         )
-        .route("/ws/workspaces/:workspace_id", get(executions::websocket))
+        .route(
+            "/api/workspaces/:id/executions/:job_id",
+            get(executions::get),
+        )
+        .route(
+            "/api/workspaces/:id/executions/:job_id/result",
+            get(executions::result),
+        )
+        .route(
+            "/api/workspaces/:id/executions/:job_id/cancel",
+            post(executions::cancel),
+        )
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)
