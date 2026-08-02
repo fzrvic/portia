@@ -39,12 +39,13 @@ cd ../..
 Start PostgreSQL, then run the API and web app in separate terminals:
 
 ```bash
+cp .env.example .env
 npm run db:up
 npm run dev:api
 npm run dev:web
 ```
 
-Open <http://localhost:5173>. The API listens at <http://localhost:4000>; live workspace job events are available under `/api/workspaces/:workspace_id/executions/events`.
+Open <http://localhost:5173>. Vite proxies browser API and SSE requests under `/api` to the API at <http://localhost:4000>.
 
 The default local PostgreSQL connection is:
 
@@ -59,10 +60,11 @@ Set `DATABASE_URL` before starting the API to use a different PostgreSQL instanc
 To build and start PostgreSQL, the API, and the web server together:
 
 ```bash
+cp .env.example .env
 docker-compose up --build
 ```
 
-The web container is served at <http://localhost:5173>, and the API at <http://localhost:4000>. Stop the stack with `npm run db:down` (this removes the Compose resources but retains the named PostgreSQL volume).
+Set non-default ports or development credentials in `.env` before starting. The web container is served at <http://localhost:5173> and proxies browser API/SSE traffic to the API; PostgreSQL and the API remain directly available at <http://localhost:5432> and <http://localhost:4000> for development. Stop the stack with `npm run db:down` (this removes the Compose resources but retains the named PostgreSQL volume).
 
 > **Sample-data note:** SQLite template files are generated assets and are intentionally ignored by Git. Generate them as above for host development; the API image generates and packages them during its build.
 
@@ -94,5 +96,5 @@ The README documents system behavior and how to run it, not a hand-maintained en
 
 - Local generated databases (`*.db`) and build outputs are ignored. Re-run `seed_all_datasets.py` after deleting the API data directory.
 - `npm run db:down` does not delete `postgres_data`. To reset the database completely, explicitly remove that named Docker volume after stopping the stack.
-- The frontend currently targets `localhost:4000` directly. Deployments on another host need a matching API and SSE base URL configuration.
+- The browser uses same-origin `/api`; the web container proxies it to the API, so the stack works from remote hosts without a browser-visible API hostname.
 - Backend environment files must use persistent storage in production; container-local files are otherwise lost when the API container is replaced.

@@ -1,5 +1,6 @@
 # Node / Frontend
 node_modules/
+.env
 dist
 dist-ssr
 *.local
