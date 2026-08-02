@@ -99,7 +99,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Active Database Badge & Quick Upload */}
       <div className="flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700/60 text-xs">
-          <span className="text-slate-400">Active Source:</span>
+          <span className="text-slate-400">Active Dataset:</span>
           <span className="font-medium text-cyan-300 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5" />
             {currentDbName || 'None Selected'}

@@ -122,7 +122,7 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
                     <p className="text-xs text-slate-400 leading-relaxed">
                       {isLocal
                         ? 'Client-side DuckDB WASM processing engine & In-Browser VFS storage.'
-                        : `Backend SQLite execution engine querying file path: ${env.config?.db_path || './data/sample.sqlite'}`}
+                        : `Backend SQLite execution engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`}
                     </p>
 
                     <div className="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">
