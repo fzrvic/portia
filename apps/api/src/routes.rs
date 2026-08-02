@@ -333,7 +333,7 @@ pub async fn list_data_environments_handler(
     Ok(Json(envs))
 }
 
-/// POST /api/workspaces/:id/environments - Create data environment
+/// POST /api/workspaces/:id/environments - Create data environment with UUID isolated storage
 pub async fn create_data_environment_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<Uuid>,
@@ -345,7 +345,30 @@ pub async fn create_data_environment_handler(
         _ => ("CUSTOM_ENGINE", "CUSTOM_STORAGE"),
     };
 
-    let config = payload.config.unwrap_or(serde_json::json!({}));
+    let mut config = payload.config.unwrap_or(serde_json::json!({}));
+
+    if payload.provider_type == "SQLITE" {
+        let env_uuid = Uuid::new_v4();
+        let target_dir = format!("./data/env_storage/{}", env_uuid);
+        let _ = std::fs::create_dir_all(&target_dir);
+
+        let dataset_id = config.get("dataset_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("chinook");
+
+        let template_path = format!("./data/templates/{}.db", dataset_id);
+        let target_file = format!("{}/{}.db", target_dir, dataset_id);
+
+        if std::path::Path::new(&template_path).exists() {
+            let _ = std::fs::copy(&template_path, &target_file);
+        } else {
+            // Touch empty sqlite file if template not found
+            let _ = rusqlite::Connection::open(&target_file);
+        }
+
+        config["db_path"] = serde_json::json!(target_file);
+        config["env_uuid"] = serde_json::json!(env_uuid.to_string());
+    }
 
     let env = sqlx::query_as::<_, DataEnvironment>(
         "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
@@ -361,6 +384,88 @@ pub async fn create_data_environment_handler(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(env))
+}
+
+/// GET /api/workspaces/:id/environments/:env_id/schema - Introspect and return SQLite schema tables & columns
+pub async fn get_sqlite_environment_schema_handler(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, env_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let env = sqlx::query_as::<_, DataEnvironment>(
+        "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(env_id)
+    .bind(workspace_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let env = match env {
+        Some(e) => e,
+        None => return Err((StatusCode::NOT_FOUND, "Data Environment not found".to_string())),
+    };
+
+    if env.provider_type != "SQLITE" {
+        return Ok(Json(serde_json::json!([])));
+    }
+
+    let db_path = env.config.get("db_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("./data/templates/chinook.db");
+
+    let conn = match rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        Ok(c) => c,
+        Err(err) => {
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to open SQLite database at '{}': {}", db_path, err)));
+        }
+    };
+
+    let mut stmt = match conn.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name") {
+        Ok(s) => s,
+        Err(err) => return Err((StatusCode::INTERNAL_SERVER_ERROR, err.to_string())),
+    };
+
+    let table_names: Vec<String> = match stmt.query_map([], |row| row.get(0)) {
+        Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+        Err(err) => return Err((StatusCode::INTERNAL_SERVER_ERROR, err.to_string())),
+    };
+
+    let mut tables_res = Vec::new();
+
+    for table in table_names {
+        let count_query = format!("SELECT COUNT(*) FROM \"{}\"", table);
+        let row_count: i64 = conn.query_row(&count_query, [], |r| r.get(0)).unwrap_or(0);
+
+        let pragma_query = format!("PRAGMA table_info(\"{}\")", table);
+        let mut pragma_stmt = match conn.prepare(&pragma_query) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+
+        let columns: Vec<serde_json::Value> = pragma_stmt.query_map([], |row| {
+            let col_name: String = row.get(1)?;
+            let col_type: String = row.get(2)?;
+            let pk: i32 = row.get(5)?;
+            Ok(serde_json::json!({
+                "name": col_name,
+                "type": col_type,
+                "primaryKey": pk > 0
+            }))
+        })
+        .map(|iter| iter.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+
+        tables_res.push(serde_json::json!({
+            "name": table,
+            "rowCount": row_count,
+            "columns": columns
+        }));
+    }
+
+    Ok(Json(serde_json::Value::Array(tables_res)))
 }
 
 /// POST /api/workspaces/:id/environments/:env_id/query - Execute SQL on backend SQLite environment

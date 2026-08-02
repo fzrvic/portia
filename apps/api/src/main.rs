@@ -15,7 +15,8 @@ use models::{DataEnvironment, QueryEngine, QueryExecutionEvent, Storage, User, W
 use routes::{
     create_data_environment_handler, create_query_execution_handler,
     create_workspace_dataset_handler, create_workspace_handler,
-    execute_sqlite_environment_query_handler, get_me_handler, get_workspace_details_handler,
+    execute_sqlite_environment_query_handler, get_me_handler,
+    get_sqlite_environment_schema_handler, get_workspace_details_handler,
     list_data_environments_handler, list_workspace_datasets_handler,
     list_workspace_executions_handler, list_workspaces_handler, ws_handler,
 };
@@ -85,6 +86,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/workspaces/:id/environments",
             get(list_data_environments_handler).post(create_data_environment_handler),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/schema",
+            get(get_sqlite_environment_schema_handler),
         )
         .route(
             "/api/workspaces/:id/environments/:env_id/query",
@@ -167,18 +172,48 @@ async fn seed_default_data(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
         .fetch_one(pool)
         .await?;
 
-        // Seed 2: Backend SQLite File Data Environment
-        let _sqlite_env = sqlx::query_as::<_, DataEnvironment>(
-            "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
-        )
-        .bind(workspace.id)
-        .bind("Backend SQLite Environment")
-        .bind("SQLITE")
-        .bind("SQLITE_FILE")
-        .bind("BACKEND_FILE")
-        .bind(serde_json::json!({"db_path": "./data/chinook.db"}))
-        .fetch_one(pool)
-        .await?;
+        // Helper to seed isolated SQLite Environment
+        let datasets = [
+            ("chinook", "Chinook Music Store (SQLite)"),
+            ("northwind", "Northwind Traders (SQLite)"),
+            ("ecommerce", "Global E-Commerce Analytics (SQLite)"),
+        ];
+
+        for (dataset_id, env_name) in datasets {
+            let env_uuid = uuid::Uuid::new_v4();
+            let target_dir = format!("./data/env_storage/{}", env_uuid);
+            let _ = std::fs::create_dir_all(&target_dir);
+
+            let template_p1 = format!("./data/templates/{}.db", dataset_id);
+            let template_p2 = format!("./apps/api/data/templates/{}.db", dataset_id);
+            let template_path = if std::path::Path::new(&template_p1).exists() {
+                template_p1
+            } else {
+                template_p2
+            };
+
+            let target_file = format!("{}/{}.db", target_dir, dataset_id);
+
+            if std::path::Path::new(&template_path).exists() {
+                let _ = std::fs::copy(&template_path, &target_file);
+            }
+
+            let _sqlite_env = sqlx::query_as::<_, DataEnvironment>(
+                "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+            )
+            .bind(workspace.id)
+            .bind(env_name)
+            .bind("SQLITE")
+            .bind("SQLITE_FILE")
+            .bind("BACKEND_FILE")
+            .bind(serde_json::json!({
+                "db_path": target_file,
+                "env_uuid": env_uuid.to_string(),
+                "dataset_id": dataset_id
+            }))
+            .fetch_one(pool)
+            .await?;
+        }
 
         println!("✅ Seeding complete! User ID: {}, Workspace ID: {}", user.id, workspace.id);
     }

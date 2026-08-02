@@ -22,6 +22,7 @@ import {
   createWorkspace,
   fetchQueryExecutions,
   fetchDataEnvironments,
+  fetchEnvironmentSchema,
   createDataEnvironment,
   queryBackendSqlite,
 } from './services/api';
@@ -194,9 +195,14 @@ export function App() {
     }
   };
 
-  const handleCreateDataEnvironment = async (name: string, providerType: 'LOCAL' | 'SQLITE', dbPath?: string) => {
+  const handleCreateDataEnvironment = async (
+    name: string,
+    providerType: 'LOCAL' | 'SQLITE',
+    datasetId?: string,
+    dbPath?: string
+  ) => {
     if (!activeWorkspace) return;
-    const newEnv = await createDataEnvironment(activeWorkspace.id, name, providerType, dbPath);
+    const newEnv = await createDataEnvironment(activeWorkspace.id, name, providerType, datasetId, dbPath);
     if (newEnv) {
       setEnvironments((prev) => [...prev, newEnv]);
       setActiveEnvironment(newEnv);
@@ -209,9 +215,31 @@ export function App() {
   };
 
   const refreshSchema = useCallback(async () => {
-    const tableSchemas = await getSchema();
-    setSchemas(tableSchemas);
-  }, []);
+    if (activeEnvironment?.provider_type === 'SQLITE' && activeWorkspace) {
+      const backendSchemas = await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id);
+      setSchemas(backendSchemas);
+    } else {
+      const tableSchemas = await getSchema();
+      setSchemas(tableSchemas);
+    }
+  }, [activeEnvironment, activeWorkspace]);
+
+  useEffect(() => {
+    refreshSchema();
+    if (activeEnvironment?.config?.dataset_id === 'northwind') {
+      setSqlCode(
+        `SELECT \n  c.category_name,\n  COUNT(p.product_id) AS total_products,\n  ROUND(AVG(p.unit_price), 2) AS avg_unit_price,\n  SUM(p.units_in_stock) AS total_stock\nFROM categories c\nJOIN products p ON c.category_id = p.category_id\nGROUP BY c.category_name\nORDER BY total_products DESC;`
+      );
+    } else if (activeEnvironment?.config?.dataset_id === 'ecommerce') {
+      setSqlCode(
+        `SELECT \n  u.subscription_tier,\n  COUNT(DISTINCT u.user_id) AS user_count,\n  ROUND(AVG(u.lifetime_value), 2) AS avg_lifetime_value,\n  COUNT(o.order_id) AS total_orders\nFROM users u\nLEFT JOIN sales_orders o ON u.user_id = o.user_id\nGROUP BY u.subscription_tier\nORDER BY avg_lifetime_value DESC;`
+      );
+    } else if (activeEnvironment?.config?.dataset_id === 'chinook') {
+      setSqlCode(
+        `SELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;`
+      );
+    }
+  }, [activeEnvironment, refreshSchema]);
 
   const handleSelectDataset = async (datasetId: string) => {
     setIsLoadingDataset(true);

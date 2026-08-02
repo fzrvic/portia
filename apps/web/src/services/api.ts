@@ -123,10 +123,25 @@ export async function fetchDataEnvironments(workspaceId: string): Promise<DataEn
   }
 }
 
+export async function fetchEnvironmentSchema(
+  workspaceId: string,
+  envId: string
+): Promise<any[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/schema`);
+    if (!res.ok) return [];
+    return await res.json();
+  } catch (err) {
+    console.warn('Failed to fetch environment schema:', err);
+    return [];
+  }
+}
+
 export async function createDataEnvironment(
   workspaceId: string,
   name: string,
   providerType: 'LOCAL' | 'SQLITE',
+  datasetId?: string,
   dbPath?: string
 ): Promise<DataEnvironment | null> {
   try {
@@ -136,7 +151,7 @@ export async function createDataEnvironment(
       body: JSON.stringify({
         name,
         provider_type: providerType,
-        config: dbPath ? { db_path: dbPath } : {},
+        config: { dataset_id: datasetId || 'chinook', db_path: dbPath },
       }),
     });
     if (!res.ok) return null;
