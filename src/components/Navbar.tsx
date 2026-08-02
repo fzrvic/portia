@@ -1,10 +1,12 @@
 import React from 'react';
 import { Database, Cpu, Moon, Sun, HelpCircle, Upload, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import type { InitProgress } from '../services/duckdb';
 
 interface NavbarProps {
   currentDbName: string;
   isEngineReady: boolean;
   isInitializing: boolean;
+  progress: InitProgress | null;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
@@ -15,6 +17,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentDbName,
   isEngineReady,
   isInitializing,
+  progress,
   theme,
   onToggleTheme,
   onOpenShortcuts,
@@ -83,8 +86,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/60 border border-slate-700/50 text-xs">
           <Cpu className="w-3.5 h-3.5 text-cyan-400" />
           {isInitializing ? (
-            <span className="text-amber-400 flex items-center gap-1">
-              <RefreshCw className="w-3 h-3 animate-spin" /> WASM Loading...
+            <span className="text-amber-400 flex items-center gap-1 font-mono font-medium">
+              <RefreshCw className="w-3 h-3 animate-spin" />
+              Loading WASM ({progress ? `${progress.percentage}%` : '...'})
             </span>
           ) : isEngineReady ? (
             <span className="text-emerald-400 flex items-center gap-1">

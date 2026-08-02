@@ -19,11 +19,66 @@ export interface QueryResult {
   error?: string;
 }
 
+export interface InitProgress {
+  phase: 'fetching_bundle' | 'downloading_worker' | 'downloading_wasm' | 'instantiating' | 'loading_dataset' | 'ready';
+  loadedBytes: number;
+  totalBytes: number;
+  percentage: number;
+  message: string;
+}
+
 let dbInstance: duckdb.AsyncDuckDB | null = null;
 let connInstance: duckdb.AsyncDuckDBConnection | null = null;
 let isInitializing = false;
 
-export async function initDuckDB(): Promise<duckdb.AsyncDuckDB> {
+async function fetchWithProgress(
+  url: string,
+  onProgress?: (loaded: number, total: number, pct: number) => void
+): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
+  }
+
+  const contentLength = response.headers.get('content-length');
+  const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
+  let loadedBytes = 0;
+
+  if (!response.body) {
+    const arrayBuf = await response.arrayBuffer();
+    if (onProgress) onProgress(arrayBuf.byteLength, arrayBuf.byteLength, 100);
+    return new Uint8Array(arrayBuf);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loadedBytes += value.length;
+      if (onProgress) {
+        const pct = totalBytes ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100)) : 0;
+        onProgress(loadedBytes, totalBytes, pct);
+      }
+    }
+  }
+
+  const combined = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return combined;
+}
+
+export async function initDuckDB(
+  onProgress?: (progress: InitProgress) => void
+): Promise<duckdb.AsyncDuckDB> {
   if (dbInstance) return dbInstance;
   if (isInitializing) {
     while (isInitializing) {
@@ -34,27 +89,107 @@ export async function initDuckDB(): Promise<duckdb.AsyncDuckDB> {
 
   isInitializing = true;
   try {
+    if (onProgress) {
+      onProgress({
+        phase: 'fetching_bundle',
+        loadedBytes: 0,
+        totalBytes: 0,
+        percentage: 5,
+        message: 'Locating optimal DuckDB WASM bundle...',
+      });
+    }
+
     const DUCKDB_BUNDLES = await duckdb.getJsDelivrBundles();
     const bundle = await duckdb.selectBundle(DUCKDB_BUNDLES);
 
-    // Fetch worker script to create a same-origin Blob worker, avoiding cross-origin worker security block
+    // 1. Download Worker Script
+    if (onProgress) {
+      onProgress({
+        phase: 'downloading_worker',
+        loadedBytes: 0,
+        totalBytes: 0,
+        percentage: 15,
+        message: 'Downloading DuckDB worker script...',
+      });
+    }
+
     let worker: Worker;
     if (bundle.mainWorker && (bundle.mainWorker.startsWith('http://') || bundle.mainWorker.startsWith('https://'))) {
-      const resp = await fetch(bundle.mainWorker);
-      const scriptText = await resp.text();
-      const blob = new Blob([scriptText], { type: 'application/javascript' });
+      const workerBytes = await fetchWithProgress(bundle.mainWorker, (loaded, total, pct) => {
+        if (onProgress) {
+          onProgress({
+            phase: 'downloading_worker',
+            loadedBytes: loaded,
+            totalBytes: total,
+            percentage: 15 + Math.round(pct * 0.15),
+            message: `Downloading worker script (${(loaded / (1024 * 1024)).toFixed(2)} MB)...`,
+          });
+        }
+      });
+      const blob = new Blob([workerBytes as any], { type: 'application/javascript' });
       worker = new Worker(URL.createObjectURL(blob));
     } else {
       worker = new Worker(bundle.mainWorker!);
     }
 
-    const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
+    // 2. Download WASM Module
+    if (onProgress) {
+      onProgress({
+        phase: 'downloading_wasm',
+        loadedBytes: 0,
+        totalBytes: 0,
+        percentage: 30,
+        message: 'Downloading DuckDB WASM engine module (~25 MB)...',
+      });
+    }
 
+    let mainModuleUrl = bundle.mainModule;
+    if (bundle.mainModule && (bundle.mainModule.startsWith('http://') || bundle.mainModule.startsWith('https://'))) {
+      const wasmBytes = await fetchWithProgress(bundle.mainModule, (loaded, total, pct) => {
+        if (onProgress) {
+          onProgress({
+            phase: 'downloading_wasm',
+            loadedBytes: loaded,
+            totalBytes: total,
+            percentage: 30 + Math.round(pct * 0.5), // 30% to 80%
+            message: `Downloading WASM binary: ${(loaded / (1024 * 1024)).toFixed(1)} ${
+              total ? `/ ${(total / (1024 * 1024)).toFixed(1)} MB` : 'MB'
+            } (${pct}%)`,
+          });
+        }
+      });
+
+      const wasmBlob = new Blob([wasmBytes as any], { type: 'application/wasm' });
+      mainModuleUrl = URL.createObjectURL(wasmBlob);
+    }
+
+    // 3. Instantiate Engine
+    if (onProgress) {
+      onProgress({
+        phase: 'instantiating',
+        loadedBytes: 0,
+        totalBytes: 0,
+        percentage: 85,
+        message: 'Instantiating DuckDB WebAssembly engine...',
+      });
+    }
+
+    const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
     const db = new duckdb.AsyncDuckDB(logger, worker);
-    await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+    await db.instantiate(mainModuleUrl, bundle.pthreadWorker);
 
     dbInstance = db;
     connInstance = await db.connect();
+
+    if (onProgress) {
+      onProgress({
+        phase: 'ready',
+        loadedBytes: 0,
+        totalBytes: 0,
+        percentage: 100,
+        message: 'DuckDB Engine initialized successfully!',
+      });
+    }
 
     return db;
   } catch (err) {
@@ -72,22 +207,16 @@ export async function getConnection(): Promise<duckdb.AsyncDuckDBConnection> {
   return connInstance;
 }
 
-/**
- * Loads raw Uint8Array buffer of an SQLite file into DuckDB
- */
 export async function loadSQLiteBuffer(fileName: string, buffer: Uint8Array): Promise<string> {
   const db = await initDuckDB();
   const conn = await getConnection();
 
-  // Register file buffer in DuckDB WASM VFS
   await db.registerFileBuffer(fileName, buffer);
 
   try {
-    // Attempt SQLite extension attach or native import
     await conn.query(`INSTALL sqlite; LOAD sqlite;`);
     const schemaName = fileName.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^_/, '');
     
-    // Detach if previously attached
     try {
       await conn.query(`DETACH ${schemaName};`);
     } catch (_) {}
@@ -96,14 +225,11 @@ export async function loadSQLiteBuffer(fileName: string, buffer: Uint8Array): Pr
     await conn.query(`USE ${schemaName};`);
     return schemaName;
   } catch (attachErr) {
-    console.warn('SQLite scanner attach failed, falling back to direct table creation/copy:', attachErr);
+    console.warn('SQLite scanner attach failed, falling back to direct table copy:', attachErr);
     return 'main';
   }
 }
 
-/**
- * Executes a SQL query and returns benchmarked results
- */
 export async function executeQuery(sql: string): Promise<QueryResult> {
   const startTime = performance.now();
   try {
@@ -132,14 +258,10 @@ export async function executeQuery(sql: string): Promise<QueryResult> {
   }
 }
 
-/**
- * Retrieves full database schema (all tables, column names, column types, row counts)
- */
 export async function getSchema(): Promise<TableSchema[]> {
   try {
     const conn = await getConnection();
 
-    // Query tables in current schema/db
     const tablesResult = await conn.query(`
       SELECT table_name 
       FROM information_schema.tables 
@@ -157,7 +279,6 @@ export async function getSchema(): Promise<TableSchema[]> {
       const safeTableNameEscaped = tableName.replace(/'/g, "''");
       const safeTableNameDoubleQuotes = tableName.replace(/"/g, '""');
 
-      // Get columns
       const colsResult = await conn.query(`
         SELECT column_name, data_type 
         FROM information_schema.columns 
@@ -170,7 +291,6 @@ export async function getSchema(): Promise<TableSchema[]> {
         type: c.toJSON().data_type,
       }));
 
-      // Get row count
       let count = 0;
       try {
         const countRes = await conn.query(`SELECT COUNT(*) as cnt FROM "${safeTableNameDoubleQuotes}"`);
@@ -192,9 +312,7 @@ export async function getSchema(): Promise<TableSchema[]> {
   }
 }
 
-/**
- * Gets 10-30 sample rows for a table previewer
- */
 export async function getTableSample(tableName: string, limit: number = 20): Promise<QueryResult> {
-  return executeQuery(`SELECT * FROM "${tableName}" LIMIT ${limit};`);
+  const safeName = tableName.replace(/"/g, '""');
+  return executeQuery(`SELECT * FROM "${safeName}" LIMIT ${limit};`);
 }

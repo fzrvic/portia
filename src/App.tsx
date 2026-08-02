@@ -5,6 +5,7 @@ import { SqlEditor } from './components/SqlEditor';
 import { ResultsViewer } from './components/ResultsViewer';
 import { SamplePreviewModal } from './components/SamplePreviewModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { LoadingProgressOverlay } from './components/LoadingProgressOverlay';
 import {
   initDuckDB,
   executeQuery,
@@ -12,12 +13,16 @@ import {
   getTableSample,
   loadSQLiteBuffer,
 } from './services/duckdb';
-import type { TableSchema, QueryResult } from './services/duckdb';
+import type { TableSchema, QueryResult, InitProgress } from './services/duckdb';
 import { SAMPLE_DATASETS, loadSampleDataset } from './services/sampleData';
 
 export function App() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [isEngineReady, setIsEngineReady] = useState(false);
+  const [initProgress, setInitProgress] = useState<InitProgress | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
   const [activeDatasetId, setActiveDatasetId] = useState<string>('chinook');
   const [activeDatasetName, setActiveDatasetName] = useState<string>('Chinook Music Store');
   const [isLoadingDataset, setIsLoadingDataset] = useState(false);
@@ -44,24 +49,36 @@ export function App() {
   const [editorHeightPercent, setEditorHeightPercent] = useState(45);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
 
-  // Initialize DuckDB WASM on startup
-  useEffect(() => {
-    async function setupEngine() {
-      try {
-        setIsInitializing(true);
-        await initDuckDB();
-        setIsEngineReady(true);
+  // Setup DuckDB WASM Engine with real-time download progress tracking
+  const setupEngine = useCallback(async () => {
+    try {
+      setIsInitializing(true);
+      setInitError(null);
 
-        // Load initial dataset (Chinook)
-        await handleSelectDataset('chinook');
-      } catch (err) {
-        console.error('Engine startup error:', err);
-      } finally {
-        setIsInitializing(false);
-      }
+      await initDuckDB((prog) => {
+        setInitProgress(prog);
+      });
+
+      setIsEngineReady(true);
+
+      // Load initial dataset (Chinook)
+      await handleSelectDataset('chinook');
+    } catch (err: any) {
+      console.error('Engine startup error:', err);
+      setInitError(err?.message || String(err));
+    } finally {
+      setIsInitializing(false);
     }
-    setupEngine();
   }, []);
+
+  useEffect(() => {
+    setupEngine();
+  }, [setupEngine]);
+
+  const handleRetryInit = () => {
+    setRetryCount((c) => c + 1);
+    setupEngine();
+  };
 
   const refreshSchema = useCallback(async () => {
     const tableSchemas = await getSchema();
@@ -176,6 +193,7 @@ export function App() {
         currentDbName={activeDatasetName}
         isEngineReady={isEngineReady}
         isInitializing={isInitializing}
+        progress={initProgress}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -234,6 +252,14 @@ export function App() {
 
       {/* Shortcuts & Help Modal */}
       <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
+
+      {/* WASM Download & Loading Progress Overlay */}
+      <LoadingProgressOverlay
+        progress={initProgress}
+        error={initError}
+        retryCount={retryCount}
+        onRetry={handleRetryInit}
+      />
     </div>
   );
 }
