@@ -7,6 +7,7 @@ import { SamplePreviewModal } from './components/SamplePreviewModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { LoadingProgressOverlay } from './components/LoadingProgressOverlay';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
+import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
 import {
   initDuckDB,
   executeQuery,
@@ -20,8 +21,11 @@ import {
   fetchMe,
   createWorkspace,
   fetchQueryExecutions,
+  fetchDataEnvironments,
+  createDataEnvironment,
+  queryBackendSqlite,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment } from './services/api';
 import { telemetryWs } from './services/telemetryWs';
 import type { QueryExecutionEvent } from './services/telemetryWs';
 
@@ -32,9 +36,13 @@ export function App() {
   const [initError, setInitError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
-  // Backend Workspace & User state
+  // Backend Workspace & Environment state
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
+  const [environments, setEnvironments] = useState<DataEnvironment[]>([]);
+  const [activeEnvironment, setActiveEnvironment] = useState<DataEnvironment | null>(null);
+  const [isEnvSelectorOpen, setIsEnvSelectorOpen] = useState(false);
+
   const [executions, setExecutions] = useState<QueryExecutionRecord[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
@@ -97,9 +105,32 @@ export function App() {
         const defaultWs = data.workspaces[0];
         setActiveWorkspace(defaultWs);
 
-        // Load execution history
-        const history = await fetchQueryExecutions(defaultWs.id);
+        // Load execution history and Data Environments
+        const [history, envs] = await Promise.all([
+          fetchQueryExecutions(defaultWs.id),
+          fetchDataEnvironments(defaultWs.id),
+        ]);
+
         setExecutions(history);
+        setEnvironments(envs);
+
+        if (envs.length > 0) {
+          setActiveEnvironment(envs[0]);
+        } else {
+          // Default local environment fallback
+          const defaultLocalEnv: DataEnvironment = {
+            id: 'local-default',
+            workspace_id: defaultWs.id,
+            name: 'Local DuckDB WASM Environment',
+            provider_type: 'LOCAL',
+            engine_type: 'DUCKDB_WASM',
+            storage_type: 'LOCAL_VFS',
+            config: {},
+            created_at: new Date().toISOString(),
+          };
+          setEnvironments([defaultLocalEnv]);
+          setActiveEnvironment(defaultLocalEnv);
+        }
 
         // Connect WebSocket streaming
         telemetryWs.connect(defaultWs.id);
@@ -141,8 +172,17 @@ export function App() {
 
   const handleSelectWorkspace = async (ws: Workspace) => {
     setActiveWorkspace(ws);
-    const history = await fetchQueryExecutions(ws.id);
+    const [history, envs] = await Promise.all([
+      fetchQueryExecutions(ws.id),
+      fetchDataEnvironments(ws.id),
+    ]);
+
     setExecutions(history);
+    setEnvironments(envs);
+
+    if (envs.length > 0) {
+      setActiveEnvironment(envs[0]);
+    }
     telemetryWs.connect(ws.id);
   };
 
@@ -151,6 +191,15 @@ export function App() {
     if (created) {
       setWorkspaces((prev) => [...prev, created]);
       handleSelectWorkspace(created);
+    }
+  };
+
+  const handleCreateDataEnvironment = async (name: string, providerType: 'LOCAL' | 'SQLITE', dbPath?: string) => {
+    if (!activeWorkspace) return;
+    const newEnv = await createDataEnvironment(activeWorkspace.id, name, providerType, dbPath);
+    if (newEnv) {
+      setEnvironments((prev) => [...prev, newEnv]);
+      setActiveEnvironment(newEnv);
     }
   };
 
@@ -222,8 +271,16 @@ export function App() {
     };
     telemetryWs.sendExecutionEvent(runningEvt);
 
-    // Execute local DuckDB WASM query
-    const res = await executeQuery(queryToRun);
+    let res: QueryResult;
+
+    // Check if active environment is Backend SQLITE
+    if (activeEnvironment?.provider_type === 'SQLITE') {
+      res = await queryBackendSqlite(currentWorkspaceId, activeEnvironment.id, queryToRun);
+    } else {
+      // Execute local DuckDB WASM query
+      res = await executeQuery(queryToRun);
+    }
+
     setQueryResult(res);
     setIsExecuting(false);
 
@@ -239,7 +296,9 @@ export function App() {
     };
     telemetryWs.sendExecutionEvent(completionEvt);
 
-    refreshSchema();
+    if (activeEnvironment?.provider_type === 'LOCAL') {
+      refreshSchema();
+    }
   };
 
   const handlePreviewTable = async (tableName: string) => {
@@ -299,8 +358,10 @@ export function App() {
         progress={initProgress}
         workspaces={workspaces}
         activeWorkspace={activeWorkspace}
+        activeEnvironment={activeEnvironment}
         onSelectWorkspace={handleSelectWorkspace}
         onCreateWorkspace={handleCreateWorkspace}
+        onOpenEnvironmentSelector={() => setIsEnvSelectorOpen(true)}
         onOpenHistory={() => setIsHistoryOpen(true)}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -367,6 +428,16 @@ export function App() {
         executions={executions}
         onClose={() => setIsHistoryOpen(false)}
         onLoadQuery={(sql) => setSqlCode(sql)}
+      />
+
+      {/* Data Environment Provider Selector Modal */}
+      <EnvironmentSelectorModal
+        isOpen={isEnvSelectorOpen}
+        environments={environments}
+        activeEnvironment={activeEnvironment}
+        onSelectEnvironment={(env) => setActiveEnvironment(env)}
+        onCreateEnvironment={handleCreateDataEnvironment}
+        onClose={() => setIsEnvSelectorOpen(false)}
       />
 
       {/* WASM Download & Loading Progress Overlay */}

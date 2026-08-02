@@ -1,8 +1,9 @@
 import React from 'react';
 import { Database, Cpu, Moon, Sun, HelpCircle, Upload, CheckCircle2, AlertCircle, RefreshCw, History } from 'lucide-react';
 import type { InitProgress } from '../services/duckdb';
-import type { Workspace } from '../services/api';
+import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
+import { Server } from 'lucide-react';
 
 interface NavbarProps {
   currentDbName: string;
@@ -11,8 +12,10 @@ interface NavbarProps {
   progress: InitProgress | null;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
+  activeEnvironment: DataEnvironment | null;
   onSelectWorkspace: (ws: Workspace) => void;
   onCreateWorkspace: (name: string, desc?: string) => void;
+  onOpenEnvironmentSelector: () => void;
   onOpenHistory: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -27,8 +30,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   progress,
   workspaces,
   activeWorkspace,
+  activeEnvironment,
   onSelectWorkspace,
   onCreateWorkspace,
+  onOpenEnvironmentSelector,
   onOpenHistory,
   theme,
   onToggleTheme,
@@ -46,8 +51,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none">
-      {/* Brand logo & workspace selector */}
-      <div className="flex items-center gap-4">
+      {/* Brand logo, Workspace selector & Active Environment Badge */}
+      <div className="flex items-center gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
             <Database className="w-5 h-5 text-white" />
@@ -72,6 +77,23 @@ export const Navbar: React.FC<NavbarProps> = ({
           onSelectWorkspace={onSelectWorkspace}
           onCreateWorkspace={onCreateWorkspace}
         />
+
+        {/* Active Environment Selector Badge */}
+        <button
+          onClick={onOpenEnvironmentSelector}
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60 transition text-xs font-semibold cursor-pointer"
+          title="Switch Data Environment Provider"
+        >
+          {activeEnvironment?.provider_type === 'SQLITE' ? (
+            <Server className="w-3.5 h-3.5 text-emerald-400" />
+          ) : (
+            <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+          )}
+          <span className="text-slate-400">Env:</span>
+          <span className="text-cyan-300 font-medium truncate max-w-[120px]">
+            {activeEnvironment ? activeEnvironment.name : 'Select Env'}
+          </span>
+        </button>
       </div>
 
       {/* Active Database Badge & Quick Upload */}

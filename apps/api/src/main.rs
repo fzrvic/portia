@@ -11,10 +11,12 @@ use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use models::{QueryEngine, QueryExecutionEvent, Storage, User, Workspace};
+use models::{DataEnvironment, QueryEngine, QueryExecutionEvent, Storage, User, Workspace};
 use routes::{
-    create_query_execution_handler, create_workspace_dataset_handler, create_workspace_handler,
-    get_me_handler, get_workspace_details_handler, list_workspace_datasets_handler,
+    create_data_environment_handler, create_query_execution_handler,
+    create_workspace_dataset_handler, create_workspace_handler,
+    execute_sqlite_environment_query_handler, get_me_handler, get_workspace_details_handler,
+    list_data_environments_handler, list_workspace_datasets_handler,
     list_workspace_executions_handler, list_workspaces_handler, ws_handler,
 };
 
@@ -81,6 +83,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(list_workspace_datasets_handler).post(create_workspace_dataset_handler),
         )
         .route(
+            "/api/workspaces/:id/environments",
+            get(list_data_environments_handler).post(create_data_environment_handler),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/query",
+            axum::routing::post(execute_sqlite_environment_query_handler),
+        )
+        .route(
             "/api/workspaces/:id/executions",
             get(list_workspace_executions_handler).post(create_query_execution_handler),
         )
@@ -103,7 +113,7 @@ async fn seed_default_data(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
         .await?;
 
     if user_count.0 == 0 {
-        println!("🌱 Seeding default Dev User and Default Workspace...");
+        println!("🌱 Seeding default Dev User, Workspace, and Data Environments...");
 
         let user = sqlx::query_as::<_, User>(
             "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *",
@@ -141,6 +151,32 @@ async fn seed_default_data(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
         .bind("In-Browser VFS Storage")
         .bind("LOCAL_VFS")
         .bind(serde_json::json!({"type": "indexeddb"}))
+        .fetch_one(pool)
+        .await?;
+
+        // Seed 1: Local DuckDB WASM Data Environment
+        let _local_env = sqlx::query_as::<_, DataEnvironment>(
+            "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+        )
+        .bind(workspace.id)
+        .bind("Local DuckDB WASM Environment")
+        .bind("LOCAL")
+        .bind("DUCKDB_WASM")
+        .bind("LOCAL_VFS")
+        .bind(serde_json::json!({"note": "Client-side processing engine & in-browser VFS storage"}))
+        .fetch_one(pool)
+        .await?;
+
+        // Seed 2: Backend SQLite File Data Environment
+        let _sqlite_env = sqlx::query_as::<_, DataEnvironment>(
+            "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+        )
+        .bind(workspace.id)
+        .bind("Backend SQLite Environment")
+        .bind("SQLITE")
+        .bind("SQLITE_FILE")
+        .bind("BACKEND_FILE")
+        .bind(serde_json::json!({"db_path": "./data/chinook.db"}))
         .fetch_one(pool)
         .await?;
 

@@ -12,8 +12,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::models::{
-    CreateDatasetReq, CreateWorkspaceReq, Dataset, QueryEngine, QueryExecution,
-    QueryExecutionEvent, Storage, User, Workspace,
+    CreateDatasetReq, CreateEnvironmentReq, CreateWorkspaceReq, DataEnvironment, Dataset,
+    ExecuteSqliteReq, QueryEngine, QueryExecution, QueryExecutionEvent, Storage, User, Workspace,
 };
 use crate::AppState;
 
@@ -315,4 +315,159 @@ async fn handle_ws_socket(socket: WebSocket, workspace_id: Uuid, state: Arc<AppS
         _ = (&mut send_task) => recv_task.abort(),
         _ = (&mut recv_task) => send_task.abort(),
     };
+}
+
+/// GET /api/workspaces/:id/environments - List data environments for workspace
+pub async fn list_data_environments_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<DataEnvironment>>, (StatusCode, String)> {
+    let envs = sqlx::query_as::<_, DataEnvironment>(
+        "SELECT * FROM data_environments WHERE workspace_id = $1 ORDER BY created_at ASC"
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(envs))
+}
+
+/// POST /api/workspaces/:id/environments - Create data environment
+pub async fn create_data_environment_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<CreateEnvironmentReq>,
+) -> Result<Json<DataEnvironment>, (StatusCode, String)> {
+    let (engine_type, storage_type) = match payload.provider_type.as_str() {
+        "LOCAL" => ("DUCKDB_WASM", "LOCAL_VFS"),
+        "SQLITE" => ("SQLITE_FILE", "BACKEND_FILE"),
+        _ => ("CUSTOM_ENGINE", "CUSTOM_STORAGE"),
+    };
+
+    let config = payload.config.unwrap_or(serde_json::json!({}));
+
+    let env = sqlx::query_as::<_, DataEnvironment>(
+        "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+    )
+    .bind(id)
+    .bind(&payload.name)
+    .bind(&payload.provider_type)
+    .bind(engine_type)
+    .bind(storage_type)
+    .bind(&config)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(env))
+}
+
+/// POST /api/workspaces/:id/environments/:env_id/query - Execute SQL on backend SQLite environment
+pub async fn execute_sqlite_environment_query_handler(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, env_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<ExecuteSqliteReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let env = sqlx::query_as::<_, DataEnvironment>(
+        "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(env_id)
+    .bind(workspace_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let env = match env {
+        Some(e) => e,
+        None => return Err((StatusCode::NOT_FOUND, "Data Environment not found".to_string())),
+    };
+
+    if env.provider_type != "SQLITE" {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Environment is not a backend SQLite provider (client handles LOCAL DuckDB WASM execution)".to_string(),
+        ));
+    }
+
+    let db_path = env.config.get("db_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("./data/sample.sqlite");
+
+    let start_time = std::time::Instant::now();
+
+    // Execute query via rusqlite
+    let conn = match rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        Ok(c) => c,
+        Err(err) => {
+            let elapsed = start_time.elapsed().as_secs_f64() * 1000.0;
+            return Ok(Json(serde_json::json!({
+                "columns": [],
+                "rows": [],
+                "executionTimeMs": (elapsed * 100.0).round() / 100.0,
+                "rowCount": 0,
+                "error": format!("Failed to open backend SQLite file at '{}': {}", db_path, err)
+            })));
+        }
+    };
+
+    let mut stmt = match conn.prepare(&payload.sql_text) {
+        Ok(s) => s,
+        Err(err) => {
+            let elapsed = start_time.elapsed().as_secs_f64() * 1000.0;
+            return Ok(Json(serde_json::json!({
+                "columns": [],
+                "rows": [],
+                "executionTimeMs": (elapsed * 100.0).round() / 100.0,
+                "rowCount": 0,
+                "error": err.to_string()
+            })));
+        }
+    };
+
+    let col_names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
+
+    let mut rows_iter = match stmt.query([]) {
+        Ok(r) => r,
+        Err(err) => {
+            let elapsed = start_time.elapsed().as_secs_f64() * 1000.0;
+            return Ok(Json(serde_json::json!({
+                "columns": [],
+                "rows": [],
+                "executionTimeMs": (elapsed * 100.0).round() / 100.0,
+                "rowCount": 0,
+                "error": err.to_string()
+            })));
+        }
+    };
+
+    let mut result_rows: Vec<serde_json::Value> = Vec::new();
+    while let Ok(Some(row)) = rows_iter.next() {
+        let mut row_map = serde_json::Map::new();
+        for (idx, col_name) in col_names.iter().enumerate() {
+            let val: serde_json::Value = match row.get_ref(idx) {
+                Ok(rusqlite::types::ValueRef::Null) => serde_json::Value::Null,
+                Ok(rusqlite::types::ValueRef::Integer(i)) => serde_json::json!(i),
+                Ok(rusqlite::types::ValueRef::Real(f)) => serde_json::json!(f),
+                Ok(rusqlite::types::ValueRef::Text(t)) => serde_json::json!(String::from_utf8_lossy(t)),
+                Ok(rusqlite::types::ValueRef::Blob(b)) => serde_json::json!(format!("<Blob {} bytes>", b.len())),
+                Err(_) => serde_json::Value::Null,
+            };
+            row_map.insert(col_name.clone(), val);
+        }
+        result_rows.push(serde_json::Value::Object(row_map));
+    }
+
+    let elapsed = start_time.elapsed().as_secs_f64() * 1000.0;
+    let row_count = result_rows.len();
+
+    Ok(Json(serde_json::json!({
+        "columns": col_names,
+        "rows": result_rows,
+        "executionTimeMs": (elapsed * 100.0).round() / 100.0,
+        "rowCount": row_count
+    })))
 }

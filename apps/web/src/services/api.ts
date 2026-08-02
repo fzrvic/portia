@@ -46,6 +46,17 @@ export interface DatasetRecord {
   created_at: string;
 }
 
+export interface DataEnvironment {
+  id: string;
+  workspace_id: string;
+  name: string;
+  provider_type: 'LOCAL' | 'SQLITE';
+  engine_type: string;
+  storage_type: string;
+  config: { db_path?: string; [key: string]: any };
+  created_at: string;
+}
+
 export interface QueryExecutionRecord {
   id: string;
   workspace_id: string;
@@ -98,6 +109,62 @@ export async function createWorkspace(name: string, description?: string): Promi
   } catch (err) {
     console.error('Failed to create workspace:', err);
     return null;
+  }
+}
+
+export async function fetchDataEnvironments(workspaceId: string): Promise<DataEnvironment[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments`);
+    if (!res.ok) return [];
+    return await res.json();
+  } catch (err) {
+    console.warn('Failed to fetch data environments:', err);
+    return [];
+  }
+}
+
+export async function createDataEnvironment(
+  workspaceId: string,
+  name: string,
+  providerType: 'LOCAL' | 'SQLITE',
+  dbPath?: string
+): Promise<DataEnvironment | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        provider_type: providerType,
+        config: dbPath ? { db_path: dbPath } : {},
+      }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error('Failed to create data environment:', err);
+    return null;
+  }
+}
+
+export async function queryBackendSqlite(
+  workspaceId: string,
+  envId: string,
+  sqlText: string
+): Promise<{ columns: string[]; rows: any[]; executionTimeMs: number; rowCount: number; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql_text: sqlText }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      return { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: errText };
+    }
+    return await res.json();
+  } catch (err: any) {
+    return { columns: [], rows: [], executionTimeMs: 0, rowCount: 0, error: err?.message || String(err) };
   }
 }
 

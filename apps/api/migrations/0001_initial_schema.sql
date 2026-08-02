@@ -65,8 +65,21 @@ CREATE TABLE IF NOT EXISTS query_executions (
   executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 7. Data Environments (Provides Engine & Storage per Environment)
+CREATE TABLE IF NOT EXISTS data_environments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name VARCHAR(255) NOT NULL,
+  provider_type VARCHAR(50) NOT NULL, -- 'LOCAL', 'SQLITE'
+  engine_type VARCHAR(50) NOT NULL,   -- 'DUCKDB_WASM', 'SQLITE_FILE'
+  storage_type VARCHAR(50) NOT NULL,  -- 'LOCAL_VFS', 'BACKEND_FILE'
+  config JSONB NOT NULL DEFAULT '{}'::jsonb, -- e.g. {"db_path": "./data/sample.sqlite"}
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indexes for high-performance telemetry & streaming queries
 CREATE INDEX IF NOT EXISTS idx_workspaces_user_id ON workspaces(user_id);
 CREATE INDEX IF NOT EXISTS idx_datasets_workspace_id ON datasets(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_data_environments_workspace_id ON data_environments(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_query_executions_workspace_id ON query_executions(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_query_executions_executed_at ON query_executions(executed_at DESC);
