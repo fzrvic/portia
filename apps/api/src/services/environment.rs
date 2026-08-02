@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{CreateEnvironmentReq, DataEnvironment};
+use crate::models::{CreateEnvironmentReq, DataEnvironment, Dataset};
 
 pub struct LoadedDataset {
     pub dataset_id: String,
@@ -94,6 +94,42 @@ pub async fn load_dataset(
     let mut config = environment.config;
     config["db_path"] = serde_json::json!(db_path);
     config["active_dataset_id"] = serde_json::json!(dataset_id);
+    sqlx::query("UPDATE data_environments SET config = $1 WHERE id = $2")
+        .bind(config)
+        .bind(environment.id)
+        .execute(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(LoadedDataset {
+        dataset_id,
+        db_path,
+    })
+}
+
+pub async fn load_managed_dataset(
+    pool: &PgPool,
+    environment: DataEnvironment,
+    dataset: &Dataset,
+    source_path: std::path::PathBuf,
+) -> Result<LoadedDataset, String> {
+    let env_uuid = environment
+        .config
+        .get("env_uuid")
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| environment.id.to_string());
+    let dataset_id = dataset.id.to_string();
+    let db_path = crate::services::data_loader::provision_from_path(
+        environment.provider_type,
+        env_uuid,
+        dataset_id.clone(),
+        source_path,
+    )
+    .await?;
+    let mut config = environment.config;
+    config["db_path"] = serde_json::json!(db_path);
+    config["active_dataset_id"] = serde_json::json!(dataset_id.clone());
+    config["active_dataset_name"] = serde_json::json!(dataset.name);
     sqlx::query("UPDATE data_environments SET config = $1 WHERE id = $2")
         .bind(config)
         .bind(environment.id)

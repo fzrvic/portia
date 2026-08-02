@@ -6,7 +6,8 @@ mod workspaces;
 use std::sync::Arc;
 
 use axum::{
-    routing::{get, post},
+    extract::DefaultBodyLimit,
+    routing::{get, patch, post},
     Router,
 };
 use tower_http::cors::{Any, CorsLayer};
@@ -31,6 +32,22 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/workspaces/:id/datasets",
             get(datasets::list).post(datasets::create),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/import",
+            post(datasets::import),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/upload",
+            post(datasets::upload),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/:dataset_id",
+            patch(datasets::update).delete(datasets::delete),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/:dataset_id/load-into/:environment_id",
+            post(datasets::load_into_environment),
         )
         .route(
             "/api/workspaces/:id/environments",
@@ -71,5 +88,8 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .allow_methods(Any)
                 .allow_headers(Any),
         )
+        .layer(DefaultBodyLimit::max(
+            crate::services::dataset_repository::MAX_UPLOAD_BYTES + 1024 * 1024,
+        ))
         .with_state(state)
 }

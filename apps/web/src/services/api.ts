@@ -40,6 +40,7 @@ export interface DatasetRecord {
   workspace_id: string;
   storage_id?: string;
   name: string;
+  description?: string;
   source_type: string;
   uri_or_path: string;
   table_count: number;
@@ -141,6 +142,80 @@ export async function fetchDataEnvironments(workspaceId: string): Promise<DataEn
     console.warn('Failed to fetch data environments:', err);
     return [];
   }
+}
+
+export async function fetchDatasets(workspaceId: string): Promise<DatasetRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets`);
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function importBundledDataset(
+  workspaceId: string,
+  templateId: string,
+  name: string,
+  description?: string
+): Promise<DatasetRecord> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ template_id: templateId, name, description: description || null }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function uploadDataset(
+  workspaceId: string,
+  file: File,
+  name: string,
+  description?: string
+): Promise<DatasetRecord> {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('name', name);
+  body.append('description', description || '');
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/upload`, {
+    method: 'POST',
+    body,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function updateDataset(
+  workspaceId: string,
+  datasetId: string,
+  name: string,
+  description?: string
+): Promise<DatasetRecord> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, description: description || null }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function deleteDataset(workspaceId: string, datasetId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function loadManagedDataset(
+  workspaceId: string,
+  datasetId: string,
+  environmentId: string
+): Promise<{ success: boolean; dataset_id: string; dataset_name: string; db_path: string }> {
+  const res = await fetch(
+    `${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}/load-into/${environmentId}`,
+    { method: 'POST' }
+  );
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
 }
 
 export async function fetchEnvironmentSchema(

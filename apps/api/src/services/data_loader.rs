@@ -12,7 +12,7 @@ fn validate_dataset_id(dataset_id: &str) -> Result<(), String> {
     }
 }
 
-fn template_path(dataset_id: &str) -> Option<PathBuf> {
+pub fn template_path(dataset_id: &str) -> Option<PathBuf> {
     [
         PathBuf::from(format!("./data/templates/{dataset_id}.db")),
         PathBuf::from(format!("./apps/api/data/templates/{dataset_id}.db")),
@@ -47,6 +47,31 @@ pub async fn provision(
         crate::storage::provision_environment_database(
             &provider_type,
             template.as_deref(),
+            Path::new(&target_file),
+        )?;
+        Ok(target_file)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub async fn provision_from_path(
+    provider_type: String,
+    env_uuid: String,
+    dataset_id: String,
+    source_path: PathBuf,
+) -> Result<String, String> {
+    validate_dataset_id(&dataset_id)?;
+    tokio::task::spawn_blocking(move || {
+        let extension = match provider_type.as_str() {
+            "DUCKDB" => "duckdb",
+            "SQLITE" => "db",
+            _ => return Err(format!("Unsupported environment provider: {provider_type}")),
+        };
+        let target_file = format!("./data/env_storage/{env_uuid}/{dataset_id}.{extension}");
+        crate::storage::provision_environment_database(
+            &provider_type,
+            Some(&source_path),
             Path::new(&target_file),
         )?;
         Ok(target_file)

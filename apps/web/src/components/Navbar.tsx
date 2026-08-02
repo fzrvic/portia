@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, Cpu, Moon, Sun, HelpCircle, CheckCircle2, AlertCircle, History } from 'lucide-react';
+import { Database, Cpu, Moon, Sun, HelpCircle, CheckCircle2, AlertCircle, History, HardDrive } from 'lucide-react';
 import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
 import { Server } from 'lucide-react';
@@ -13,6 +13,7 @@ interface NavbarProps {
   onCreateWorkspace: (name: string, desc?: string) => void;
   onOpenEnvironmentSelector: () => void;
   onOpenHistory: () => void;
+  onOpenRepository: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
@@ -27,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onCreateWorkspace,
   onOpenEnvironmentSelector,
   onOpenHistory,
+  onOpenRepository,
   theme,
   onToggleTheme,
   onOpenShortcuts,
@@ -113,6 +115,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           title="Query Execution Telemetry History"
         >
           <History className="w-4 h-4 text-cyan-400" />
+        </button>
+
+        <button
+          onClick={onOpenRepository}
+          className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 transition cursor-pointer"
+          title="Open Data Repository"
+          aria-label="Open Data Repository"
+        >
+          <HardDrive className="w-4 h-4 text-emerald-400" />
         </button>
 
         {/* Shortcuts guide button */}

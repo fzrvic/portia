@@ -71,11 +71,11 @@ Set non-default ports or development credentials in `.env` before starting. The 
 ## Query architecture
 
 1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
-2. Load a sample dataset—Chinook, Northwind, or E-commerce—into that environment's backend data repository.
+2. Use the Data Repository page to import a bundled sample or upload a SQLite source file, then load an isolated copy into the selected backend environment.
 3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, executes it against the selected environment, and retains at most 1,000 result rows.
 4. The initiating browser polls the durable job and fetches its completed result. SSE broadcasts editor-job status changes to other clients viewing the workspace.
 
-The backend is the execution authority. Environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Both DuckDB and SQLite execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
+The backend is the execution authority. Repository sources and environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Both DuckDB and SQLite execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The Data Repository accepts bundled samples and SQLite uploads up to 50 MB; deleting a source does not remove copies already loaded into environments. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
 
 ## API documentation
 

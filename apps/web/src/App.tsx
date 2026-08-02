@@ -8,6 +8,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
 import { DatasetLoadingOverlay } from './components/DatasetLoadingOverlay';
+import { DataRepositoryPage } from './components/DataRepositoryPage';
 import { SAMPLE_DATASETS } from './services/sampleData';
 import {
   fetchMe,
@@ -21,8 +22,14 @@ import {
   fetchQueryResult,
   cancelQueryJob,
   loadDatasetIntoEnvironment,
+  fetchDatasets,
+  importBundledDataset,
+  uploadDataset,
+  updateDataset,
+  deleteDataset,
+  loadManagedDataset,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -56,6 +63,8 @@ export function App() {
   const [environments, setEnvironments] = useState<DataEnvironment[]>([]);
   const [activeEnvironment, setActiveEnvironment] = useState<DataEnvironment | null>(null);
   const [isEnvSelectorOpen, setIsEnvSelectorOpen] = useState(false);
+  const [datasets, setDatasets] = useState<DatasetRecord[]>([]);
+  const [view, setView] = useState<'workbench' | 'repository'>('workbench');
 
   const [executions, setExecutions] = useState<QueryExecutionRecord[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -108,13 +117,15 @@ export function App() {
         setActiveWorkspace(defaultWs);
 
         // Load execution history and Data Environments
-        const [history, envs] = await Promise.all([
+        const [history, envs, repositoryDatasets] = await Promise.all([
           fetchQueryExecutions(defaultWs.id),
           fetchDataEnvironments(defaultWs.id),
+          fetchDatasets(defaultWs.id),
         ]);
 
         setExecutions(history);
         setEnvironments(envs);
+        setDatasets(repositoryDatasets);
 
         setActiveEnvironment(envs[0] ?? null);
 
@@ -133,13 +144,15 @@ export function App() {
 
   const handleSelectWorkspace = async (ws: Workspace) => {
     setActiveWorkspace(ws);
-    const [history, envs] = await Promise.all([
+    const [history, envs, repositoryDatasets] = await Promise.all([
       fetchQueryExecutions(ws.id),
       fetchDataEnvironments(ws.id),
+      fetchDatasets(ws.id),
     ]);
 
     setExecutions(history);
     setEnvironments(envs);
+    setDatasets(repositoryDatasets);
 
     setActiveEnvironment(envs[0] ?? null);
   };
@@ -291,6 +304,55 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
+  const refreshDatasets = useCallback(async () => {
+    if (!activeWorkspace) return;
+    setDatasets(await fetchDatasets(activeWorkspace.id));
+  }, [activeWorkspace]);
+
+  const handleRepositoryImport = async (sample: typeof SAMPLE_DATASETS[number]) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    await importBundledDataset(activeWorkspace.id, sample.id, sample.name, sample.description);
+    await refreshDatasets();
+  };
+
+  const handleRepositoryUpload = async (file: File, name: string, description: string) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    await uploadDataset(activeWorkspace.id, file, name, description);
+    await refreshDatasets();
+  };
+
+  const handleRepositoryUpdate = async (dataset: DatasetRecord, name: string, description: string) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    await updateDataset(activeWorkspace.id, dataset.id, name, description);
+    await refreshDatasets();
+  };
+
+  const handleRepositoryDelete = async (dataset: DatasetRecord) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    await deleteDataset(activeWorkspace.id, dataset.id);
+    await refreshDatasets();
+  };
+
+  const handleRepositoryLoad = async (dataset: DatasetRecord) => {
+    if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
+    await loadManagedDataset(activeWorkspace.id, dataset.id, activeEnvironment.id);
+    setActiveDatasetId(dataset.id);
+    setActiveDatasetName(dataset.name);
+    const updatedEnvironment = {
+      ...activeEnvironment,
+      config: {
+        ...activeEnvironment.config,
+        active_dataset_id: dataset.id,
+        active_dataset_name: dataset.name,
+      },
+    };
+    setActiveEnvironment(updatedEnvironment);
+    setEnvironments((previous) => previous.map((environment) =>
+      environment.id === updatedEnvironment.id ? updatedEnvironment : environment
+    ));
+    setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
+  };
+
   // Splitter dragging handlers
   const handleMouseDownSplitter = () => {
     setIsDraggingSplitter(true);
@@ -338,12 +400,26 @@ export function App() {
         onCreateWorkspace={handleCreateWorkspace}
         onOpenEnvironmentSelector={() => setIsEnvSelectorOpen(true)}
         onOpenHistory={() => setIsHistoryOpen(true)}
+        onOpenRepository={() => setView('repository')}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />
 
-      {/* Main Workspace split */}
+      {view === 'repository' && activeWorkspace ? (
+        <DataRepositoryPage
+          workspace={activeWorkspace}
+          datasets={datasets}
+          activeEnvironment={activeEnvironment}
+          onBack={() => setView('workbench')}
+          onImport={handleRepositoryImport}
+          onUpload={handleRepositoryUpload}
+          onUpdate={handleRepositoryUpdate}
+          onDelete={handleRepositoryDelete}
+          onLoad={handleRepositoryLoad}
+        />
+      ) : (
+      /* Main Workspace split */
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left Sidebar */}
         <Sidebar
@@ -386,6 +462,7 @@ export function App() {
           </div>
         </main>
       </div>
+      )}
 
       {/* Table Sample Data Preview Modal */}
       <SamplePreviewModal

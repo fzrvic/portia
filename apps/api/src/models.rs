@@ -48,6 +48,7 @@ pub struct Dataset {
     pub workspace_id: Uuid,
     pub storage_id: Option<Uuid>,
     pub name: String,
+    pub description: Option<String>,
     pub source_type: String, // 'SQLITE', 'CSV'
     pub uri_or_path: String,
     pub table_count: i32,
@@ -82,10 +83,24 @@ pub struct CreateWorkspaceReq {
 #[derive(Debug, Deserialize)]
 pub struct CreateDatasetReq {
     pub name: String,
+    pub description: Option<String>,
     pub source_type: String,
     pub uri_or_path: String,
     pub table_count: Option<i32>,
     pub storage_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportDatasetReq {
+    pub template_id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateDatasetReq {
+    pub name: String,
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
