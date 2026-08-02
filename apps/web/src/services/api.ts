@@ -44,7 +44,42 @@ export interface DatasetRecord {
   source_type: string;
   uri_or_path: string;
   table_count: number;
+  source_metadata: Record<string, unknown>;
   created_at: string;
+}
+
+export interface KaggleFile {
+  name: string;
+  sizeBytes?: number;
+}
+
+export interface KaggleSearchResult {
+  datasetRef: string;
+  title: string;
+  subtitle?: string;
+  url: string;
+  licenseName?: string;
+  version?: string;
+  files: KaggleFile[];
+}
+
+export interface DatasetImportJob {
+  id: string;
+  workspace_id: string;
+  dataset_id?: string;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  dataset_ref: string;
+  file_name: string;
+  display_name: string;
+  description?: string;
+  source_metadata: Record<string, unknown>;
+  bytes_downloaded: number;
+  max_bytes: number;
+  terms_acknowledged_at: string;
+  error_message?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
 }
 
 export interface DataEnvironment {
@@ -179,6 +214,50 @@ export async function uploadDataset(
     method: 'POST',
     body,
   });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function searchKaggleDatasets(
+  workspaceId: string,
+  title: string
+): Promise<KaggleSearchResult[]> {
+  const params = new URLSearchParams({ title });
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/search?${params}`);
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function createKaggleImportJob(
+  workspaceId: string,
+  input: {
+    datasetRef: string;
+    fileName: string;
+    name?: string;
+    description?: string;
+    termsAcknowledged: boolean;
+  }
+): Promise<DatasetImportJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/import-jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      dataset_ref: input.datasetRef,
+      file_name: input.fileName,
+      name: input.name || null,
+      description: input.description || null,
+      terms_acknowledged: input.termsAcknowledged,
+    }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function fetchKaggleImportJob(
+  workspaceId: string,
+  jobId: string
+): Promise<DatasetImportJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/import-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }

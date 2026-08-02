@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: LearnSQL Data Repository API
+  version: 1.0.0
+  description: Remote-only Kaggle SQLite search and import APIs. Kaggle credentials remain server-side.
+servers:
+  - url: /api
+paths:
+  /workspaces/{workspaceId}/datasets/kaggle/search:
+    get:
+      summary: Search Kaggle datasets by title
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: title
+          in: query
+          required: true
+          schema: { type: string, minLength: 2 }
+      responses:
+        '200':
+          description: First ten matching datasets with SQLite assets or ZIP archives containing one SQLite database.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KaggleSearchResult' }
+        '502': { description: Kaggle file metadata could not be retrieved. }
+        '503': { $ref: '#/components/responses/KaggleDisabled' }
+  /workspaces/{workspaceId}/datasets/kaggle/import-jobs:
+    post:
+      summary: Queue a selected Kaggle SQLite import
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataset_ref, file_name, terms_acknowledged]
+              properties:
+                dataset_ref: { type: string, example: user/example-dataset }
+                file_name: { type: string, example: analytics.sqlite }
+                name: { type: string }
+                description: { type: string }
+                terms_acknowledged: { type: boolean, const: true }
+      responses:
+        '202':
+          description: Import queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetImportJob' }
+        '400': { description: Invalid source, selected file, or acknowledgement. }
+        '409': { description: The same Kaggle file is already imported. }
+        '503': { $ref: '#/components/responses/KaggleDisabled' }
+  /workspaces/{workspaceId}/datasets/kaggle/import-jobs/{jobId}:
+    get:
+      summary: Read Kaggle import status
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Durable import job status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetImportJob' }
+        '404': { description: Job not found in the workspace. }
+components:
+  parameters:
+    WorkspaceId:
+      name: workspaceId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    KaggleDisabled:
+      description: The API container has no KAGGLE_API_TOKEN configured.
+  schemas:
+    KaggleFile:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+    KaggleSearchResult:
+      type: object
+      required: [datasetRef, title, url, files]
+      properties:
+        datasetRef: { type: string }
+        title: { type: string }
+        subtitle: { type: string }
+        url: { type: string, format: uri }
+        licenseName: { type: string }
+        version: { type: string }
+        files:
+          type: array
+          items: { $ref: '#/components/schemas/KaggleFile' }
+    DatasetImportJob:
+      type: object
+      required: [id, workspace_id, status, dataset_ref, file_name, bytes_downloaded, max_bytes]
+      properties:
+        id: { type: string, format: uuid }
+        workspace_id: { type: string, format: uuid }
+        dataset_id: { type: string, format: uuid }
+        status: { type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED] }
+        dataset_ref: { type: string }
+        file_name: { type: string }
+        display_name: { type: string }
+        description: { type: string }
+        source_metadata: { type: object }
+        bytes_downloaded: { type: integer, format: int64 }
+        max_bytes: { type: integer, format: int64 }
+        error_message: { type: string }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }

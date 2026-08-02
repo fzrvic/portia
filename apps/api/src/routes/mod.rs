@@ -42,6 +42,18 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(datasets::upload),
         )
         .route(
+            "/api/workspaces/:id/datasets/kaggle/search",
+            get(datasets::search_kaggle),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/kaggle/import-jobs",
+            post(datasets::create_kaggle_import),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/kaggle/import-jobs/:job_id",
+            get(datasets::get_kaggle_import),
+        )
+        .route(
             "/api/workspaces/:id/datasets/:dataset_id",
             patch(datasets::update).delete(datasets::delete),
         )

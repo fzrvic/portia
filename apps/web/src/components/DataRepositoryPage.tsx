@@ -12,7 +12,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SAMPLE_DATASETS, type SampleDataset } from '../services/sampleData';
-import type { DataEnvironment, DatasetRecord, Workspace } from '../services/api';
+import type { DataEnvironment, DatasetImportJob, DatasetRecord, KaggleSearchResult, Workspace } from '../services/api';
+import { KaggleImportPanel } from './KaggleImportPanel';
 
 interface DataRepositoryPageProps {
   workspace: Workspace;
@@ -24,6 +25,10 @@ interface DataRepositoryPageProps {
   onUpdate: (dataset: DatasetRecord, name: string, description: string) => Promise<void>;
   onDelete: (dataset: DatasetRecord) => Promise<void>;
   onLoad: (dataset: DatasetRecord) => Promise<void>;
+  onKaggleSearch: (title: string) => Promise<KaggleSearchResult[]>;
+  onKaggleStart: (input: { datasetRef: string; fileName: string; name: string; description?: string; termsAcknowledged: boolean }) => Promise<DatasetImportJob>;
+  onKaggleJob: (jobId: string) => Promise<DatasetImportJob>;
+  onKaggleCompleted: () => Promise<void>;
 }
 
 export function DataRepositoryPage({
@@ -36,6 +41,10 @@ export function DataRepositoryPage({
   onUpdate,
   onDelete,
   onLoad,
+  onKaggleSearch,
+  onKaggleStart,
+  onKaggleJob,
+  onKaggleCompleted,
 }: DataRepositoryPageProps) {
   const [search, setSearch] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -193,6 +202,8 @@ export function DataRepositoryPage({
           </form>
         </section>
 
+        <KaggleImportPanel onSearch={onKaggleSearch} onStart={onKaggleStart} onGetJob={onKaggleJob} onCompleted={onKaggleCompleted} />
+
         <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
           <div className="flex flex-col gap-3 border-b border-slate-800 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -213,9 +224,10 @@ export function DataRepositoryPage({
                 {filteredDatasets.map((dataset) => {
                   const action = `load-${dataset.id}`;
                   const bundled = dataset.uri_or_path.startsWith('builtin:');
+                  const kaggle = dataset.source_metadata?.provider === 'kaggle';
                   return <tr key={dataset.id} className="bg-slate-900/20 hover:bg-slate-800/40">
                     <td className="px-4 py-3"><p className="font-medium text-slate-200">{dataset.name}</p><p className="mt-0.5 max-w-sm truncate text-xs text-slate-500">{dataset.description || 'No description'}</p></td>
-                    <td className="px-4 py-3"><span className={`rounded border px-2 py-1 text-[11px] font-semibold ${bundled ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>{bundled ? 'Bundled SQLite' : 'Uploaded SQLite'}</span></td>
+                    <td className="px-4 py-3"><span className={`rounded border px-2 py-1 text-[11px] font-semibold ${bundled ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300' : kaggle ? 'border-violet-500/30 bg-violet-500/10 text-violet-200' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>{bundled ? 'Bundled SQLite' : kaggle ? 'Kaggle SQLite' : 'Uploaded SQLite'}</span></td>
                     <td className="px-4 py-3 font-mono text-slate-300">{dataset.table_count}</td>
                     <td className="px-4 py-3 text-xs text-slate-400">{new Date(dataset.created_at).toLocaleDateString()}</td>
                     <td className="px-4 py-3"><div className="flex items-center justify-end gap-2">

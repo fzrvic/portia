@@ -23,6 +23,8 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      KAGGLE_API_TOKEN: ${KAGGLE_API_TOKEN:-}
+      KAGGLE_IMPORT_MAX_BYTES: ${KAGGLE_IMPORT_MAX_BYTES:-1073741824}
     ports:
       - '${API_PORT:?Set API_PORT in .env}:4000'
     volumes:

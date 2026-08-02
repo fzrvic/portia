@@ -9,10 +9,12 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use services::execution::JobManager;
+use services::kaggle::KaggleImportManager;
 
 pub struct AppState {
     pub pool: PgPool,
     pub jobs: JobManager,
+    pub kaggle_imports: KaggleImportManager,
 }
 
 #[tokio::main]
@@ -52,7 +54,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if recovered > 0 {
         println!("♻️ Requeued {recovered} interrupted query job(s)");
     }
-    let app = routes::router(Arc::new(AppState { pool, jobs }));
+    let kaggle_imports = KaggleImportManager::new(pool.clone());
+    let interrupted_imports = kaggle_imports.recover().await?;
+    if interrupted_imports > 0 {
+        println!("♻️ Marked {interrupted_imports} interrupted Kaggle import(s) as failed");
+    }
+    if kaggle_imports.configured() {
+        println!("📚 Kaggle dataset import is configured");
+    } else {
+        println!("ℹ️ Kaggle dataset import is disabled; set KAGGLE_API_TOKEN to enable it");
+    }
+    let app = routes::router(Arc::new(AppState {
+        pool,
+        jobs,
+        kaggle_imports,
+    }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");
     let listener = tokio::net::TcpListener::bind(address).await?;

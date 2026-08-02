@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
     Json,
@@ -10,7 +10,10 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateDatasetReq, Dataset, ImportDatasetReq, UpdateDatasetReq},
+    models::{
+        CreateDatasetReq, CreateKaggleImportReq, Dataset, DatasetImportJob, ImportDatasetReq,
+        KaggleSearchResult, UpdateDatasetReq,
+    },
     services::{dataset_repository, environment},
     AppState,
 };
@@ -209,6 +212,86 @@ pub async fn upload(
     }
 }
 
+#[derive(serde::Deserialize)]
+pub struct KaggleSearchQuery {
+    title: String,
+}
+
+pub async fn search_kaggle(
+    State(state): State<Arc<AppState>>,
+    Path(_workspace_id): Path<Uuid>,
+    Query(query): Query<KaggleSearchQuery>,
+) -> ApiResult<Json<Vec<KaggleSearchResult>>> {
+    if !state.kaggle_imports.configured() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Kaggle import is not configured. Set KAGGLE_API_TOKEN on the API container."
+                .to_string(),
+        ));
+    }
+    state
+        .kaggle_imports
+        .search(&query.title)
+        .await
+        .map(Json)
+        .map_err(kaggle_error)
+}
+
+pub async fn create_kaggle_import(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(payload): Json<CreateKaggleImportReq>,
+) -> ApiResult<(StatusCode, Json<DatasetImportJob>)> {
+    if !payload.terms_acknowledged {
+        return Err(bad_request(
+            "Confirm that you have reviewed the Kaggle source and license before importing"
+                .to_string(),
+        ));
+    }
+    if !state.kaggle_imports.configured() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Kaggle import is not configured. Set KAGGLE_API_TOKEN on the API container."
+                .to_string(),
+        ));
+    }
+    let default_name = payload
+        .file_name
+        .rsplit_once('.')
+        .map(|(name, _)| name)
+        .unwrap_or(&payload.file_name)
+        .to_string();
+    let name = validate_name(payload.name.unwrap_or(default_name))?;
+    let job = state
+        .kaggle_imports
+        .submit(
+            workspace_id,
+            payload.dataset_ref,
+            payload.file_name,
+            name,
+            payload.description,
+        )
+        .await
+        .map_err(kaggle_error)?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+pub async fn get_kaggle_import(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<DatasetImportJob>> {
+    state
+        .kaggle_imports
+        .get(workspace_id, job_id)
+        .await
+        .map_err(internal_error)?
+        .map(Json)
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Kaggle import job not found".to_string(),
+        ))
+}
+
 pub async fn update(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
@@ -366,6 +449,21 @@ fn service_error(error: String) -> (StatusCode, String) {
         (StatusCode::BAD_REQUEST, error)
     } else {
         (StatusCode::INTERNAL_SERVER_ERROR, error)
+    }
+}
+
+fn kaggle_error(error: String) -> (StatusCode, String) {
+    if error.contains("already in the repository") {
+        (StatusCode::CONFLICT, error)
+    } else if error.contains("not configured") {
+        (StatusCode::SERVICE_UNAVAILABLE, error)
+    } else if error.contains("Invalid")
+        || error.contains("Selected SQLite")
+        || error.contains("at least two characters")
+    {
+        bad_request(error)
+    } else {
+        (StatusCode::BAD_GATEWAY, error)
     }
 }
 

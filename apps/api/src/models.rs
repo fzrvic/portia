@@ -52,6 +52,7 @@ pub struct Dataset {
     pub source_type: String, // 'SQLITE', 'CSV'
     pub uri_or_path: String,
     pub table_count: i32,
+    pub source_metadata: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
 
@@ -101,6 +102,54 @@ pub struct ImportDatasetReq {
 pub struct UpdateDatasetReq {
     pub name: String,
     pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateKaggleImportReq {
+    pub dataset_ref: String,
+    pub file_name: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub terms_acknowledged: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleFile {
+    pub name: String,
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleSearchResult {
+    pub dataset_ref: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub url: String,
+    pub license_name: Option<String>,
+    pub version: Option<String>,
+    pub files: Vec<KaggleFile>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct DatasetImportJob {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub dataset_id: Option<Uuid>,
+    pub status: String,
+    pub dataset_ref: String,
+    pub file_name: String,
+    pub display_name: String,
+    pub description: Option<String>,
+    pub source_metadata: serde_json::Value,
+    pub bytes_downloaded: i64,
+    pub max_bytes: i64,
+    pub terms_acknowledged_at: DateTime<Utc>,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]

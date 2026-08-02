@@ -26,6 +26,18 @@ fn provision_sqlite(template_path: Option<&Path>, target_path: &Path) -> Result<
 }
 
 fn provision_duckdb(template_path: Option<&Path>, target_path: &Path) -> Result<(), String> {
+    let temporary_path = target_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = provision_duckdb_file(template_path, &temporary_path);
+    match result {
+        Ok(()) => std::fs::rename(&temporary_path, target_path).map_err(|error| error.to_string()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temporary_path);
+            Err(error)
+        }
+    }
+}
+
+fn provision_duckdb_file(template_path: Option<&Path>, target_path: &Path) -> Result<(), String> {
     let target = duckdb::Connection::open(target_path).map_err(|error| error.to_string())?;
     let Some(template_path) = template_path.filter(|path| path.exists()) else {
         return Ok(());
@@ -135,6 +147,7 @@ mod tests {
         let source = rusqlite::Connection::open(&source_path).unwrap();
         source.execute_batch("CREATE TABLE artists (id INTEGER, name TEXT); INSERT INTO artists VALUES (1, 'AC/DC');").unwrap();
 
+        provision_environment_database("DUCKDB", Some(&source_path), &target_path).unwrap();
         provision_environment_database("DUCKDB", Some(&source_path), &target_path).unwrap();
 
         let target = duckdb::Connection::open(&target_path).unwrap();

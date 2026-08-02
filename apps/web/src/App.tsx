@@ -28,6 +28,9 @@ import {
   updateDataset,
   deleteDataset,
   loadManagedDataset,
+  searchKaggleDatasets,
+  createKaggleImportJob,
+  fetchKaggleImportJob,
 } from './services/api';
 import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
@@ -353,6 +356,21 @@ export function App() {
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
   };
 
+  const handleKaggleSearch = async (title: string) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    return searchKaggleDatasets(activeWorkspace.id, title);
+  };
+
+  const handleKaggleStart = async (input: { datasetRef: string; fileName: string; name: string; description?: string; termsAcknowledged: boolean }) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    return createKaggleImportJob(activeWorkspace.id, input);
+  };
+
+  const handleKaggleJob = async (jobId: string) => {
+    if (!activeWorkspace) throw new Error('Select a workspace first.');
+    return fetchKaggleImportJob(activeWorkspace.id, jobId);
+  };
+
   // Splitter dragging handlers
   const handleMouseDownSplitter = () => {
     setIsDraggingSplitter(true);
@@ -417,6 +435,10 @@ export function App() {
           onUpdate={handleRepositoryUpdate}
           onDelete={handleRepositoryDelete}
           onLoad={handleRepositoryLoad}
+          onKaggleSearch={handleKaggleSearch}
+          onKaggleStart={handleKaggleStart}
+          onKaggleJob={handleKaggleJob}
+          onKaggleCompleted={refreshDatasets}
         />
       ) : (
       /* Main Workspace split */

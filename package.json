@@ -9,8 +9,8 @@
     "build:web": "npm --prefix apps/web run build",
     "dev:api": "cd apps/api && cargo run",
     "build:api": "cd apps/api && cargo build --release",
-    "db:up": "docker-compose up -d postgres",
-    "db:down": "docker-compose down"
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down"
   },
   "devDependencies": {
     "playwright": "^1.62.1"
