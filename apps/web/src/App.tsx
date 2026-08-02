@@ -21,7 +21,6 @@ import {
   fetchQueryExecution,
   fetchQueryResult,
   cancelQueryJob,
-  loadDatasetIntoEnvironment,
   fetchDatasets,
   importBundledDataset,
   uploadDataset,
@@ -110,6 +109,19 @@ export function App() {
     });
   }, []);
 
+  const syncActiveDataset = useCallback((environment: DataEnvironment | null, repositoryDatasets = datasets) => {
+    const datasetId = environment?.config?.active_dataset_id ?? environment?.config?.dataset_id;
+    if (typeof datasetId !== 'string') return;
+    const dataset = repositoryDatasets.find((candidate) => candidate.id === datasetId);
+    const bundled = SAMPLE_DATASETS.find((candidate) => candidate.id === datasetId);
+    setActiveDatasetId(datasetId);
+    setActiveDatasetName(
+      typeof environment?.config?.active_dataset_name === 'string'
+        ? environment.config.active_dataset_name
+        : dataset?.name ?? bundled?.name ?? datasetId
+    );
+  }, [datasets]);
+
   // Load initial backend state.
   useEffect(() => {
     async function loadBackendData() {
@@ -129,8 +141,9 @@ export function App() {
         setExecutions(history);
         setEnvironments(envs);
         setDatasets(repositoryDatasets);
-
-        setActiveEnvironment(envs[0] ?? null);
+        const environment = envs[0] ?? null;
+        setActiveEnvironment(environment);
+        syncActiveDataset(environment, repositoryDatasets);
 
       }
     }
@@ -156,8 +169,9 @@ export function App() {
     setExecutions(history);
     setEnvironments(envs);
     setDatasets(repositoryDatasets);
-
-    setActiveEnvironment(envs[0] ?? null);
+    const environment = envs[0] ?? null;
+    setActiveEnvironment(environment);
+    syncActiveDataset(environment, repositoryDatasets);
   };
 
   const handleCreateWorkspace = async (name: string, desc?: string) => {
@@ -179,6 +193,7 @@ export function App() {
     if (newEnv) {
       setEnvironments((prev) => [...prev, newEnv]);
       setActiveEnvironment(newEnv);
+      syncActiveDataset(newEnv);
     }
   };
 
@@ -207,37 +222,6 @@ export function App() {
   }, [activeEnvironment, refreshSchema]);
 
   const [datasetLoadingMsg, setDatasetLoadingMsg] = useState('DataLoader: Loading dataset into Data Repository...');
-
-  const handleSelectDataset = async (datasetId: string) => {
-    setIsLoadingDataset(true);
-    const ds = SAMPLE_DATASETS.find((d) => d.id === datasetId);
-    if (ds) {
-      setActiveDatasetId(datasetId);
-      setActiveDatasetName(ds.name);
-
-      if (activeWorkspace && activeEnvironment) {
-        setDatasetLoadingMsg(`DataLoader: Provisioning '${ds.name}' into backend Data Repository...`);
-        await loadDatasetIntoEnvironment(activeWorkspace.id, activeEnvironment.id, datasetId);
-      }
-
-      await refreshSchema();
-
-      if (datasetId === 'chinook') {
-        setSqlCode(
-          `SELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;`
-        );
-      } else if (datasetId === 'northwind') {
-        setSqlCode(
-          `SELECT \n  c.category_name,\n  COUNT(p.product_id) AS total_products,\n  ROUND(AVG(p.unit_price), 2) AS avg_unit_price,\n  SUM(p.units_in_stock) AS total_stock\nFROM categories c\nJOIN products p ON c.category_id = p.category_id\nGROUP BY c.category_name\nORDER BY total_products DESC;`
-        );
-      } else if (datasetId === 'ecommerce') {
-        setSqlCode(
-          `SELECT \n  u.subscription_tier,\n  COUNT(DISTINCT u.user_id) AS user_count,\n  ROUND(AVG(u.lifetime_value), 2) AS avg_lifetime_value,\n  COUNT(o.order_id) AS total_orders\nFROM users u\nLEFT JOIN sales_orders o ON u.user_id = o.user_id\nGROUP BY u.subscription_tier\nORDER BY avg_lifetime_value DESC;`
-        );
-      }
-    }
-    setIsLoadingDataset(false);
-  };
 
   const handleExecuteQuery = async (queryToRun: string) => {
     if (!activeWorkspace || !activeEnvironment) {
@@ -339,8 +323,6 @@ export function App() {
   const handleRepositoryLoad = async (dataset: DatasetRecord) => {
     if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
     await loadManagedDataset(activeWorkspace.id, dataset.id, activeEnvironment.id);
-    setActiveDatasetId(dataset.id);
-    setActiveDatasetName(dataset.name);
     const updatedEnvironment = {
       ...activeEnvironment,
       config: {
@@ -350,10 +332,28 @@ export function App() {
       },
     };
     setActiveEnvironment(updatedEnvironment);
+    syncActiveDataset(updatedEnvironment);
     setEnvironments((previous) => previous.map((environment) =>
       environment.id === updatedEnvironment.id ? updatedEnvironment : environment
     ));
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
+  };
+
+  const handleSelectDataset = async (dataset: DatasetRecord) => {
+    const previousDataset = { id: activeDatasetId, name: activeDatasetName };
+    setIsLoadingDataset(true);
+    setActiveDatasetName(dataset.name);
+    setDatasetLoadingMsg(`DataLoader: Provisioning '${dataset.name}' into the selected backend environment...`);
+    try {
+      await handleRepositoryLoad(dataset);
+    } catch (error) {
+      setActiveDatasetId(previousDataset.id);
+      setActiveDatasetName(previousDataset.name);
+      setQueryResult(queryError(error));
+      throw error;
+    } finally {
+      setIsLoadingDataset(false);
+    }
   };
 
   const handleKaggleSearch = async (title: string) => {
@@ -447,6 +447,7 @@ export function App() {
         <Sidebar
           activeDatasetId={activeDatasetId}
           isLoadingDataset={isLoadingDataset}
+          datasets={datasets}
           schemas={schemas}
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}
@@ -511,7 +512,10 @@ export function App() {
         isOpen={isEnvSelectorOpen}
         environments={environments}
         activeEnvironment={activeEnvironment}
-        onSelectEnvironment={(env) => setActiveEnvironment(env)}
+        onSelectEnvironment={(env) => {
+          setActiveEnvironment(env);
+          syncActiveDataset(env);
+        }}
         onCreateEnvironment={handleCreateDataEnvironment}
         onClose={() => setIsEnvSelectorOpen(false)}
       />

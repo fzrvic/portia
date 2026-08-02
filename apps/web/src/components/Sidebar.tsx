@@ -12,14 +12,14 @@ import {
   Search,
   Code2
 } from 'lucide-react';
-import { SAMPLE_DATASETS } from '../services/sampleData';
-import type { TableSchema } from '../services/api';
+import type { DatasetRecord, TableSchema } from '../services/api';
 
 interface SidebarProps {
   activeDatasetId: string;
   isLoadingDataset: boolean;
+  datasets: DatasetRecord[];
   schemas: TableSchema[];
-  onSelectDataset: (id: string) => void;
+  onSelectDataset: (dataset: DatasetRecord) => Promise<void>;
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
 }
@@ -27,6 +27,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeDatasetId,
   isLoadingDataset,
+  datasets,
   schemas,
   onSelectDataset,
   onPreviewTable,
@@ -40,17 +41,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setExpandedTables((prev) => ({ ...prev, [tableName]: !prev[tableName] }));
   };
 
-  const getDatasetIcon = (iconName: string) => {
-    switch (iconName) {
-      case 'Music':
+  const getDatasetIcon = (dataset: DatasetRecord) => {
+    if (dataset.uri_or_path === 'builtin:chinook') {
         return <Music className="w-4 h-4 text-cyan-400" />;
-      case 'ShoppingBag':
-        return <ShoppingBag className="w-4 h-4 text-emerald-400" />;
-      case 'BarChart2':
-        return <BarChart2 className="w-4 h-4 text-purple-400" />;
-      default:
-        return <Database className="w-4 h-4 text-blue-400" />;
     }
+    if (dataset.uri_or_path === 'builtin:northwind') {
+        return <ShoppingBag className="w-4 h-4 text-emerald-400" />;
+    }
+    if (dataset.uri_or_path === 'builtin:ecommerce') {
+        return <BarChart2 className="w-4 h-4 text-purple-400" />;
+    }
+    return <Database className="w-4 h-4 text-blue-400" />;
   };
 
   const filteredSchemas = schemas.filter(
@@ -92,21 +93,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
             <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-              Available Datasets Catalog
+              Remote Repository Datasets
             </h3>
             <div className="space-y-2">
-              {SAMPLE_DATASETS.map((ds) => {
-                const isActive = activeDatasetId === ds.id;
+              {datasets.map((dataset) => {
+                const isActive = activeDatasetId === dataset.id;
+                const kaggle = dataset.source_metadata?.provider === 'kaggle';
+                const source = dataset.uri_or_path.startsWith('builtin:')
+                  ? 'Bundled SQLite'
+                  : kaggle
+                    ? 'Kaggle SQLite'
+                    : 'Uploaded SQLite';
                 return (
-                  <div
-                    key={ds.id}
-                    onClick={() => {
-                      if (!isLoadingDataset) {
-                        onSelectDataset(ds.id);
+                  <button
+                    type="button"
+                    key={dataset.id}
+                    disabled={isLoadingDataset}
+                    onClick={async () => {
+                      try {
+                        await onSelectDataset(dataset);
                         setActiveTab('schema');
+                      } catch {
+                        // The parent surfaces the load failure in the workbench results panel.
                       }
                     }}
-                    className={`p-3 rounded-lg border transition cursor-pointer ${
+                    className={`w-full p-3 rounded-lg border text-left transition cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
                       isActive
                         ? 'bg-cyan-950/40 border-cyan-500/50 shadow-md shadow-cyan-950/30'
                         : 'bg-slate-800/40 border-slate-800 hover:border-slate-700 hover:bg-slate-800/80'
@@ -114,8 +125,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div className="flex items-start justify-between mb-1">
                       <div className="flex items-center gap-2">
-                        {getDatasetIcon(ds.iconName)}
-                        <span className="text-sm font-semibold text-slate-100">{ds.name}</span>
+                        {getDatasetIcon(dataset)}
+                        <span className="text-sm font-semibold text-slate-100">{dataset.name}</span>
                       </div>
                       {isActive && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
@@ -123,15 +134,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed mb-2">{ds.description}</p>
+                    <p className="text-xs text-slate-400 leading-relaxed mb-2">{dataset.description || dataset.uri_or_path}</p>
                     <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">
-                      <span>{ds.tableCount} Tables</span>
-                      <span>~{ds.estimatedRows} Rows</span>
-                      <span className="text-cyan-400 font-semibold">DataLoader</span>
+                      <span>{dataset.table_count} Tables</span>
+                      <span>{source}</span>
+                      <span className="text-cyan-400 font-semibold">Load</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
+              {datasets.length === 0 && <p className="px-3 py-6 text-center text-xs text-slate-500">No repository datasets are available.</p>}
             </div>
           </div>
 
