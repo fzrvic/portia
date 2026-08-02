@@ -1,12 +1,19 @@
 import React from 'react';
-import { Database, Cpu, Moon, Sun, HelpCircle, Upload, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Database, Cpu, Moon, Sun, HelpCircle, Upload, CheckCircle2, AlertCircle, RefreshCw, History } from 'lucide-react';
 import type { InitProgress } from '../services/duckdb';
+import type { Workspace } from '../services/api';
+import { WorkspaceSelector } from './WorkspaceSelector';
 
 interface NavbarProps {
   currentDbName: string;
   isEngineReady: boolean;
   isInitializing: boolean;
   progress: InitProgress | null;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace | null;
+  onSelectWorkspace: (ws: Workspace) => void;
+  onCreateWorkspace: (name: string, desc?: string) => void;
+  onOpenHistory: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
@@ -18,6 +25,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   isEngineReady,
   isInitializing,
   progress,
+  workspaces,
+  activeWorkspace,
+  onSelectWorkspace,
+  onCreateWorkspace,
+  onOpenHistory,
   theme,
   onToggleTheme,
   onOpenShortcuts,
@@ -34,22 +46,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none">
-      {/* Brand logo & title */}
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-          <Database className="w-5 h-5 text-white" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-bold tracking-tight text-slate-100 m-0 leading-none">
-              LearnSQL Workbench
-            </h1>
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded">
-              DuckDB WASM
-            </span>
+      {/* Brand logo & workspace selector */}
+      <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+            <Database className="w-5 h-5 text-white" />
           </div>
-          <p className="text-xs text-slate-400 m-0">Interactive In-Browser SQL Engine</p>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base font-bold tracking-tight text-slate-100 m-0 leading-none">
+                LearnSQL Workbench
+              </h1>
+              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded">
+                DuckDB WASM
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 m-0">Interactive In-Browser SQL Engine</p>
+          </div>
         </div>
+
+        {/* Workspace Switcher */}
+        <WorkspaceSelector
+          workspaces={workspaces}
+          activeWorkspace={activeWorkspace}
+          onSelectWorkspace={onSelectWorkspace}
+          onCreateWorkspace={onCreateWorkspace}
+        />
       </div>
 
       {/* Active Database Badge & Quick Upload */}
@@ -100,6 +122,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           )}
         </div>
+
+        {/* History telemetry button */}
+        <button
+          onClick={onOpenHistory}
+          className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 transition cursor-pointer"
+          title="Query Execution Telemetry History"
+        >
+          <History className="w-4 h-4 text-cyan-400" />
+        </button>
 
         {/* Shortcuts guide button */}
         <button

@@ -1,34 +1,15 @@
 {
-  "name": "learnsql",
+  "name": "learnsql-monorepo",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
-    "@monaco-editor/react": "^4.7.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "clsx": "^2.1.1",
-    "lucide-react": "^1.28.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "sql-formatter": "^15.8.2",
-    "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.3"
-  },
-  "devDependencies": {
-    "@types/node": "^24.13.3",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.4",
-    "oxlint": "^1.75.0",
-    "playwright": "^1.62.1",
-    "typescript": "~6.0.2",
-    "vite": "^8.2.0"
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "dev:api": "cd apps/api && cargo run",
+    "build:api": "cd apps/api && cargo build --release",
+    "db:up": "docker-compose up -d postgres",
+    "db:down": "docker-compose down"
   }
 }

@@ -1,0 +1,318 @@
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, State,
+    },
+    http::StatusCode,
+    response::IntoResponse,
+    Json,
+};
+use futures_util::{SinkExt, StreamExt};
+use std::sync::Arc;
+use uuid::Uuid;
+
+use crate::models::{
+    CreateDatasetReq, CreateWorkspaceReq, Dataset, QueryEngine, QueryExecution,
+    QueryExecutionEvent, Storage, User, Workspace,
+};
+use crate::AppState;
+
+/// GET /api/auth/me - Return active default user & workspace
+pub async fn get_me_handler(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at LIMIT 1")
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let user = match user {
+        Some(u) => u,
+        None => return Err((StatusCode::NOT_FOUND, "No default user found".to_string())),
+    };
+
+    let workspaces = sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces WHERE user_id = $1 ORDER BY created_at")
+        .bind(user.id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({
+        "user": user,
+        "workspaces": workspaces,
+    })))
+}
+
+/// GET /api/workspaces - List all workspaces
+pub async fn list_workspaces_handler(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<Workspace>>, (StatusCode, String)> {
+    let workspaces = sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces ORDER BY created_at DESC")
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(workspaces))
+}
+
+/// POST /api/workspaces - Create a new workspace
+pub async fn create_workspace_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<CreateWorkspaceReq>,
+) -> Result<Json<Workspace>, (StatusCode, String)> {
+    // Get default user
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at LIMIT 1")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let slug = payload.name.to_lowercase().replace(' ', "-");
+    let workspace = sqlx::query_as::<_, Workspace>(
+        "INSERT INTO workspaces (user_id, name, slug, description) VALUES ($1, $2, $3, $4) RETURNING *"
+    )
+    .bind(user.id)
+    .bind(&payload.name)
+    .bind(&slug)
+    .bind(&payload.description)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // Create default engine & storage unit for this workspace
+    let engine = sqlx::query_as::<_, QueryEngine>(
+        "INSERT INTO query_engines (workspace_id, name, engine_type, config) VALUES ($1, $2, $3, $4) RETURNING *"
+    )
+    .bind(workspace.id)
+    .bind("Local DuckDB WASM Engine")
+    .bind("DUCKDB_WASM")
+    .bind(serde_json::json!({"version": "1.33.1"}))
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let _storage = sqlx::query_as::<_, Storage>(
+        "INSERT INTO storages (workspace_id, engine_id, name, storage_type, config) VALUES ($1, $2, $3, $4, $5) RETURNING *"
+    )
+    .bind(workspace.id)
+    .bind(engine.id)
+    .bind("In-Browser VFS Storage")
+    .bind("LOCAL_VFS")
+    .bind(serde_json::json!({"type": "indexeddb"}))
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(workspace))
+}
+
+/// GET /api/workspaces/:id - Get workspace details with connected engines, storages, datasets
+pub async fn get_workspace_details_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let workspace = sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let ws = match workspace {
+        Some(w) => w,
+        None => return Err((StatusCode::NOT_FOUND, "Workspace not found".to_string())),
+    };
+
+    let engines = sqlx::query_as::<_, QueryEngine>("SELECT * FROM query_engines WHERE workspace_id = $1")
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let storages = sqlx::query_as::<_, Storage>("SELECT * FROM storages WHERE workspace_id = $1")
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let datasets = sqlx::query_as::<_, Dataset>("SELECT * FROM datasets WHERE workspace_id = $1 ORDER BY created_at DESC")
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({
+        "workspace": ws,
+        "engines": engines,
+        "storages": storages,
+        "datasets": datasets,
+    })))
+}
+
+/// GET /api/workspaces/:id/datasets - List datasets for workspace
+pub async fn list_workspace_datasets_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Dataset>>, (StatusCode, String)> {
+    let datasets = sqlx::query_as::<_, Dataset>("SELECT * FROM datasets WHERE workspace_id = $1 ORDER BY created_at DESC")
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(datasets))
+}
+
+/// POST /api/workspaces/:id/datasets - Create dataset in workspace
+pub async fn create_workspace_dataset_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<CreateDatasetReq>,
+) -> Result<Json<Dataset>, (StatusCode, String)> {
+    let dataset = sqlx::query_as::<_, Dataset>(
+        "INSERT INTO datasets (workspace_id, storage_id, name, source_type, uri_or_path, table_count) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *"
+    )
+    .bind(id)
+    .bind(payload.storage_id)
+    .bind(&payload.name)
+    .bind(&payload.source_type)
+    .bind(&payload.uri_or_path)
+    .bind(payload.table_count.unwrap_or(0))
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(dataset))
+}
+
+/// GET /api/workspaces/:id/executions - Get recent query executions for workspace
+pub async fn list_workspace_executions_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<QueryExecution>>, (StatusCode, String)> {
+    let executions = sqlx::query_as::<_, QueryExecution>(
+        "SELECT * FROM query_executions WHERE workspace_id = $1 ORDER BY executed_at DESC LIMIT 50"
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(executions))
+}
+
+/// POST /api/workspaces/:id/executions - Log query execution
+pub async fn create_query_execution_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<QueryExecutionEvent>,
+) -> Result<Json<QueryExecution>, (StatusCode, String)> {
+    let execution_id = if payload.id != Uuid::nil() { payload.id } else { Uuid::new_v4() };
+
+    let execution = sqlx::query_as::<_, QueryExecution>(
+        "INSERT INTO query_executions (id, workspace_id, query_engine_id, dataset_id, sql_text, status, execution_time_ms, row_count, error_message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *"
+    )
+    .bind(execution_id)
+    .bind(id)
+    .bind(payload.query_engine_id)
+    .bind(payload.dataset_id)
+    .bind(&payload.sql_text)
+    .bind(&payload.status)
+    .bind(payload.execution_time_ms)
+    .bind(payload.row_count)
+    .bind(&payload.error_message)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // Broadcast WebSocket event
+    let event = QueryExecutionEvent {
+        id: execution.id,
+        workspace_id: execution.workspace_id,
+        query_engine_id: execution.query_engine_id,
+        dataset_id: execution.dataset_id,
+        sql_text: execution.sql_text.clone(),
+        status: execution.status.clone(),
+        execution_time_ms: execution.execution_time_ms,
+        row_count: execution.row_count,
+        error_message: execution.error_message.clone(),
+    };
+    let _ = state.tx.send(event);
+
+    Ok(Json(execution))
+}
+
+/// WS /ws/workspaces/:workspace_id - Real-time query execution telemetry WebSocket
+pub async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Path(workspace_id): Path<Uuid>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_ws_socket(socket, workspace_id, state))
+}
+
+async fn handle_ws_socket(socket: WebSocket, workspace_id: Uuid, state: Arc<AppState>) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.tx.subscribe();
+
+    // Task to send broadcasted execution events to WebSocket client
+    let mut send_task = tokio::spawn(async move {
+        while let Ok(event) = rx.recv().await {
+            if event.workspace_id == workspace_id {
+                if let Ok(msg_text) = serde_json::to_string(&event) {
+                    if sender.send(Message::Text(msg_text)).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    // Task to process incoming WebSocket messages from client
+    let pool = state.pool.clone();
+    let tx = state.tx.clone();
+    let mut recv_task = tokio::spawn(async move {
+        while let Some(Ok(Message::Text(text))) = receiver.next().await {
+            if let Ok(event) = serde_json::from_str::<QueryExecutionEvent>(&text) {
+                let execution_id = if event.id != Uuid::nil() { event.id } else { Uuid::new_v4() };
+
+                // Log or update execution in database
+                let result = sqlx::query_as::<_, QueryExecution>(
+                    "INSERT INTO query_executions (id, workspace_id, query_engine_id, dataset_id, sql_text, status, execution_time_ms, row_count, error_message)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, execution_time_ms = EXCLUDED.execution_time_ms, row_count = EXCLUDED.row_count, error_message = EXCLUDED.error_message
+                     RETURNING *"
+                )
+                .bind(execution_id)
+                .bind(workspace_id)
+                .bind(event.query_engine_id)
+                .bind(event.dataset_id)
+                .bind(&event.sql_text)
+                .bind(&event.status)
+                .bind(event.execution_time_ms)
+                .bind(event.row_count)
+                .bind(&event.error_message)
+                .fetch_one(&pool)
+                .await;
+
+                if let Ok(exec) = result {
+                    let broadcast_evt = QueryExecutionEvent {
+                        id: exec.id,
+                        workspace_id: exec.workspace_id,
+                        query_engine_id: exec.query_engine_id,
+                        dataset_id: exec.dataset_id,
+                        sql_text: exec.sql_text,
+                        status: exec.status,
+                        execution_time_ms: exec.execution_time_ms,
+                        row_count: exec.row_count,
+                        error_message: exec.error_message,
+                    };
+                    let _ = tx.send(broadcast_evt);
+                }
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = (&mut send_task) => recv_task.abort(),
+        _ = (&mut recv_task) => send_task.abort(),
+    };
+}

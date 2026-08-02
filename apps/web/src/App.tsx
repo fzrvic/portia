@@ -6,6 +6,7 @@ import { ResultsViewer } from './components/ResultsViewer';
 import { SamplePreviewModal } from './components/SamplePreviewModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { LoadingProgressOverlay } from './components/LoadingProgressOverlay';
+import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import {
   initDuckDB,
   executeQuery,
@@ -15,6 +16,14 @@ import {
 } from './services/duckdb';
 import type { TableSchema, QueryResult, InitProgress } from './services/duckdb';
 import { SAMPLE_DATASETS, loadSampleDataset } from './services/sampleData';
+import {
+  fetchMe,
+  createWorkspace,
+  fetchQueryExecutions,
+} from './services/api';
+import type { Workspace, QueryExecutionRecord } from './services/api';
+import { telemetryWs } from './services/telemetryWs';
+import type { QueryExecutionEvent } from './services/telemetryWs';
 
 export function App() {
   const [isInitializing, setIsInitializing] = useState(true);
@@ -22,6 +31,12 @@ export function App() {
   const [initProgress, setInitProgress] = useState<InitProgress | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+
+  // Backend Workspace & User state
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
+  const [executions, setExecutions] = useState<QueryExecutionRecord[]>([]);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [activeDatasetId, setActiveDatasetId] = useState<string>('chinook');
   const [activeDatasetName, setActiveDatasetName] = useState<string>('Chinook Music Store');
@@ -60,8 +75,6 @@ export function App() {
       });
 
       setIsEngineReady(true);
-
-      // Load initial dataset (Chinook)
       await handleSelectDataset('chinook');
     } catch (err: any) {
       console.error('Engine startup error:', err);
@@ -74,6 +87,72 @@ export function App() {
   useEffect(() => {
     setupEngine();
   }, [setupEngine]);
+
+  // Connect to backend API & WebSocket telemetry
+  useEffect(() => {
+    async function loadBackendData() {
+      const data = await fetchMe();
+      if (data && data.workspaces.length > 0) {
+        setWorkspaces(data.workspaces);
+        const defaultWs = data.workspaces[0];
+        setActiveWorkspace(defaultWs);
+
+        // Load execution history
+        const history = await fetchQueryExecutions(defaultWs.id);
+        setExecutions(history);
+
+        // Connect WebSocket streaming
+        telemetryWs.connect(defaultWs.id);
+      }
+    }
+    loadBackendData();
+
+    // Listen to streaming execution telemetry events from WebSocket
+    const unsubscribe = telemetryWs.onEvent((event) => {
+      setExecutions((prev) => {
+        const existingIdx = prev.findIndex((e) => e.id === event.id);
+        const record: QueryExecutionRecord = {
+          id: event.id,
+          workspace_id: event.workspace_id,
+          query_engine_id: event.query_engine_id,
+          dataset_id: event.dataset_id,
+          sql_text: event.sql_text,
+          status: event.status,
+          execution_time_ms: event.execution_time_ms,
+          row_count: event.row_count,
+          error_message: event.error_message,
+          executed_at: new Date().toISOString(),
+        };
+
+        if (existingIdx >= 0) {
+          const updated = [...prev];
+          updated[existingIdx] = record;
+          return updated;
+        }
+        return [record, ...prev];
+      });
+    });
+
+    return () => {
+      unsubscribe();
+      telemetryWs.disconnect();
+    };
+  }, []);
+
+  const handleSelectWorkspace = async (ws: Workspace) => {
+    setActiveWorkspace(ws);
+    const history = await fetchQueryExecutions(ws.id);
+    setExecutions(history);
+    telemetryWs.connect(ws.id);
+  };
+
+  const handleCreateWorkspace = async (name: string, desc?: string) => {
+    const created = await createWorkspace(name, desc);
+    if (created) {
+      setWorkspaces((prev) => [...prev, created]);
+      handleSelectWorkspace(created);
+    }
+  };
 
   const handleRetryInit = () => {
     setRetryCount((c) => c + 1);
@@ -94,7 +173,6 @@ export function App() {
       await loadSampleDataset(datasetId);
       await refreshSchema();
 
-      // Set starter query based on dataset
       if (datasetId === 'chinook') {
         setSqlCode(
           `SELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;`
@@ -132,10 +210,35 @@ export function App() {
 
   const handleExecuteQuery = async (queryToRun: string) => {
     setIsExecuting(true);
+    const executionId = crypto.randomUUID();
+    const currentWorkspaceId = activeWorkspace ? activeWorkspace.id : '00000000-0000-0000-0000-000000000000';
+
+    // Broadcast RUNNING event via WebSocket
+    const runningEvt: QueryExecutionEvent = {
+      id: executionId,
+      workspace_id: currentWorkspaceId,
+      sql_text: queryToRun,
+      status: 'RUNNING',
+    };
+    telemetryWs.sendExecutionEvent(runningEvt);
+
+    // Execute local DuckDB WASM query
     const res = await executeQuery(queryToRun);
     setQueryResult(res);
     setIsExecuting(false);
-    // Refresh schema in case of DDL (CREATE/DROP TABLE)
+
+    // Broadcast COMPLETED or FAILED event via WebSocket
+    const completionEvt: QueryExecutionEvent = {
+      id: executionId,
+      workspace_id: currentWorkspaceId,
+      sql_text: queryToRun,
+      status: res.error ? 'FAILED' : 'COMPLETED',
+      execution_time_ms: res.executionTimeMs,
+      row_count: res.rowCount,
+      error_message: res.error,
+    };
+    telemetryWs.sendExecutionEvent(completionEvt);
+
     refreshSchema();
   };
 
@@ -159,7 +262,7 @@ export function App() {
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!isDraggingSplitter) return;
-      const containerHeight = window.innerHeight - 56; // minus navbar height
+      const containerHeight = window.innerHeight - 56;
       const newPercent = (e.clientY / containerHeight) * 100;
       if (newPercent > 20 && newPercent < 80) {
         setEditorHeightPercent(newPercent);
@@ -194,6 +297,11 @@ export function App() {
         isEngineReady={isEngineReady}
         isInitializing={isInitializing}
         progress={initProgress}
+        workspaces={workspaces}
+        activeWorkspace={activeWorkspace}
+        onSelectWorkspace={handleSelectWorkspace}
+        onCreateWorkspace={handleCreateWorkspace}
+        onOpenHistory={() => setIsHistoryOpen(true)}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -252,6 +360,14 @@ export function App() {
 
       {/* Shortcuts & Help Modal */}
       <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
+
+      {/* Query Execution Telemetry History Drawer */}
+      <QueryHistoryDrawer
+        isOpen={isHistoryOpen}
+        executions={executions}
+        onClose={() => setIsHistoryOpen(false)}
+        onLoadQuery={(sql) => setSqlCode(sql)}
+      />
 
       {/* WASM Download & Loading Progress Overlay */}
       <LoadingProgressOverlay
