@@ -62,7 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* CENTER: Active Dataset Badge */}
       <div className="flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-100 rounded-lg border border-slate-300 text-xs">
-          <span className="text-slate-500">Active Dataset:</span>
+          <span className="text-slate-500">Dataset:</span>
           <span className="font-medium text-cyan-700 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5" />
             {currentDbName || 'None Selected'}
@@ -93,9 +93,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           ) : (
             <Cpu className="w-3.5 h-3.5 text-cyan-600" />
           )}
-          <span className="text-slate-500">Env:</span>
+          <span className="text-slate-500">Engine:</span>
           <span className="text-cyan-700 font-medium truncate max-w-[120px]">
-            {activeEnvironment ? activeEnvironment.name : 'Select Env'}
+            {activeEnvironment ? activeEnvironment.name.replace(/\s*Environment\s*/gi, '').trim() : 'Select Engine'}
           </span>
         </button>
 

@@ -15,7 +15,6 @@ import {
   fetchQueryExecutions,
   fetchDataEnvironments,
   fetchEnvironmentSchema,
-  createDataEnvironment,
   submitQueryJob,
   fetchQueryExecution,
   fetchQueryResult,
@@ -182,21 +181,6 @@ export function App() {
         setExecutions([]);
         syncActiveDataset(null, []);
       }
-    }
-  };
-
-  const handleCreateDataEnvironment = async (
-    name: string,
-    providerType: 'DUCKDB' | 'SQLITE',
-    datasetId?: string,
-    dbPath?: string
-  ) => {
-    if (!activeWorkspace) return;
-    const newEnv = await createDataEnvironment(activeWorkspace.id, name, providerType, datasetId, dbPath);
-    if (newEnv) {
-      setEnvironments((prev) => [...prev, newEnv]);
-      setActiveEnvironment(newEnv);
-      syncActiveDataset(newEnv);
     }
   };
 
@@ -447,7 +431,6 @@ export function App() {
           setActiveEnvironment(env);
           syncActiveDataset(env);
         }}
-        onCreateEnvironment={handleCreateDataEnvironment}
         onClose={() => setIsEnvSelectorOpen(false)}
       />
 

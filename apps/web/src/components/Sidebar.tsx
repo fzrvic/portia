@@ -64,7 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           <TableIcon className="w-3.5 h-3.5" />
-          Dataset Schema ({schemas.length})
+          Table ({schemas.length})
         </button>
         <button
           type="button"
@@ -76,7 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           <Database className="w-3.5 h-3.5" />
-          Select Dataset
+          Dataset
         </button>
       </div>
 
