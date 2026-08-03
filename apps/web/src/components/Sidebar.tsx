@@ -19,6 +19,7 @@ interface SidebarProps {
   onSelectDataset: (dataset: WarehouseDataset) => Promise<void>;
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
+  onOpenRepository?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -29,6 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectDataset,
   onPreviewTable,
   onInsertQuery,
+  onOpenRepository,
 }) => {
   const [activeTab, setActiveTab] = useState<'sources' | 'schema'>('schema');
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
@@ -125,8 +127,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </button>
                 );
               })}
-              {datasets.length === 0 && <p className="px-3 py-6 text-center text-xs text-slate-500">No warehouse datasets are available. Create one in Data Repository.</p>}
+              {datasets.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-500">No warehouse datasets are available yet.</p>}
             </div>
+
+            {onOpenRepository && (
+              <button
+                type="button"
+                onClick={onOpenRepository}
+                className="mt-3 w-full py-2.5 px-3 rounded-lg border border-cyan-500/30 bg-cyan-950/30 hover:bg-cyan-900/40 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-2 transition"
+              >
+                Open Data Repository Hub &rarr;
+              </button>
+            )}
           </div>
 
         </div>

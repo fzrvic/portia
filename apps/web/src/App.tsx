@@ -387,6 +387,7 @@ export function App() {
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}
           onInsertQuery={handleInsertQuery}
+          onOpenRepository={() => setView('repository')}
         />
 
         {/* Center/Right Area: Split Editor & Results */}

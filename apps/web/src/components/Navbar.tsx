@@ -122,11 +122,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <button
           onClick={onOpenRepository}
-          className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 transition cursor-pointer"
-          title="Open Data Repository"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 hover:text-white rounded-lg border border-cyan-500/40 transition text-xs font-semibold cursor-pointer shadow-sm shadow-cyan-500/10"
+          title="Open Data Repository Management"
           aria-label="Open Data Repository"
         >
-          <HardDrive className="w-4 h-4 text-emerald-400" />
+          <HardDrive className="w-4 h-4 text-cyan-400" />
+          <span>Data Repository</span>
         </button>
 
         {/* Shortcuts guide button */}
