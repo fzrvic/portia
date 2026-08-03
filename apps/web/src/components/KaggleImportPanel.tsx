@@ -106,7 +106,7 @@ export function KaggleImportPanel({ onSearch, onStart, onGetJob, onCompleted }: 
         <CloudDownload className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />
         <div>
           <h3 className="text-sm font-semibold text-slate-100">Import from Kaggle</h3>
-          <p className="mt-1 text-xs text-slate-400">Search dataset titles, then choose SQLite or a ZIP containing exactly one SQLite file.</p>
+          <p className="mt-1 text-xs text-slate-400">Search dataset titles to import CSV, Parquet, JSONL, SQLite, or ZIP archives directly into raw storage.</p>
         </div>
       </div>
 
@@ -126,7 +126,7 @@ export function KaggleImportPanel({ onSearch, onStart, onGetJob, onCompleted }: 
       {job && <div className={`mt-4 rounded-lg border p-3 text-sm ${job.status === 'FAILED' ? 'border-rose-500/40 bg-rose-950/20 text-rose-200' : job.status === 'COMPLETED' ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200' : 'border-violet-500/40 bg-violet-950/20 text-violet-100'}`} role="status">
         <div className="flex items-center gap-2 font-medium">
           {activeStates.has(job.status) ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : job.status === 'COMPLETED' ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <AlertCircle className="h-4 w-4" aria-hidden="true" />}
-          {job.status === 'QUEUED' ? 'Kaggle import queued' : job.status === 'RUNNING' ? 'Downloading and validating SQLite' : job.status === 'COMPLETED' ? 'Kaggle SQLite added to the repository' : 'Kaggle import failed'}
+          {job.status === 'QUEUED' ? 'Kaggle import queued' : job.status === 'RUNNING' ? 'Downloading and inspecting raw data asset' : job.status === 'COMPLETED' ? 'Kaggle asset added to raw repository' : 'Kaggle import failed'}
         </div>
         {activeStates.has(job.status) && <><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-violet-400 transition-all" style={{ width: `${progress}%` }} /></div><p className="mt-1 text-xs opacity-80">{formatBytes(job.bytes_downloaded)} downloaded · limit {formatBytes(job.max_bytes)}</p></>}
         {job.status === 'FAILED' && <p className="mt-1 text-xs">{job.error_message || 'The import could not be completed. Search again to retry.'}</p>}
@@ -145,10 +145,10 @@ export function KaggleImportPanel({ onSearch, onStart, onGetJob, onCompleted }: 
           })}</div>
         </article>)}</div>}
 
-      {results.length === 0 && !error && title && busy !== 'search' && <p className="mt-3 text-xs text-slate-500">No Kaggle datasets with SQLite files or supported ZIPs were found for this title.</p>}
+      {results.length === 0 && !error && title && busy !== 'search' && <p className="mt-3 text-xs text-slate-500">No Kaggle datasets matching this title were found.</p>}
 
       {selection && <div className="mt-4 rounded-lg border border-violet-500/30 bg-violet-950/20 p-3">
-        <p className="text-xs font-medium text-violet-100">Selected: {selection.file.name}{isZip(selection.file.name) ? ' (must contain exactly one SQLite file)' : ''} from {selection.result.title}</p>
+        <p className="text-xs font-medium text-violet-100">Selected: {selection.file.name} from {selection.result.title}</p>
         <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-slate-300"><input type="checkbox" checked={termsAcknowledged} onChange={(event) => setTermsAcknowledged(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-950 text-violet-500 focus:ring-violet-500" />I reviewed the Kaggle source and its license before importing.</label>
         <button type="button" disabled={!termsAcknowledged || busy !== null || activeStates.has(job?.status || '')} onClick={start} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400">{busy === 'start' ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CloudDownload className="h-4 w-4" aria-hidden="true" />} Import selected source</button>
       </div>}

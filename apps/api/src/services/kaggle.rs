@@ -87,7 +87,7 @@ impl KaggleImportManager {
         .await
         .map_err(|error| error.to_string())?;
         if already_imported {
-            return Err("This Kaggle SQLite file is already in the repository".to_string());
+            return Err("This Kaggle file is already in the repository".to_string());
         }
 
         let metadata = source_metadata(&asset, &source_key);
@@ -246,12 +246,8 @@ impl KaggleImportManager {
             tokio::task::spawn_blocking(move || repository::discover_raw_files(raw_asset_id))
                 .await
                 .map_err(|error| error.to_string())??;
-        let sqlite_files = files
-            .iter()
-            .filter(|(_, format, _)| format == "SQLITE")
-            .count();
-        if sqlite_files != 1 {
-            return Err("Kaggle ZIP must contain exactly one SQLite file".to_string());
+        if files.is_empty() {
+            return Err("No supported data files (CSV, Parquet, JSONL, SQLite) found in Kaggle asset".to_string());
         }
         let mut source_metadata = job.source_metadata.clone();
         if archive {
@@ -349,7 +345,7 @@ impl KaggleClient {
             .iter()
             .find(|file| file.name == file_name)
             .cloned()
-            .ok_or_else(|| "Selected SQLite file is no longer available on Kaggle".to_string())?;
+            .ok_or_else(|| "Selected dataset file is no longer available on Kaggle".to_string())?;
         Ok(KaggleAsset { result, file })
     }
 
@@ -510,12 +506,7 @@ fn validate_dataset_ref(dataset_ref: &str) -> Result<(), String> {
     }
 }
 
-fn is_sqlite_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".sqlite", ".sqlite3", ".db"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
-}
+
 
 fn is_zip_name(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".zip")
@@ -535,7 +526,10 @@ fn is_zip_download(path: &Path) -> Result<bool, String> {
 }
 
 fn is_importable_name(name: &str) -> bool {
-    is_sqlite_name(name) || is_zip_name(name)
+    let lower = name.to_ascii_lowercase();
+    [".csv", ".jsonl", ".ndjson", ".parquet", ".sqlite", ".sqlite3", ".db", ".zip"]
+        .iter()
+        .any(|extension| lower.ends_with(&**extension))
 }
 
 fn importable_files(value: &Value) -> Vec<KaggleFile> {
@@ -591,6 +585,7 @@ fn kaggle_error(error: reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use super::{
         importable_files, is_importable_name, is_sqlite_name, is_zip_download, source_key,
         validate_dataset_ref,
@@ -598,12 +593,13 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn accepts_only_direct_sqlite_names_and_safe_refs() {
+    fn accepts_broad_dataset_file_formats_and_safe_refs() {
         assert!(is_sqlite_name("analytics.SQLITE3"));
         assert!(is_sqlite_name("data.db"));
-        assert!(!is_sqlite_name("archive.zip"));
         assert!(is_importable_name("archive.zip"));
-        assert!(!is_sqlite_name("data.sqlite.zip"));
+        assert!(is_importable_name("data.csv"));
+        assert!(is_importable_name("transactions.parquet"));
+        assert!(is_importable_name("events.jsonl"));
         assert!(validate_dataset_ref("owner/data-set_1").is_ok());
         assert!(validate_dataset_ref("owner/data/extra").is_err());
         assert_eq!(
@@ -637,12 +633,15 @@ mod tests {
             "datasetFiles": [
                 {"name": "database.sqlite", "totalBytes": 42},
                 {"name": "archive.zip", "totalBytes": 84},
-                {"name": "notes.csv", "totalBytes": 21}
+                {"name": "notes.csv", "totalBytes": 21},
+                {"name": "metrics.parquet", "totalBytes": 105}
             ]
         }));
-        assert_eq!(files.len(), 2);
+        assert_eq!(files.len(), 4);
         assert_eq!(files[0].name, "database.sqlite");
         assert_eq!(files[0].size_bytes, Some(42));
         assert_eq!(files[1].name, "archive.zip");
+        assert_eq!(files[2].name, "notes.csv");
+        assert_eq!(files[3].name, "metrics.parquet");
     }
 }
