@@ -371,7 +371,6 @@ export function App() {
           workspace={activeWorkspace}
           activeEnvironment={activeEnvironment}
           onBack={() => setView('workbench')}
-          onWarehouseLoaded={handleWarehouseLoaded}
         />
       ) : (
       /* Main Workspace split */

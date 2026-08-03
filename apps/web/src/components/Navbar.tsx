@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, Cpu, HelpCircle, CheckCircle2, AlertCircle, History, HardDrive, Server } from 'lucide-react';
+import { Database, Cpu, HelpCircle, History, HardDrive, Server } from 'lucide-react';
 import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
 
@@ -39,15 +39,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Database className="w-5 h-5 text-white" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold tracking-tight text-slate-900 m-0 leading-none">
-                LearnSQL Workbench
-              </h1>
-              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200 rounded">
-                Unified Remote Engine
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 m-0">Interactive SQL Workbench</p>
+            <h1 className="text-base font-bold tracking-tight text-slate-900 m-0 leading-none">
+              LearnSQL Workbench
+            </h1>
+            <p className="text-xs text-slate-500 m-0 mt-0.5">Interactive SQL Workbench</p>
           </div>
         </div>
 
@@ -90,22 +85,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Status Bar & Action Controls */}
+      {/* Action Controls */}
       <div className="flex items-center gap-2">
-        {/* Engine status indicator */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 text-xs">
-          <Cpu className="w-3.5 h-3.5 text-cyan-600" />
-          {activeEnvironment ? (
-            <span className="text-emerald-700 flex items-center gap-1 font-medium">
-              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Remote Ready
-            </span>
-          ) : (
-            <span className="text-rose-600 flex items-center gap-1 font-medium">
-              <AlertCircle className="w-3 h-3" /> Select Environment
-            </span>
-          )}
-        </div>
-
         {/* History telemetry button */}
         <button
           type="button"

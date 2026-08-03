@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Layers, Trash2, Eye, Database, CheckSquare, Square, Search } from 'lucide-react';
+import { Layers, Trash2, TableProperties, Database, CheckSquare, Square, Search } from 'lucide-react';
 import type { LakeTable } from '../../services/api';
 
 interface LakeStagingSectionProps {
@@ -188,7 +188,7 @@ export function LakeStagingSection({
                     isSchemaExpanded ? 'text-violet-700' : 'text-slate-600 hover:text-violet-700'
                   }`}
                 >
-                  <Eye className="h-3.5 w-3.5 text-violet-600" />
+                  <TableProperties className="h-3.5 w-3.5 text-violet-600" />
                   {isSchemaExpanded ? 'Hide Schema' : 'Inspect Schema'}
                 </button>
 

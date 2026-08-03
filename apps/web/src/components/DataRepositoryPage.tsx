@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { DataEnvironment, LakeTable, RawAsset, RawFile, WarehouseDataset, WarehouseLoad, Workspace } from '../services/api';
+import type { DataEnvironment, LakeTable, RawAsset, RawFile, WarehouseDataset, Workspace } from '../services/api';
 import {
   createKaggleImportJob,
   createWarehouseDataset,
@@ -13,7 +13,6 @@ import {
   fetchRawFiles,
   fetchWarehouseDatasets,
   importLakeFiles,
-  loadWarehouseDataset,
   searchKaggleDatasets,
   uploadRawAsset,
 } from '../services/api';
@@ -28,10 +27,9 @@ interface Props {
   workspace: Workspace;
   activeEnvironment: DataEnvironment | null;
   onBack: () => void;
-  onWarehouseLoaded: (load: WarehouseLoad) => Promise<void>;
 }
 
-export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWarehouseLoaded }: Props) {
+export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Props) {
   const [assets, setAssets] = useState<RawAsset[]>([]);
   const [files, setFiles] = useState<RawFile[]>([]);
   const [lakeTables, setLakeTables] = useState<LakeTable[]>([]);
@@ -267,20 +265,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
     });
   };
 
-  const handleLoadWarehouseDatasetIntoEnvironment = async (dataset: WarehouseDataset) => {
-    if (!activeEnvironment) {
-      setError('Select a target data environment before loading a dataset.');
-      return;
-    }
-    await runAction(
-      `warehouse-load-${dataset.id}`,
-      async () => {
-        const load = await loadWarehouseDataset(workspace.id, activeEnvironment.id, dataset.id);
-        await onWarehouseLoaded(load);
-      },
-      `Dataset '${dataset.name}' loaded successfully into ${activeEnvironment.name} (${activeEnvironment.provider_type}).`
-    );
-  };
+
 
   return (
     <main className="flex-1 min-w-0 overflow-y-auto bg-slate-50 text-slate-900 p-4 sm:p-6 lg:p-8">
@@ -370,7 +355,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
               busy={busy}
               onCreateDataset={handleCreateWarehouseDataset}
               onDeleteDataset={handleDeleteWarehouseDatasetPrompt}
-              onLoadDatasetIntoEnvironment={handleLoadWarehouseDatasetIntoEnvironment}
             />
           </div>
         )}
@@ -444,7 +428,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
             busy={busy}
             onCreateDataset={handleCreateWarehouseDataset}
             onDeleteDataset={handleDeleteWarehouseDatasetPrompt}
-            onLoadDatasetIntoEnvironment={handleLoadWarehouseDatasetIntoEnvironment}
           />
         )}
       </div>

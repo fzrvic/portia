@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Database, LoaderCircle, Trash2, Server, CheckCircle2, AlertCircle, Plus, Layers } from 'lucide-react';
+import { Database, LoaderCircle, Trash2, CheckCircle2, AlertCircle, Plus, Layers } from 'lucide-react';
 import type { DataEnvironment, LakeTable, WarehouseDataset } from '../../services/api';
 
 interface WarehouseDatasetSectionProps {
@@ -10,7 +10,6 @@ interface WarehouseDatasetSectionProps {
   busy: string | null;
   onCreateDataset: (name: string, description: string) => Promise<void>;
   onDeleteDataset: (datasetId: string, name: string) => void;
-  onLoadDatasetIntoEnvironment: (dataset: WarehouseDataset) => Promise<void>;
 }
 
 export function WarehouseDatasetSection({
@@ -21,7 +20,6 @@ export function WarehouseDatasetSection({
   busy,
   onCreateDataset,
   onDeleteDataset,
-  onLoadDatasetIntoEnvironment,
 }: WarehouseDatasetSectionProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -55,7 +53,7 @@ export function WarehouseDatasetSection({
               </span>
             </h2>
             <p className="text-xs text-slate-500">
-              Synthesize checked DuckLake staging tables into reusable analytical warehouse datasets, then load into DuckDB or SQLite environments.
+              Synthesize checked DuckLake staging tables into reusable analytical warehouse datasets, then select and query datasets in the Workbench.
             </p>
           </div>
         </div>
@@ -149,7 +147,6 @@ export function WarehouseDatasetSection({
         <div className="grid gap-4 sm:grid-cols-2">
           {warehouseDatasets.map((dataset) => {
             const isLoadedInActive = activeLoadedDatasetId === dataset.id;
-            const isBusyThisDataset = busy === `warehouse-load-${dataset.id}`;
             return (
               <article
                 key={dataset.id}
@@ -185,26 +182,10 @@ export function WarehouseDatasetSection({
                   </p>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs">
-                  <button
-                    type="button"
-                    disabled={!activeEnvironment || busy !== null || isLoadedInActive}
-                    onClick={() => onLoadDatasetIntoEnvironment(dataset)}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      isLoadedInActive
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
-                        : 'bg-cyan-600 text-white hover:bg-cyan-500 disabled:opacity-50 shadow-xs'
-                    }`}
-                  >
-                    {isBusyThisDataset ? (
-                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Server className="h-3.5 w-3.5" />
-                    )}
-                    {isLoadedInActive
-                      ? 'Loaded in ' + activeEnvironment?.name
-                      : `Load into ${activeEnvironment ? activeEnvironment.name : 'Environment'}`}
-                  </button>
+                <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 text-xs">
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    Select & Load in Workbench Sidebar
+                  </span>
 
                   <button
                     type="button"
