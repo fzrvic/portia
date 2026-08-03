@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { DataEnvironment, LakeTable, RawAsset, RawFile, WarehouseDataset, Workspace } from '../services/api';
+import type { DataEnvironment, DatasetImportJob, KaggleSearchResult, LakeTable, RawAsset, RawFile, WarehouseDataset, Workspace } from '../services/api';
 import {
   createKaggleImportJob,
   createWarehouseDataset,
@@ -22,6 +22,7 @@ import { RawIngestionSection } from './repository/RawIngestionSection';
 import { LakeStagingSection } from './repository/LakeStagingSection';
 import { WarehouseDatasetSection } from './repository/WarehouseDatasetSection';
 import { ConfirmDialog } from './repository/ConfirmDialog';
+import { KaggleImportPanel } from './KaggleImportPanel';
 
 interface Props {
   workspace: Workspace;
@@ -38,7 +39,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
   // Selections
   const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse'>('all');
@@ -112,7 +112,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     }
   };
 
-  // Helper actions for file and table selection
+  // Helper actions for file selection
   const handleToggleFile = (fileId: string) => {
     setSelectedFiles((prev) =>
       prev.includes(fileId) ? prev.filter((id) => id !== fileId) : [...prev, fileId]
@@ -127,20 +127,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     setSelectedFiles([]);
   };
 
-  const handleToggleTable = (tableId: string) => {
-    setSelectedTables((prev) =>
-      prev.includes(tableId) ? prev.filter((id) => id !== tableId) : [...prev, tableId]
-    );
-  };
-
-  const handleSelectAllTables = () => {
-    setSelectedTables(lakeTables.map((t) => t.id));
-  };
-
-  const handleDeselectAllTables = () => {
-    setSelectedTables([]);
-  };
-
   // Handlers for Raw Assets
   const handleUploadRawAsset = async (file: File, name: string, description: string) => {
     await runAction(
@@ -150,82 +136,84 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
         await refresh();
         setSelectedAsset(created.id);
       },
-      `Raw asset '${name}' uploaded and inspected successfully.`
+      `Raw file '${file.name}' uploaded successfully.`
     );
   };
 
-  const handleDeleteRawAssetPrompt = (assetId: string, assetName: string) => {
+  const handleDeleteRawAssetPrompt = (assetId: string, name: string) => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Delete Raw Asset',
-      message: `Are you sure you want to delete raw asset "${assetName}"? Its extracted files will also be removed.`,
+      title: 'Delete Raw Ingestion Asset',
+      message: `Are you sure you want to delete raw asset "${name}"? Extracted files inside will be permanently removed.`,
       confirmLabel: 'Delete Raw Asset',
       action: async () => {
         await runAction(
-          `raw-delete-${assetId}`,
+          `delete-asset-${assetId}`,
           async () => {
             await deleteRawAsset(workspace.id, assetId);
-            if (selectedAsset === assetId) setSelectedAsset(null);
+            if (selectedAsset === assetId) {
+              setSelectedAsset(null);
+            }
             await refresh();
           },
-          `Raw asset '${assetName}' deleted.`
+          `Raw asset '${name}' deleted.`
         );
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
       },
     });
   };
 
-  // Import Raw Files to DuckLake Staging
-  const handleImportToLake = async (tableCustomNames: Record<string, string>) => {
-    if (selectedFiles.length === 0) return;
+  // Handlers for Kaggle Import
+  const handleKaggleSearch = (title: string): Promise<KaggleSearchResult[]> => {
+    return searchKaggleDatasets(workspace.id, title);
+  };
+
+  const handleKaggleStartJob = (input: {
+    datasetRef: string;
+    fileName: string;
+    name: string;
+    description?: string;
+    termsAcknowledged: boolean;
+  }): Promise<DatasetImportJob> => {
+    return createKaggleImportJob(workspace.id, input);
+  };
+
+  const handleKaggleGetJob = (jobId: string): Promise<DatasetImportJob> => {
+    return fetchKaggleImportJob(workspace.id, jobId);
+  };
+
+  const handleKaggleCompleted = async (): Promise<void> => {
+    await refresh();
+  };
+
+  // Handlers for DuckLake Staging
+  const handleImportToLake = async () => {
+    if (!selectedAsset || selectedFiles.length === 0) return;
     await runAction(
-      'lake',
+      'import-lake',
       async () => {
-        await importLakeFiles(workspace.id, selectedFiles, tableCustomNames);
+        const result = await importLakeFiles(workspace.id, selectedFiles);
         await refresh();
+        setMessage(`Imported ${result.length} staging table(s) into DuckLake.`);
       },
-      `Imported ${selectedFiles.length} file(s) into DuckLake staging tables.`
+      'Raw files successfully staged into DuckLake Parquet tables.'
     );
   };
 
-  // Handlers for Lake Tables
-  const handleDeleteLakeTablePrompt = (tableId: string, tableName: string) => {
+  const handleDeleteLakeTablePrompt = (tableId: string, name: string) => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Delete Lake Table',
-      message: `Are you sure you want to delete DuckLake table "${tableName}"?`,
-      confirmLabel: 'Delete Lake Table',
+      title: 'Delete DuckLake Staging Table',
+      message: `Are you sure you want to delete staging table "${name}"? Parquet data backing this table will be deleted.`,
+      confirmLabel: 'Delete Table',
       action: async () => {
         await runAction(
           `lake-delete-${tableId}`,
           async () => {
             await deleteLakeTable(workspace.id, tableId);
-            setSelectedTables((prev) => prev.filter((id) => id !== tableId));
             await refresh();
           },
-          `Lake table '${tableName}' deleted.`
-        );
-        setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
-      },
-    });
-  };
-
-  const handleDeleteSelectedLakeTablesPrompt = () => {
-    if (selectedTables.length === 0) return;
-    setConfirmDialog({
-      isOpen: true,
-      title: 'Delete Selected Lake Tables',
-      message: `Are you sure you want to delete ${selectedTables.length} checked DuckLake table(s)?`,
-      confirmLabel: `Delete ${selectedTables.length} Tables`,
-      action: async () => {
-        await runAction(
-          'lake-delete-batch',
-          async () => {
-            await Promise.all(selectedTables.map((id) => deleteLakeTable(workspace.id, id)));
-            setSelectedTables([]);
-            await refresh();
-          },
-          `Deleted ${selectedTables.length} Lake tables.`
+          `Lake table '${name}' deleted.`
         );
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
       },
@@ -233,12 +221,11 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
   };
 
   // Handlers for Warehouse Datasets
-  const handleCreateWarehouseDataset = async (name: string, description: string) => {
+  const handleCreateWarehouseDataset = async (name: string, description: string, tableIds: string[]) => {
     await runAction(
       'warehouse-create',
       async () => {
-        await createWarehouseDataset(workspace.id, name, selectedTables, description);
-        setSelectedTables([]);
+        await createWarehouseDataset(workspace.id, name, tableIds, description);
         await refresh();
       },
       `Warehouse Dataset '${name}' synthesized successfully.`
@@ -265,8 +252,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     });
   };
 
-
-
   return (
     <main className="flex-1 min-w-0 overflow-y-auto bg-slate-50 text-slate-900 p-4 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-7xl space-y-6">
@@ -280,41 +265,54 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
           activeTab={activeTab}
           onTabChange={setActiveTab}
           onBack={onBack}
-          onRefresh={() => refresh()}
+          onRefresh={() => refresh().catch((r) => setError(String(r)))}
           isRefreshing={isRefreshing}
         />
 
-        {/* Global Alert Notification Banner */}
-        {(message || error) && (
-          <div
-            className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium animate-fade-in ${
-              error
-                ? 'border-rose-500/40 bg-rose-950/40 text-rose-200 shadow-lg shadow-rose-950/20'
-                : 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 shadow-lg shadow-emerald-950/20'
-            }`}
-            role={error ? 'alert' : 'status'}
-          >
-            <div className="flex items-center gap-2.5">
-              {error ? <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" /> : <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />}
-              <span>{error || message}</span>
+        {/* Global Success Banner */}
+        {message && (
+          <div className="flex items-center justify-between rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-900 shadow-xs animate-fade-in">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{message}</span>
             </div>
             <button
               type="button"
-              onClick={() => {
-                setMessage(null);
-                setError(null);
-              }}
-              className="rounded p-1 opacity-70 hover:opacity-100 hover:bg-slate-800 transition"
-              aria-label="Dismiss message"
+              onClick={() => setMessage(null)}
+              className="text-emerald-700 hover:text-emerald-900 transition cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        {/* Dynamic Pipeline Content View */}
+        {/* Global Error Banner */}
+        {error && (
+          <div className="flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-900 shadow-xs animate-fade-in">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-rose-700 hover:text-rose-900 transition cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Pipeline Tab Content */}
         {activeTab === 'all' && (
           <div className="space-y-8">
+            <KaggleImportPanel
+              onSearch={handleKaggleSearch}
+              onStart={handleKaggleStartJob}
+              onGetJob={handleKaggleGetJob}
+              onCompleted={handleKaggleCompleted}
+            />
+
             <RawIngestionSection
               workspace={workspace}
               assets={assets}
@@ -329,28 +327,21 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
               onSelectAllFiles={handleSelectAllFiles}
               onDeselectAllFiles={handleDeselectAllFiles}
               onImportToLake={handleImportToLake}
-              onKaggleSearch={(title) => searchKaggleDatasets(workspace.id, title)}
-              onKaggleStartJob={(input) => createKaggleImportJob(workspace.id, input)}
-              onKaggleGetJob={(jobId) => fetchKaggleImportJob(workspace.id, jobId)}
-              onKaggleCompleted={refresh}
+              onKaggleSearch={handleKaggleSearch}
+              onKaggleStartJob={handleKaggleStartJob}
+              onKaggleGetJob={handleKaggleGetJob}
+              onKaggleCompleted={handleKaggleCompleted}
             />
 
             <LakeStagingSection
               lakeTables={lakeTables}
-              selectedTables={selectedTables}
               busy={busy}
-              onToggleTable={handleToggleTable}
-              onSelectAllTables={handleSelectAllTables}
-              onDeselectAllTables={handleDeselectAllTables}
               onDeleteTable={handleDeleteLakeTablePrompt}
-              onDeleteSelectedTables={handleDeleteSelectedLakeTablesPrompt}
-              onNavigateToWarehouse={() => setActiveTab('warehouse')}
             />
 
             <WarehouseDatasetSection
               warehouseDatasets={warehouseDatasets}
               lakeTables={lakeTables}
-              selectedTables={selectedTables}
               activeEnvironment={activeEnvironment}
               busy={busy}
               onCreateDataset={handleCreateWarehouseDataset}
@@ -374,48 +365,27 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             onSelectAllFiles={handleSelectAllFiles}
             onDeselectAllFiles={handleDeselectAllFiles}
             onImportToLake={handleImportToLake}
-            onKaggleSearch={(title) => searchKaggleDatasets(workspace.id, title)}
-            onKaggleStartJob={(input) => createKaggleImportJob(workspace.id, input)}
-            onKaggleGetJob={(jobId) => fetchKaggleImportJob(workspace.id, jobId)}
-            onKaggleCompleted={refresh}
-            activeSubTab="upload"
+            onKaggleSearch={handleKaggleSearch}
+            onKaggleStartJob={handleKaggleStartJob}
+            onKaggleGetJob={handleKaggleGetJob}
+            onKaggleCompleted={handleKaggleCompleted}
           />
         )}
 
         {activeTab === 'kaggle' && (
-          <RawIngestionSection
-            workspace={workspace}
-            assets={assets}
-            selectedAssetId={selectedAsset}
-            files={files}
-            selectedFiles={selectedFiles}
-            busy={busy}
-            onSelectAsset={setSelectedAsset}
-            onUpload={handleUploadRawAsset}
-            onDeleteAsset={handleDeleteRawAssetPrompt}
-            onToggleFile={handleToggleFile}
-            onSelectAllFiles={handleSelectAllFiles}
-            onDeselectAllFiles={handleDeselectAllFiles}
-            onImportToLake={handleImportToLake}
-            onKaggleSearch={(title) => searchKaggleDatasets(workspace.id, title)}
-            onKaggleStartJob={(input) => createKaggleImportJob(workspace.id, input)}
-            onKaggleGetJob={(jobId) => fetchKaggleImportJob(workspace.id, jobId)}
-            onKaggleCompleted={refresh}
-            activeSubTab="kaggle"
+          <KaggleImportPanel
+            onSearch={handleKaggleSearch}
+            onStart={handleKaggleStartJob}
+            onGetJob={handleKaggleGetJob}
+            onCompleted={handleKaggleCompleted}
           />
         )}
 
         {activeTab === 'lake' && (
           <LakeStagingSection
             lakeTables={lakeTables}
-            selectedTables={selectedTables}
             busy={busy}
-            onToggleTable={handleToggleTable}
-            onSelectAllTables={handleSelectAllTables}
-            onDeselectAllTables={handleDeselectAllTables}
             onDeleteTable={handleDeleteLakeTablePrompt}
-            onDeleteSelectedTables={handleDeleteSelectedLakeTablesPrompt}
-            onNavigateToWarehouse={() => setActiveTab('warehouse')}
           />
         )}
 
@@ -423,7 +393,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
           <WarehouseDatasetSection
             warehouseDatasets={warehouseDatasets}
             lakeTables={lakeTables}
-            selectedTables={selectedTables}
             activeEnvironment={activeEnvironment}
             busy={busy}
             onCreateDataset={handleCreateWarehouseDataset}

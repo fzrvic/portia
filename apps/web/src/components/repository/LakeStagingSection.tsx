@@ -1,29 +1,17 @@
 import { useState, useMemo } from 'react';
-import { Layers, Trash2, TableProperties, Database, CheckSquare, Square, Search } from 'lucide-react';
+import { Layers, Trash2, TableProperties, Search } from 'lucide-react';
 import type { LakeTable } from '../../services/api';
 
 interface LakeStagingSectionProps {
   lakeTables: LakeTable[];
-  selectedTables: string[];
   busy: string | null;
-  onToggleTable: (tableId: string) => void;
-  onSelectAllTables: () => void;
-  onDeselectAllTables: () => void;
   onDeleteTable: (tableId: string, name: string) => void;
-  onDeleteSelectedTables: () => void;
-  onNavigateToWarehouse?: () => void;
 }
 
 export function LakeStagingSection({
   lakeTables,
-  selectedTables,
   busy,
-  onToggleTable,
-  onSelectAllTables,
-  onDeselectAllTables,
   onDeleteTable,
-  onDeleteSelectedTables,
-  onNavigateToWarehouse,
 }: LakeStagingSectionProps) {
   const [searchFilter, setSearchFilter] = useState('');
   const [expandedSchemas, setExpandedSchemas] = useState<Record<string, boolean>>({});
@@ -39,9 +27,6 @@ export function LakeStagingSection({
       (t) => t.name.toLowerCase().includes(query) || (t.source_table_name || '').toLowerCase().includes(query)
     );
   }, [lakeTables, searchFilter]);
-
-  const selectedTableSet = useMemo(() => new Set(selectedTables), [selectedTables]);
-  const isAllSelected = filteredTables.length > 0 && filteredTables.every((t) => selectedTableSet.has(t.id));
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-6 text-slate-900">
@@ -59,54 +44,17 @@ export function LakeStagingSection({
               </span>
             </h2>
             <p className="text-xs text-slate-500">
-              Extracted raw files imported into Parquet-backed DuckLake tables. Check tables below to bundle into a Warehouse Dataset.
+              Extracted raw files imported into Parquet-backed DuckLake tables. Inspect schemas or manage staging storage.
             </p>
           </div>
         </div>
-
-        {/* Selected Counter Badge */}
-        {selectedTables.length > 0 && (
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
-            <Database className="h-4 w-4 text-emerald-600" />
-            <span><strong className="font-mono">{selectedTables.length}</strong> lake table{selectedTables.length === 1 ? '' : 's'} checked for dataset creation</span>
-            {onNavigateToWarehouse && (
-              <button
-                type="button"
-                onClick={onNavigateToWarehouse}
-                className="ml-2 underline font-semibold hover:text-emerald-900 transition cursor-pointer"
-              >
-                Proceed to Stage 3 &rarr;
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* Filter and Bulk Actions Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={isAllSelected ? onDeselectAllTables : onSelectAllTables}
-            disabled={lakeTables.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-50 cursor-pointer"
-          >
-            {isAllSelected ? <CheckSquare className="h-3.5 w-3.5 text-cyan-600" /> : <Square className="h-3.5 w-3.5 text-slate-400" />}
-            {isAllSelected ? 'Deselect All' : 'Select All Filtered'}
-          </button>
-
-          {selectedTables.length > 0 && (
-            <button
-              type="button"
-              onClick={onDeleteSelectedTables}
-              disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50 cursor-pointer"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete Selected ({selectedTables.length})
-            </button>
-          )}
-        </div>
+      {/* Filter Bar */}
+      <div className="flex justify-between items-center gap-3">
+        <span className="text-xs text-slate-500 font-mono">
+          {filteredTables.length} Staging Table{filteredTables.length === 1 ? '' : 's'}
+        </span>
 
         {/* Search input */}
         <div className="relative w-full sm:w-64">
@@ -124,33 +72,25 @@ export function LakeStagingSection({
       {/* Lake Tables Grid */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filteredTables.map((table) => {
-          const isChecked = selectedTableSet.has(table.id);
           const isSchemaExpanded = !!expandedSchemas[table.id];
           return (
             <article
               key={table.id}
-              className={`flex flex-col justify-between rounded-xl border p-4 transition ${
-                isChecked
-                  ? 'border-violet-400 bg-violet-50 shadow-md shadow-violet-500/5 ring-1 ring-violet-300'
-                  : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-              }`}
+              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition hover:border-slate-300 hover:bg-slate-50"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => onToggleTable(table.id)}
-                      className="h-4 w-4 rounded accent-cyan-500 focus:ring-cyan-400 mt-0.5 shrink-0 cursor-pointer"
-                    />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 ring-1 ring-violet-300">
+                      <Layers className="h-4 w-4" />
+                    </div>
                     <div className="min-w-0">
                       <h4 className="font-semibold text-xs text-slate-900 font-mono truncate">{table.name}</h4>
                       <p className="text-[11px] text-slate-500 font-mono mt-0.5">
                         {table.row_count.toLocaleString()} rows · {table.schema_json.length} columns
                       </p>
                     </div>
-                  </label>
+                  </div>
                 </div>
 
                 {table.source_table_name && (

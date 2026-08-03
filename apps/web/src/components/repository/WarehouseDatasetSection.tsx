@@ -1,21 +1,20 @@
 import { useState } from 'react';
-import { Database, LoaderCircle, Trash2, CheckCircle2, AlertCircle, Plus, Layers } from 'lucide-react';
+import { Database, LoaderCircle, Trash2, CheckCircle2, AlertCircle, Plus, Layers, X } from 'lucide-react';
 import type { DataEnvironment, LakeTable, WarehouseDataset } from '../../services/api';
+import { TableSelectionModal } from './TableSelectionModal';
 
 interface WarehouseDatasetSectionProps {
   warehouseDatasets: WarehouseDataset[];
   lakeTables: LakeTable[];
-  selectedTables: string[];
   activeEnvironment: DataEnvironment | null;
   busy: string | null;
-  onCreateDataset: (name: string, description: string) => Promise<void>;
+  onCreateDataset: (name: string, description: string, tableIds: string[]) => Promise<void>;
   onDeleteDataset: (datasetId: string, name: string) => void;
 }
 
 export function WarehouseDatasetSection({
   warehouseDatasets,
   lakeTables,
-  selectedTables,
   activeEnvironment,
   busy,
   onCreateDataset,
@@ -23,15 +22,22 @@ export function WarehouseDatasetSection({
 }: WarehouseDatasetSectionProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedTableIds, setSelectedTableIds] = useState<string[]>([]);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
 
-  const selectedLakeTables = lakeTables.filter((t) => selectedTables.includes(t.id));
+  const selectedLakeTables = lakeTables.filter((t) => selectedTableIds.includes(t.id));
+
+  const handleRemoveTable = (id: string) => {
+    setSelectedTableIds((prev) => prev.filter((tableId) => tableId !== id));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || selectedTables.length === 0) return;
-    await onCreateDataset(name.trim(), description.trim());
+    if (!name.trim() || selectedTableIds.length === 0) return;
+    await onCreateDataset(name.trim(), description.trim(), selectedTableIds);
     setName('');
     setDescription('');
+    setSelectedTableIds([]);
   };
 
   // Check if a dataset is currently loaded into the active environment
@@ -46,14 +52,9 @@ export function WarehouseDatasetSection({
             3
           </span>
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              Warehouse Datasets & Remote Serving
-              <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-mono text-emerald-700 font-medium">
-                Serving Layer
-              </span>
-            </h2>
+            <h2 className="text-base font-bold text-slate-900">Warehouse Datasets</h2>
             <p className="text-xs text-slate-500">
-              Synthesize checked DuckLake staging tables into reusable analytical warehouse datasets, then select and query datasets in the Workbench.
+              Synthesize DuckLake staging tables into reusable analytical warehouse datasets, then select and query datasets in the Workbench.
             </p>
           </div>
         </div>
@@ -66,24 +67,41 @@ export function WarehouseDatasetSection({
             <Plus className="h-4 w-4 text-emerald-600" />
             Synthesize New Dataset Bundle
           </div>
-          <span className="text-xs text-slate-500 font-mono">
-            {selectedTables.length} Lake Table{selectedTables.length === 1 ? '' : 's'} Selected
-          </span>
+
+          <button
+            type="button"
+            onClick={() => setIsPickerOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 px-3 py-1.5 text-xs font-semibold text-violet-700 transition cursor-pointer shadow-xs"
+          >
+            <Layers className="h-3.5 w-3.5 text-violet-600" />
+            <span>Select Staging Tables ({selectedTableIds.length})</span>
+          </button>
         </div>
 
-        {/* Selected Table Chips */}
+        {/* Selected Table Pill Tags */}
         {selectedLakeTables.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-slate-200 bg-white">
+          <div className="flex flex-wrap gap-1.5 p-2.5 rounded-lg border border-slate-200 bg-white">
             {selectedLakeTables.map((t) => (
-              <span key={t.id} className="inline-flex items-center gap-1 rounded bg-violet-50 border border-violet-200 px-2 py-0.5 text-xs font-mono text-violet-700">
+              <span key={t.id} className="inline-flex items-center gap-1.5 rounded-md bg-violet-50 border border-violet-200 px-2.5 py-1 text-xs font-mono text-violet-700">
                 <Layers className="h-3 w-3 text-violet-600" />
-                {t.name}
+                <span>{t.name}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveTable(t.id)}
+                  className="rounded hover:bg-violet-200/60 p-0.5 text-violet-500 hover:text-violet-900 transition cursor-pointer"
+                  title={`Remove ${t.name}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
             ))}
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-300 p-3 text-center text-xs text-slate-500 bg-white">
-            Check one or more lake tables in Stage 2 above to select them for this dataset.
+          <div
+            onClick={() => setIsPickerOpen(true)}
+            className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500 bg-white hover:border-violet-300 hover:bg-violet-50/40 transition cursor-pointer"
+          >
+            Click <strong className="text-violet-700 font-semibold">&quot;Select Staging Tables&quot;</strong> above to pick DuckLake tables for this dataset bundle.
           </div>
         )}
 
@@ -118,14 +136,23 @@ export function WarehouseDatasetSection({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={selectedTables.length === 0 || !name.trim() || busy === 'warehouse-create'}
+            disabled={selectedTableIds.length === 0 || !name.trim() || busy === 'warehouse-create'}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 cursor-pointer shadow-xs"
           >
             {busy === 'warehouse-create' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
-            Create Warehouse Dataset ({selectedTables.length})
+            Create Warehouse Dataset ({selectedTableIds.length})
           </button>
         </div>
       </form>
+
+      {/* Table Selection Modal Dialog */}
+      <TableSelectionModal
+        isOpen={isPickerOpen}
+        lakeTables={lakeTables}
+        selectedTableIds={selectedTableIds}
+        onApply={(ids) => setSelectedTableIds(ids)}
+        onClose={() => setIsPickerOpen(false)}
+      />
 
       {/* Warehouse Datasets Catalog */}
       <div className="space-y-3">
@@ -207,7 +234,7 @@ export function WarehouseDatasetSection({
               <Database className="mx-auto h-8 w-8 text-slate-400" />
               <p className="mt-2 text-xs text-slate-600">No warehouse datasets created yet.</p>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Check lake tables in Stage 2, enter a dataset name above, and click &quot;Create Warehouse Dataset&quot;.
+                Click &quot;Select Staging Tables&quot;, enter a dataset name above, and click &quot;Create Warehouse Dataset&quot;.
               </p>
             </div>
           )}
