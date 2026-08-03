@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { SqlEditor } from './components/SqlEditor';
@@ -310,17 +310,21 @@ export function App() {
     }
   };
 
+  const mainContainerRef = useRef<HTMLDivElement>(null);
+
   // Splitter dragging handlers
-  const handleMouseDownSplitter = () => {
+  const handleMouseDownSplitter = (e: React.MouseEvent) => {
+    e.preventDefault();
     setIsDraggingSplitter(true);
   };
 
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
-      if (!isDraggingSplitter) return;
-      const containerHeight = window.innerHeight - 56;
-      const newPercent = (e.clientY / containerHeight) * 100;
-      if (newPercent > 20 && newPercent < 80) {
+      if (!isDraggingSplitter || !mainContainerRef.current) return;
+      const rect = mainContainerRef.current.getBoundingClientRect();
+      const relativeY = e.clientY - rect.top;
+      const newPercent = (relativeY / rect.height) * 100;
+      if (newPercent >= 15 && newPercent <= 85) {
         setEditorHeightPercent(newPercent);
       }
     },
@@ -385,7 +389,7 @@ export function App() {
         />
 
         {/* Center/Right Area: Split Editor & Results */}
-        <main className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50">
+        <main ref={mainContainerRef} className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50">
           {/* Top Panel: Monaco SQL Editor */}
           <div style={{ height: `${editorHeightPercent}%` }} className="w-full relative">
             <SqlEditor
@@ -396,12 +400,15 @@ export function App() {
             />
           </div>
 
-          {/* Resizable Divider */}
+          {/* Resizable Divider - Light Mode */}
           <div
             onMouseDown={handleMouseDownSplitter}
-            className="h-2 bg-slate-800 hover:bg-cyan-500/50 cursor-row-resize transition flex items-center justify-center shrink-0 z-20"
+            className={`h-2 bg-slate-200 hover:bg-cyan-400/60 border-y border-slate-300 cursor-row-resize transition flex items-center justify-center shrink-0 z-20 select-none ${
+              isDraggingSplitter ? 'bg-cyan-500 hover:bg-cyan-500' : ''
+            }`}
+            title="Drag to resize SQL editor and results viewer"
           >
-            <div className="w-8 h-1 bg-slate-600 rounded-full"></div>
+            <div className={`w-8 h-1 rounded-full transition-colors ${isDraggingSplitter ? 'bg-white' : 'bg-slate-400'}`}></div>
           </div>
 
           {/* Bottom Panel: Query Results Viewer / Docked Sample Preview */}
