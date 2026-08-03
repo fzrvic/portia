@@ -1,6 +1,6 @@
 use std::{
     env,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -17,8 +17,8 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
-    models::{Dataset, DatasetImportJob, KaggleFile, KaggleSearchResult},
-    services::dataset_repository,
+    models::{DatasetImportJob, KaggleFile, KaggleSearchResult, RawAsset},
+    services::repository,
 };
 
 const QUEUE_CAPACITY: usize = 32;
@@ -79,7 +79,7 @@ impl KaggleImportManager {
         let asset = self.client()?.asset(&dataset_ref, &file_name).await?;
         let source_key = source_key(&asset.result.dataset_ref, &asset.file.name);
         let already_imported: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM datasets WHERE workspace_id = $1 AND source_metadata->>'source_key' = $2)",
+            "SELECT EXISTS(SELECT 1 FROM raw_assets WHERE workspace_id = $1 AND metadata->>'source_key' = $2)",
         )
         .bind(workspace_id)
         .bind(&source_key)
@@ -219,49 +219,41 @@ impl KaggleImportManager {
             .await?;
 
         let archive = is_zip_download(&temporary)?;
-        let extracted = extracted_path(job.id);
-        let (database_path, extracted_file_name) = if archive {
-            let file_name =
-                extract_single_sqlite(temporary.clone(), extracted.clone(), job.max_bytes as u64)
-                    .await?;
-            (extracted, Some(file_name))
-        } else {
-            (temporary.clone(), None)
-        };
-        let table_count = dataset_repository::inspect_sqlite_async(database_path.clone()).await?;
-        let dataset_id = Uuid::new_v4();
-        let target = dataset_repository::upload_path(dataset_id);
+        let raw_asset_id = Uuid::new_v4();
+        let original_name = if archive { format!("{}.zip", job.file_name) } else { job.file_name.clone() };
+        let target = repository::original_path(raw_asset_id, &original_name)?;
         let parent = target
             .parent()
             .ok_or_else(|| "Repository path is invalid".to_string())?;
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|error| error.to_string())?;
-        tokio::fs::rename(&database_path, &target)
+        tokio::fs::rename(&temporary, &target)
             .await
             .map_err(|error| error.to_string())?;
-
-        if archive {
-            let _ = tokio::fs::remove_file(&temporary).await;
-        }
+        let raw_for_extract = raw_asset_id;
+        let target_for_extract = target.clone();
+        tokio::task::spawn_blocking(move || repository::unpack_or_copy(raw_for_extract, &target_for_extract))
+            .await.map_err(|error| error.to_string())??;
+        let files = tokio::task::spawn_blocking(move || repository::discover_raw_files(raw_asset_id))
+            .await.map_err(|error| error.to_string())??;
+        let sqlite_files = files.iter().filter(|(_, format, _)| format == "SQLITE").count();
+        if sqlite_files != 1 { return Err("Kaggle ZIP must contain exactly one SQLite file".to_string()); }
         let mut source_metadata = job.source_metadata.clone();
-        if let Some(file_name) = extracted_file_name {
+        if archive {
             source_metadata["archive"] = Value::Bool(true);
-            source_metadata["extracted_file_name"] = Value::String(file_name);
         }
-
-        let inserted =
-            insert_dataset_from_job(&self.pool, &job, dataset_id, table_count, &source_metadata)
-                .await;
-        if let Err(error) = inserted {
-            let _ = tokio::fs::remove_file(&target).await;
-            return Err(error);
+        sqlx::query_as::<_, RawAsset>("INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'KAGGLE', $5, $6) RETURNING *")
+            .bind(raw_asset_id).bind(job.workspace_id).bind(&job.display_name).bind(&job.description).bind(target.to_string_lossy().to_string()).bind(&source_metadata).fetch_one(&self.pool).await.map_err(|error| error.to_string())?;
+        for (relative_path, format, size_bytes) in files {
+            sqlx::query("INSERT INTO raw_files (raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4)")
+                .bind(raw_asset_id).bind(relative_path).bind(format).bind(size_bytes).execute(&self.pool).await.map_err(|error| error.to_string())?;
         }
         sqlx::query(
-            "UPDATE dataset_import_jobs SET status = 'COMPLETED', dataset_id = $2, source_metadata = $3, completed_at = NOW(), error_message = NULL WHERE id = $1",
+            "UPDATE dataset_import_jobs SET status = 'COMPLETED', raw_asset_id = $2, source_metadata = $3, completed_at = NOW(), error_message = NULL WHERE id = $1",
         )
         .bind(job.id)
-        .bind(dataset_id)
+        .bind(raw_asset_id)
         .bind(source_metadata)
         .execute(&self.pool)
         .await
@@ -452,37 +444,6 @@ impl KaggleClient {
     }
 }
 
-async fn insert_dataset_from_job(
-    pool: &PgPool,
-    job: &DatasetImportJob,
-    dataset_id: Uuid,
-    table_count: i32,
-    source_metadata: &Value,
-) -> Result<Dataset, String> {
-    let storage_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM storages WHERE workspace_id = $1 AND storage_type = 'BACKEND_FILE' ORDER BY created_at LIMIT 1",
-    )
-    .bind(job.workspace_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| error.to_string())?
-    .ok_or_else(|| "Workspace has no backend data repository".to_string())?;
-    sqlx::query_as::<_, Dataset>(
-        "INSERT INTO datasets (id, workspace_id, storage_id, name, description, source_type, uri_or_path, table_count, source_metadata) VALUES ($1, $2, $3, $4, $5, 'SQLITE', $6, $7, $8) RETURNING *",
-    )
-    .bind(dataset_id)
-    .bind(job.workspace_id)
-    .bind(storage_id)
-    .bind(&job.display_name)
-    .bind(&job.description)
-    .bind(dataset_repository::upload_reference(dataset_id))
-    .bind(table_count)
-    .bind(source_metadata)
-    .fetch_one(pool)
-    .await
-    .map_err(|error| error.to_string())
-}
-
 fn configured_max_bytes() -> u64 {
     env::var("KAGGLE_IMPORT_MAX_BYTES")
         .ok()
@@ -497,77 +458,8 @@ fn temporary_path(job_id: Uuid) -> PathBuf {
     ))
 }
 
-fn extracted_path(job_id: Uuid) -> PathBuf {
-    PathBuf::from(format!(
-        "./data/env_storage/repository/{job_id}.kaggle.sqlite.part"
-    ))
-}
-
 async fn cleanup_temporary_files(job_id: Uuid) {
     let _ = tokio::fs::remove_file(temporary_path(job_id)).await;
-    let _ = tokio::fs::remove_file(extracted_path(job_id)).await;
-}
-
-async fn extract_single_sqlite(
-    archive_path: PathBuf,
-    destination: PathBuf,
-    max_bytes: u64,
-) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || {
-        extract_single_sqlite_sync(&archive_path, &destination, max_bytes)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-fn extract_single_sqlite_sync(
-    archive_path: &Path,
-    destination: &Path,
-    max_bytes: u64,
-) -> Result<String, String> {
-    let file = std::fs::File::open(archive_path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file)
-        .map_err(|_| "Kaggle ZIP download is not a valid ZIP archive".to_string())?;
-    let sqlite_indexes = (0..archive.len())
-        .filter_map(|index| {
-            let entry = archive.by_index(index).ok()?;
-            (!entry.is_dir() && is_sqlite_name(entry.name())).then_some(index)
-        })
-        .collect::<Vec<_>>();
-    let [index] = sqlite_indexes.as_slice() else {
-        return Err("Kaggle ZIP must contain exactly one SQLite file".to_string());
-    };
-    let mut entry = archive
-        .by_index(*index)
-        .map_err(|_| "Unable to read SQLite file from Kaggle ZIP".to_string())?;
-    if entry.size() > max_bytes {
-        return Err(format!(
-            "SQLite file in Kaggle ZIP exceeds the configured {} byte limit",
-            max_bytes
-        ));
-    }
-    let name = entry.name().to_string();
-    let mut output = std::fs::File::create(destination).map_err(|error| error.to_string())?;
-    let mut buffer = [0_u8; 64 * 1024];
-    let mut bytes = 0_u64;
-    loop {
-        let read = entry.read(&mut buffer).map_err(|error| error.to_string())?;
-        if read == 0 {
-            break;
-        }
-        bytes = bytes.saturating_add(read as u64);
-        if bytes > max_bytes {
-            return Err(format!(
-                "SQLite file in Kaggle ZIP exceeds the configured {} byte limit",
-                max_bytes
-            ));
-        }
-        output
-            .write_all(&buffer[..read])
-            .map_err(|error| error.to_string())?;
-    }
-    output.flush().map_err(|error| error.to_string())?;
-    Ok(name)
 }
 
 fn source_key(dataset_ref: &str, file_name: &str) -> String {
@@ -686,11 +578,10 @@ fn kaggle_error(error: reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_single_sqlite_sync, importable_files, is_importable_name, is_sqlite_name,
+        importable_files, is_importable_name, is_sqlite_name,
         is_zip_download, source_key, validate_dataset_ref,
     };
     use serde_json::json;
-    use std::io::Write;
 
     #[test]
     fn accepts_only_direct_sqlite_names_and_safe_refs() {
@@ -705,30 +596,6 @@ mod tests {
             source_key("owner/data", "data.db"),
             "kaggle:owner/data:data.db"
         );
-    }
-
-    #[test]
-    fn extracts_only_one_sqlite_from_a_zip() {
-        let directory =
-            std::env::temp_dir().join(format!("learnsql-kaggle-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let archive_path = directory.join("dataset.zip");
-        let output_path = directory.join("dataset.sqlite");
-        let mut writer = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        writer
-            .start_file(
-                "nested/data.sqlite",
-                zip::write::SimpleFileOptions::default(),
-            )
-            .unwrap();
-        writer.write_all(b"SQLite format 3\0").unwrap();
-        writer.finish().unwrap();
-        assert_eq!(
-            extract_single_sqlite_sync(&archive_path, &output_path, 1024).unwrap(),
-            "nested/data.sqlite"
-        );
-        assert_eq!(std::fs::read(output_path).unwrap(), b"SQLite format 3\0");
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

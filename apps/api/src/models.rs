@@ -57,6 +57,65 @@ pub struct Dataset {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct RawAsset {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub source_type: String,
+    pub original_path: String,
+    pub metadata: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct RawFile {
+    pub id: Uuid,
+    pub raw_asset_id: Uuid,
+    pub relative_path: String,
+    pub format: String,
+    pub size_bytes: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct LakeTable {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub raw_file_id: Uuid,
+    pub source_table_name: Option<String>,
+    pub name: String,
+    pub row_count: i64,
+    pub schema_json: serde_json::Value,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct WarehouseSnapshot {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub environment_id: Uuid,
+    pub name: String,
+    pub provider_type: String,
+    pub file_path: String,
+    pub table_ids: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateLakeImportReq {
+    pub raw_file_ids: Vec<Uuid>,
+    pub table_names: std::collections::HashMap<Uuid, String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWarehouseReq {
+    pub name: Option<String>,
+    pub lake_table_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct QueryExecution {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -137,6 +196,7 @@ pub struct DatasetImportJob {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub dataset_id: Option<Uuid>,
+    pub raw_asset_id: Option<Uuid>,
     pub status: String,
     pub dataset_ref: String,
     pub file_name: String,

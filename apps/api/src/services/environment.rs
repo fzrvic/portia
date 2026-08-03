@@ -41,27 +41,11 @@ pub async fn create(
         "SQLITE" => "SQLITE_FILE",
         _ => return Err("Unsupported environment provider".to_string()),
     };
-    let mut config = payload.config.unwrap_or_else(|| serde_json::json!({}));
+    let config = payload.config.unwrap_or_else(|| serde_json::json!({}));
     if !config.is_object() {
         return Err("Environment config must be a JSON object".to_string());
     }
-    let dataset_id = config
-        .get("dataset_id")
-        .and_then(|value| value.as_str())
-        .unwrap_or("chinook")
-        .to_string();
-    let env_uuid = Uuid::new_v4();
-    let db_path = crate::services::data_loader::provision(
-        payload.provider_type.clone(),
-        env_uuid.to_string(),
-        dataset_id.clone(),
-    )
-    .await?;
-    config["db_path"] = serde_json::json!(db_path);
-    config["env_uuid"] = serde_json::json!(env_uuid.to_string());
-    config["active_dataset_id"] = serde_json::json!(dataset_id);
-
-    sqlx::query_as::<_, DataEnvironment>(
+    let environment = sqlx::query_as::<_, DataEnvironment>(
         "INSERT INTO data_environments (workspace_id, name, provider_type, engine_type, storage_type, config) VALUES ($1, $2, $3, $4, 'BACKEND_FILE', $5) RETURNING *",
     )
     .bind(workspace_id)
@@ -71,7 +55,8 @@ pub async fn create(
     .bind(config)
     .fetch_one(pool)
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    Ok(environment)
 }
 
 pub async fn load_dataset(
@@ -162,7 +147,7 @@ pub async fn ensure_default_environments(pool: &PgPool, workspace_id: Uuid) -> R
                 CreateEnvironmentReq {
                     name: name.to_string(),
                     provider_type: provider_type.to_string(),
-                    config: Some(serde_json::json!({"dataset_id": "chinook"})),
+                    config: Some(serde_json::json!({})),
                 },
             )
             .await?;

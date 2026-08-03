@@ -18,6 +18,9 @@ RUN python3 seed_all_datasets.py \
     && DUCKDB_DOWNLOAD_LIB=1 cargo build --release \
     && find target/duckdb-download -name libduckdb.so -exec cp {} /usr/local/lib/libduckdb.so \;
 
+# Extensions are downloaded during the image build, never by a running API.
+RUN mkdir -p /duckdb-home && HOME=/duckdb-home DUCKDB_DOWNLOAD_LIB=1 cargo run --release --bin install_extensions
+
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -25,8 +28,10 @@ COPY --from=builder /app/target/release/learnsql-api /app/learnsql-api
 COPY --from=builder /app/migrations /app/migrations
 COPY --from=builder /app/data/templates /app/data/templates
 COPY --from=builder /usr/local/lib/libduckdb.so /usr/local/lib/libduckdb.so
+COPY --from=builder /duckdb-home/.duckdb /app/.duckdb
 
 ENV LD_LIBRARY_PATH=/usr/local/lib
+ENV HOME=/app
 
 EXPOSE 4000
 CMD ["/app/learnsql-api"]

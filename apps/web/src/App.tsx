@@ -22,16 +22,9 @@ import {
   fetchQueryResult,
   cancelQueryJob,
   fetchDatasets,
-  importBundledDataset,
-  uploadDataset,
-  updateDataset,
-  deleteDataset,
   loadManagedDataset,
-  searchKaggleDatasets,
-  createKaggleImportJob,
-  fetchKaggleImportJob,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema, WarehouseSnapshot } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -110,8 +103,18 @@ export function App() {
   }, []);
 
   const syncActiveDataset = useCallback((environment: DataEnvironment | null, repositoryDatasets = datasets) => {
+    const warehouseId = environment?.config?.active_warehouse_id;
+    if (typeof warehouseId === 'string') {
+      setActiveDatasetId(warehouseId);
+      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : 'Warehouse snapshot');
+      return;
+    }
     const datasetId = environment?.config?.active_dataset_id ?? environment?.config?.dataset_id;
-    if (typeof datasetId !== 'string') return;
+    if (typeof datasetId !== 'string') {
+      setActiveDatasetId('');
+      setActiveDatasetName('No warehouse loaded');
+      return;
+    }
     const dataset = repositoryDatasets.find((candidate) => candidate.id === datasetId);
     const bundled = SAMPLE_DATASETS.find((candidate) => candidate.id === datasetId);
     setActiveDatasetId(datasetId);
@@ -291,35 +294,6 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
-  const refreshDatasets = useCallback(async () => {
-    if (!activeWorkspace) return;
-    setDatasets(await fetchDatasets(activeWorkspace.id));
-  }, [activeWorkspace]);
-
-  const handleRepositoryImport = async (sample: typeof SAMPLE_DATASETS[number]) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    await importBundledDataset(activeWorkspace.id, sample.id, sample.name, sample.description);
-    await refreshDatasets();
-  };
-
-  const handleRepositoryUpload = async (file: File, name: string, description: string) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    await uploadDataset(activeWorkspace.id, file, name, description);
-    await refreshDatasets();
-  };
-
-  const handleRepositoryUpdate = async (dataset: DatasetRecord, name: string, description: string) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    await updateDataset(activeWorkspace.id, dataset.id, name, description);
-    await refreshDatasets();
-  };
-
-  const handleRepositoryDelete = async (dataset: DatasetRecord) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    await deleteDataset(activeWorkspace.id, dataset.id);
-    await refreshDatasets();
-  };
-
   const handleRepositoryLoad = async (dataset: DatasetRecord) => {
     if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
     await loadManagedDataset(activeWorkspace.id, dataset.id, activeEnvironment.id);
@@ -339,6 +313,18 @@ export function App() {
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
   };
 
+  const handleWarehouseBuilt = async (snapshot: WarehouseSnapshot) => {
+    if (!activeEnvironment || !activeWorkspace) return;
+    const updatedEnvironment = {
+      ...activeEnvironment,
+      config: { ...activeEnvironment.config, db_path: snapshot.file_path, active_warehouse_id: snapshot.id, active_warehouse_name: snapshot.name },
+    };
+    setActiveEnvironment(updatedEnvironment);
+    setEnvironments((previous) => previous.map((environment) => environment.id === updatedEnvironment.id ? updatedEnvironment : environment));
+    syncActiveDataset(updatedEnvironment);
+    setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
+  };
+
   const handleSelectDataset = async (dataset: DatasetRecord) => {
     const previousDataset = { id: activeDatasetId, name: activeDatasetName };
     setIsLoadingDataset(true);
@@ -354,21 +340,6 @@ export function App() {
     } finally {
       setIsLoadingDataset(false);
     }
-  };
-
-  const handleKaggleSearch = async (title: string) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    return searchKaggleDatasets(activeWorkspace.id, title);
-  };
-
-  const handleKaggleStart = async (input: { datasetRef: string; fileName: string; name: string; description?: string; termsAcknowledged: boolean }) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    return createKaggleImportJob(activeWorkspace.id, input);
-  };
-
-  const handleKaggleJob = async (jobId: string) => {
-    if (!activeWorkspace) throw new Error('Select a workspace first.');
-    return fetchKaggleImportJob(activeWorkspace.id, jobId);
   };
 
   // Splitter dragging handlers
@@ -427,18 +398,9 @@ export function App() {
       {view === 'repository' && activeWorkspace ? (
         <DataRepositoryPage
           workspace={activeWorkspace}
-          datasets={datasets}
           activeEnvironment={activeEnvironment}
           onBack={() => setView('workbench')}
-          onImport={handleRepositoryImport}
-          onUpload={handleRepositoryUpload}
-          onUpdate={handleRepositoryUpdate}
-          onDelete={handleRepositoryDelete}
-          onLoad={handleRepositoryLoad}
-          onKaggleSearch={handleKaggleSearch}
-          onKaggleStart={handleKaggleStart}
-          onKaggleJob={handleKaggleJob}
-          onKaggleCompleted={refreshDatasets}
+          onWarehouseBuilt={handleWarehouseBuilt}
         />
       ) : (
       /* Main Workspace split */

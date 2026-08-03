@@ -1,119 +1,132 @@
 openapi: 3.1.0
 info:
   title: LearnSQL Data Repository API
-  version: 1.0.0
-  description: Remote-only Kaggle SQLite search and import APIs. Kaggle credentials remain server-side.
+  version: 2.0.0
+  description: Remote-only raw, DuckLake, and warehouse data processing APIs.
 servers:
   - url: /api
 paths:
-  /workspaces/{workspaceId}/datasets/kaggle/search:
+  /workspaces/{workspaceId}/repository/raw:
     get:
-      summary: Search Kaggle datasets by title
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - name: title
-          in: query
-          required: true
-          schema: { type: string, minLength: 2 }
-      responses:
-        '200':
-          description: First ten matching datasets with SQLite assets or ZIP archives containing one SQLite database.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/KaggleSearchResult' }
-        '502': { description: Kaggle file metadata could not be retrieved. }
-        '503': { $ref: '#/components/responses/KaggleDisabled' }
-  /workspaces/{workspaceId}/datasets/kaggle/import-jobs:
+      summary: List immutable raw assets
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses: {'200': {$ref: '#/components/responses/RawAssets'}}
     post:
-      summary: Queue a selected Kaggle SQLite import
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
+      summary: Upload one raw data file or ZIP archive
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                name: {type: string}
+                description: {type: string}
+      responses: {'200': {description: Raw asset stored, content: {application/json: {schema: {$ref: '#/components/schemas/RawAsset'}}}}, '400': {description: Invalid or oversized upload}}
+  /workspaces/{workspaceId}/repository/raw/{assetId}:
+    delete:
+      summary: Delete an unused raw asset
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/AssetId'}]
+      responses: {'204': {description: Deleted}, '409': {description: Asset has lake-table lineage}}
+  /workspaces/{workspaceId}/repository/raw/{assetId}/files:
+    get:
+      summary: List discovered supported files in a raw asset
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/AssetId'}]
+      responses: {'200': {description: Raw files, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawFile'}}}}}
+  /workspaces/{workspaceId}/repository/lake/tables:
+    get:
+      summary: List DuckLake tables and their raw-file lineage
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses: {'200': {description: Lake tables, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/LakeTable'}}}}}
+  /workspaces/{workspaceId}/repository/lake/imports:
+    post:
+      summary: Create DuckLake tables from selected raw files
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [dataset_ref, file_name, terms_acknowledged]
+              required: [raw_file_ids]
               properties:
-                dataset_ref: { type: string, example: user/example-dataset }
-                file_name: { type: string, example: analytics.sqlite }
-                name: { type: string }
-                description: { type: string }
-                terms_acknowledged: { type: boolean, const: true }
-      responses:
-        '202':
-          description: Import queued.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DatasetImportJob' }
-        '400': { description: Invalid source, selected file, or acknowledgement. }
-        '409': { description: The same Kaggle file is already imported. }
-        '503': { $ref: '#/components/responses/KaggleDisabled' }
-  /workspaces/{workspaceId}/datasets/kaggle/import-jobs/{jobId}:
+                raw_file_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+                table_names: {type: object, additionalProperties: {type: string}}
+      responses: {'200': {description: Created tables, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/LakeTable'}}}}}, '409': {description: Duplicate lake table name}}
+  /workspaces/{workspaceId}/repository/lake/tables/{tableId}:
+    delete:
+      summary: Delete a DuckLake table
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/TableId'}]
+      responses: {'204': {description: Deleted}}
+  /workspaces/{workspaceId}/environments/{environmentId}/warehouses:
     get:
-      summary: Read Kaggle import status
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - name: jobId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200':
-          description: Durable import job status.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DatasetImportJob' }
-        '404': { description: Job not found in the workspace. }
+      summary: List warehouse snapshots for an environment
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}]
+      responses: {'200': {description: Snapshots, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseSnapshot'}}}}}
+    post:
+      summary: Build and activate an engine-specific warehouse snapshot
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lake_table_ids]
+              properties:
+                name: {type: string}
+                lake_table_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+      responses: {'200': {description: Active snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseSnapshot'}}}}}
 components:
   parameters:
-    WorkspaceId:
-      name: workspaceId
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
+    WorkspaceId: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
+    AssetId: {name: assetId, in: path, required: true, schema: {type: string, format: uuid}}
+    TableId: {name: tableId, in: path, required: true, schema: {type: string, format: uuid}}
+    EnvironmentId: {name: environmentId, in: path, required: true, schema: {type: string, format: uuid}}
   responses:
-    KaggleDisabled:
-      description: The API container has no KAGGLE_API_TOKEN configured.
+    RawAssets:
+      description: Raw assets
+      content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawAsset'}}}}
   schemas:
-    KaggleFile:
+    RawAsset:
       type: object
-      required: [name]
+      required: [id, workspace_id, name, source_type, original_path, metadata, created_at]
       properties:
-        name: { type: string }
-        sizeBytes: { type: integer, format: int64 }
-    KaggleSearchResult:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        source_type: {type: string, enum: [UPLOAD, KAGGLE, BUNDLED]}
+        original_path: {type: string}
+        metadata: {type: object}
+        created_at: {type: string, format: date-time}
+    RawFile:
       type: object
-      required: [datasetRef, title, url, files]
       properties:
-        datasetRef: { type: string }
-        title: { type: string }
-        subtitle: { type: string }
-        url: { type: string, format: uri }
-        licenseName: { type: string }
-        version: { type: string }
-        files:
-          type: array
-          items: { $ref: '#/components/schemas/KaggleFile' }
-    DatasetImportJob:
+        id: {type: string, format: uuid}
+        raw_asset_id: {type: string, format: uuid}
+        relative_path: {type: string}
+        format: {type: string, enum: [CSV, JSONL, PARQUET, SQLITE]}
+        size_bytes: {type: integer, format: int64}
+    LakeTable:
       type: object
-      required: [id, workspace_id, status, dataset_ref, file_name, bytes_downloaded, max_bytes]
       properties:
-        id: { type: string, format: uuid }
-        workspace_id: { type: string, format: uuid }
-        dataset_id: { type: string, format: uuid }
-        status: { type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED] }
-        dataset_ref: { type: string }
-        file_name: { type: string }
-        display_name: { type: string }
-        description: { type: string }
-        source_metadata: { type: object }
-        bytes_downloaded: { type: integer, format: int64 }
-        max_bytes: { type: integer, format: int64 }
-        error_message: { type: string }
-        created_at: { type: string, format: date-time }
-        started_at: { type: string, format: date-time }
-        completed_at: { type: string, format: date-time }
+        id: {type: string, format: uuid}
+        raw_file_id: {type: string, format: uuid}
+        source_table_name: {type: string}
+        name: {type: string}
+        row_count: {type: integer, format: int64}
+        schema_json: {type: array, items: {type: object}}
+        status: {type: string, enum: [READY]}
+    WarehouseSnapshot:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        environment_id: {type: string, format: uuid}
+        name: {type: string}
+        provider_type: {type: string, enum: [DUCKDB, SQLITE]}
+        file_path: {type: string}
+        table_ids: {type: array, items: {type: string, format: uuid}}

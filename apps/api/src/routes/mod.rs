@@ -1,6 +1,7 @@
 mod datasets;
 mod environments;
 mod executions;
+mod repository;
 mod workspaces;
 
 use std::sync::Arc;
@@ -61,6 +62,13 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/workspaces/:id/datasets/:dataset_id/load-into/:environment_id",
             post(datasets::load_into_environment),
         )
+        .route("/api/workspaces/:id/repository/raw", get(repository::list_raw).post(repository::upload_raw))
+        .route("/api/workspaces/:id/repository/raw/:asset_id", axum::routing::delete(repository::delete_raw))
+        .route("/api/workspaces/:id/repository/raw/:asset_id/files", get(repository::raw_files))
+        .route("/api/workspaces/:id/repository/lake/tables", get(repository::list_lake))
+        .route("/api/workspaces/:id/repository/lake/imports", post(repository::import_lake))
+        .route("/api/workspaces/:id/repository/lake/tables/:table_id", axum::routing::delete(repository::delete_lake))
+        .route("/api/workspaces/:id/environments/:env_id/warehouses", get(repository::list_warehouses).post(repository::build_warehouse))
         .route(
             "/api/workspaces/:id/environments",
             get(environments::list).post(environments::create),

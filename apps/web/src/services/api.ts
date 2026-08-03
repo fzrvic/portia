@@ -48,6 +48,49 @@ export interface DatasetRecord {
   created_at: string;
 }
 
+export interface RawAsset {
+  id: string;
+  workspace_id: string;
+  name: string;
+  description?: string;
+  source_type: string;
+  original_path: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RawFile {
+  id: string;
+  raw_asset_id: string;
+  relative_path: string;
+  format: 'CSV' | 'JSONL' | 'PARQUET' | 'SQLITE';
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface LakeTable {
+  id: string;
+  workspace_id: string;
+  raw_file_id: string;
+  source_table_name?: string;
+  name: string;
+  row_count: number;
+  schema_json: Array<{ name: string; type: string }>;
+  status: string;
+  created_at: string;
+}
+
+export interface WarehouseSnapshot {
+  id: string;
+  workspace_id: string;
+  environment_id: string;
+  name: string;
+  provider_type: 'DUCKDB' | 'SQLITE';
+  file_path: string;
+  table_ids: string[];
+  created_at: string;
+}
+
 export interface KaggleFile {
   name: string;
   sizeBytes?: number;
@@ -183,6 +226,62 @@ export async function fetchDatasets(workspaceId: string): Promise<DatasetRecord[
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
+}
+
+export async function fetchRawAssets(workspaceId: string): Promise<RawAsset[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function uploadRawAsset(workspaceId: string, file: File, name: string, description?: string): Promise<RawAsset> {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('name', name);
+  body.append('description', description || '');
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw`, { method: 'POST', body });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteRawAsset(workspaceId: string, assetId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/${assetId}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function fetchRawFiles(workspaceId: string, assetId: string): Promise<RawFile[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/${assetId}/files`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function fetchLakeTables(workspaceId: string): Promise<LakeTable[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/tables`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function importLakeFiles(workspaceId: string, rawFileIds: string[], tableNames: Record<string, string> = {}): Promise<LakeTable[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/imports`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw_file_ids: rawFileIds, table_names: tableNames }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteLakeTable(workspaceId: string, tableId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/tables/${tableId}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function buildWarehouse(workspaceId: string, environmentId: string, lakeTableIds: string[], name?: string): Promise<WarehouseSnapshot> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouses`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lake_table_ids: lakeTableIds, name }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
 }
 
 export async function importBundledDataset(
