@@ -32,7 +32,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   return (
     <header className="relative z-30 h-14 border-b border-slate-200 bg-white/95 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none shadow-xs">
-      {/* Brand logo, Workspace selector & Active Environment Badge */}
+      {/* LEFT SIDE: Brand Identity & Data Repository Navigation */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center shadow-md shadow-cyan-600/20">
@@ -46,6 +46,32 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
+        {/* Data Repository button on the left */}
+        <button
+          type="button"
+          onClick={onOpenRepository}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 hover:text-cyan-900 rounded-lg border border-cyan-300 transition text-xs font-semibold cursor-pointer shadow-xs ml-2"
+          title="Open Data Repository Management"
+          aria-label="Open Data Repository"
+        >
+          <HardDrive className="w-4 h-4 text-cyan-600" />
+          <span>Data Repository</span>
+        </button>
+      </div>
+
+      {/* CENTER: Active Dataset Badge */}
+      <div className="flex items-center gap-3">
+        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-100 rounded-lg border border-slate-300 text-xs">
+          <span className="text-slate-500">Active Dataset:</span>
+          <span className="font-medium text-cyan-700 flex items-center gap-1.5">
+            <Database className="w-3.5 h-3.5" />
+            {currentDbName || 'None Selected'}
+          </span>
+        </div>
+      </div>
+
+      {/* RIGHT SIDE: Workspace Selector, Environment Selector & History Utilities */}
+      <div className="flex items-center gap-2">
         {/* Workspace Switcher */}
         <WorkspaceSelector
           workspaces={workspaces}
@@ -59,7 +85,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           type="button"
           onClick={onOpenEnvironmentSelector}
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300 transition text-xs font-semibold cursor-pointer"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300 transition text-xs font-semibold cursor-pointer"
           title="Switch Data Environment Provider"
         >
           {activeEnvironment?.provider_type === 'SQLITE' ? (
@@ -72,40 +98,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             {activeEnvironment ? activeEnvironment.name : 'Select Env'}
           </span>
         </button>
-      </div>
 
-      {/* Active Dataset Badge */}
-      <div className="flex items-center gap-3">
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-100 rounded-lg border border-slate-300 text-xs">
-          <span className="text-slate-500">Active Dataset:</span>
-          <span className="font-medium text-cyan-700 flex items-center gap-1.5">
-            <Database className="w-3.5 h-3.5" />
-            {currentDbName || 'None Selected'}
-          </span>
-        </div>
-      </div>
-
-      {/* Action Controls */}
-      <div className="flex items-center gap-2">
-        {/* History telemetry button */}
+        {/* History button */}
         <button
           type="button"
           onClick={onOpenHistory}
-          className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300 transition cursor-pointer"
-          title="Query Execution Telemetry History"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-lg border border-slate-300 transition text-xs font-semibold cursor-pointer"
+          title="Open Query Execution History"
         >
           <History className="w-4 h-4 text-cyan-600" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenRepository}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 hover:text-cyan-900 rounded-lg border border-cyan-300 transition text-xs font-semibold cursor-pointer shadow-xs"
-          title="Open Data Repository Management"
-          aria-label="Open Data Repository"
-        >
-          <HardDrive className="w-4 h-4 text-cyan-600" />
-          <span>Data Repository</span>
+          <span className="hidden sm:inline">History</span>
         </button>
 
         {/* Shortcuts guide button */}

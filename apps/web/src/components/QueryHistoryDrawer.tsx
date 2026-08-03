@@ -27,8 +27,8 @@ export const QueryHistoryDrawer: React.FC<QueryHistoryDrawerProps> = ({
               <History className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900 m-0">Query Execution Telemetry History</h2>
-              <p className="text-[11px] text-slate-500 m-0">Remote query job history with live updates</p>
+              <h2 className="text-sm font-bold text-slate-900 m-0">History</h2>
+              <p className="text-[11px] text-slate-500 m-0">Query execution history</p>
             </div>
           </div>
 
