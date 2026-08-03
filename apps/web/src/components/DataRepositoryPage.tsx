@@ -23,7 +23,6 @@ import { RawIngestionSection } from './repository/RawIngestionSection';
 import { LakeStagingSection } from './repository/LakeStagingSection';
 import { WarehouseDatasetSection } from './repository/WarehouseDatasetSection';
 import { ConfirmDialog } from './repository/ConfirmDialog';
-import { SchemaModal } from './repository/SchemaModal';
 
 interface Props {
   workspace: Workspace;
@@ -47,7 +46,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
   const [activeTab, setActiveTab] = useState<'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse'>('all');
 
   // UI Modals & Popups
-  const [inspectingSchemaTable, setInspectingSchemaTable] = useState<LakeTable | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -361,7 +359,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
               onDeselectAllTables={handleDeselectAllTables}
               onDeleteTable={handleDeleteLakeTablePrompt}
               onDeleteSelectedTables={handleDeleteSelectedLakeTablesPrompt}
-              onInspectSchema={setInspectingSchemaTable}
               onNavigateToWarehouse={() => setActiveTab('warehouse')}
             />
 
@@ -434,7 +431,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
             onDeselectAllTables={handleDeselectAllTables}
             onDeleteTable={handleDeleteLakeTablePrompt}
             onDeleteSelectedTables={handleDeleteSelectedLakeTablesPrompt}
-            onInspectSchema={setInspectingSchemaTable}
             onNavigateToWarehouse={() => setActiveTab('warehouse')}
           />
         )}
@@ -462,12 +458,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
         isBusy={busy !== null}
         onConfirm={confirmDialog.action}
         onCancel={() => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))}
-      />
-
-      {/* Schema Inspector Modal */}
-      <SchemaModal
-        table={inspectingSchemaTable}
-        onClose={() => setInspectingSchemaTable(null)}
       />
     </main>
   );

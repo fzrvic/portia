@@ -3,7 +3,6 @@ import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { SqlEditor } from './components/SqlEditor';
 import { ResultsViewer } from './components/ResultsViewer';
-import { SamplePreviewModal } from './components/SamplePreviewModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
@@ -411,26 +410,22 @@ export function App() {
             <div className="w-8 h-1 bg-slate-600 rounded-full"></div>
           </div>
 
-          {/* Bottom Panel: Query Results Viewer */}
+          {/* Bottom Panel: Query Results Viewer / Docked Sample Preview */}
           <div style={{ height: `${100 - editorHeightPercent}%` }} className="w-full relative">
             <ResultsViewer
               result={queryResult}
               isExecuting={isExecuting}
               onCancel={activeJob ? handleCancelQuery : undefined}
+              previewTableName={previewTableName}
+              previewSampleData={previewSampleData}
+              isLoadingPreview={isLoadingPreview}
+              onClosePreview={() => setPreviewTableName(null)}
+              onInsertQuery={handleInsertQuery}
             />
           </div>
         </main>
       </div>
       )}
-
-      {/* Table Sample Data Preview Modal */}
-      <SamplePreviewModal
-        tableName={previewTableName}
-        sampleData={previewSampleData}
-        isLoading={isLoadingPreview}
-        onClose={() => setPreviewTableName(null)}
-        onInsertQuery={handleInsertQuery}
-      />
 
       {/* Shortcuts & Help Modal */}
       <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />

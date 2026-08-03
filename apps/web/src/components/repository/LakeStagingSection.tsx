@@ -11,7 +11,7 @@ interface LakeStagingSectionProps {
   onDeselectAllTables: () => void;
   onDeleteTable: (tableId: string, tableName: string) => void;
   onDeleteSelectedTables: () => void;
-  onInspectSchema: (table: LakeTable) => void;
+  onInspectSchema?: (table: LakeTable) => void;
   onNavigateToWarehouse?: () => void;
 }
 
@@ -24,10 +24,14 @@ export function LakeStagingSection({
   onDeselectAllTables,
   onDeleteTable,
   onDeleteSelectedTables,
-  onInspectSchema,
   onNavigateToWarehouse,
 }: LakeStagingSectionProps) {
   const [searchFilter, setSearchFilter] = useState('');
+  const [expandedSchemas, setExpandedSchemas] = useState<Record<string, boolean>>({});
+
+  const toggleSchema = (tableId: string) => {
+    setExpandedSchemas((prev) => ({ ...prev, [tableId]: !prev[tableId] }));
+  };
 
   const filteredTables = useMemo(() => {
     if (!searchFilter.trim()) return lakeTables;
@@ -120,6 +124,7 @@ export function LakeStagingSection({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filteredTables.map((table) => {
           const isChecked = selectedTableSet.has(table.id);
+          const isSchemaExpanded = !!expandedSchemas[table.id];
           return (
             <article
               key={table.id}
@@ -152,16 +157,38 @@ export function LakeStagingSection({
                     Source: <span className="font-mono text-slate-400">{table.source_table_name}</span>
                   </p>
                 )}
+
+                {/* Inline Expandable Schema Table */}
+                {isSchemaExpanded && (
+                  <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/90 p-2.5 space-y-1.5 animate-fade-in max-h-48 overflow-y-auto">
+                    <div className="flex justify-between text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
+                      <span>Column</span>
+                      <span>Type</span>
+                    </div>
+                    <div className="divide-y divide-slate-800/60">
+                      {table.schema_json.map((col, idx) => (
+                        <div key={idx} className="flex justify-between items-center py-1 text-xs font-mono text-slate-300">
+                          <span className="truncate pr-2">{col.name}</span>
+                          <span className="text-[10px] text-violet-300 bg-violet-950/50 border border-violet-500/30 px-1.5 py-0.2 rounded shrink-0">
+                            {col.type}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-slate-800/60 pt-3 text-xs">
                 <button
                   type="button"
-                  onClick={() => onInspectSchema(table)}
-                  className="inline-flex items-center gap-1.5 font-semibold text-slate-400 hover:text-violet-300 transition"
+                  onClick={() => toggleSchema(table.id)}
+                  className={`inline-flex items-center gap-1.5 font-semibold transition ${
+                    isSchemaExpanded ? 'text-violet-300' : 'text-slate-400 hover:text-violet-300'
+                  }`}
                 >
                   <Eye className="h-3.5 w-3.5 text-violet-400" />
-                  Inspect Schema
+                  {isSchemaExpanded ? 'Hide Schema' : 'Inspect Schema'}
                 </button>
 
                 <button
