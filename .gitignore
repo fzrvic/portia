@@ -19,7 +19,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-.playwright-cli/*.log
+.playwright-cli/
 
 # OS
 .DS_Store
