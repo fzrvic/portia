@@ -12,6 +12,11 @@ pub struct WorkspaceDetails {
     pub datasets: Vec<Dataset>,
 }
 
+pub struct WorkspaceFiles {
+    pub raw_asset_ids: Vec<Uuid>,
+    pub environment_ids: Vec<Uuid>,
+}
+
 pub async fn default_user(pool: &PgPool) -> Result<Option<User>, sqlx::Error> {
     sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at LIMIT 1")
         .fetch_optional(pool)
@@ -117,6 +122,30 @@ pub async fn details(
         engines,
         storages,
         datasets,
+    }))
+}
+
+pub async fn delete(
+    pool: &PgPool,
+    workspace_id: Uuid,
+) -> Result<Option<WorkspaceFiles>, sqlx::Error> {
+    let raw_asset_ids = sqlx::query_scalar("SELECT id FROM raw_assets WHERE workspace_id = $1")
+        .bind(workspace_id)
+        .fetch_all(pool)
+        .await?;
+    let environment_ids =
+        sqlx::query_scalar("SELECT id FROM data_environments WHERE workspace_id = $1")
+            .bind(workspace_id)
+            .fetch_all(pool)
+            .await?;
+    let deleted =
+        sqlx::query_scalar::<_, Uuid>("DELETE FROM workspaces WHERE id = $1 RETURNING id")
+            .bind(workspace_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(deleted.map(|_| WorkspaceFiles {
+        raw_asset_ids,
+        environment_ids,
     }))
 }
 

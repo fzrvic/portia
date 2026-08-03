@@ -9,10 +9,10 @@ import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
 import { DatasetLoadingOverlay } from './components/DatasetLoadingOverlay';
 import { DataRepositoryPage } from './components/DataRepositoryPage';
-import { SAMPLE_DATASETS } from './services/sampleData';
 import {
   fetchMe,
   createWorkspace,
+  deleteWorkspace,
   fetchQueryExecutions,
   fetchDataEnvironments,
   fetchEnvironmentSchema,
@@ -21,10 +21,10 @@ import {
   fetchQueryExecution,
   fetchQueryResult,
   cancelQueryJob,
-  fetchDatasets,
-  loadManagedDataset,
+  fetchWarehouseDatasets,
+  loadWarehouseDataset,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema, WarehouseLoad } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema, WarehouseDataset, WarehouseLoad } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -58,21 +58,19 @@ export function App() {
   const [environments, setEnvironments] = useState<DataEnvironment[]>([]);
   const [activeEnvironment, setActiveEnvironment] = useState<DataEnvironment | null>(null);
   const [isEnvSelectorOpen, setIsEnvSelectorOpen] = useState(false);
-  const [datasets, setDatasets] = useState<DatasetRecord[]>([]);
+  const [warehouseDatasets, setWarehouseDatasets] = useState<WarehouseDataset[]>([]);
   const [view, setView] = useState<'workbench' | 'repository'>('workbench');
 
   const [executions, setExecutions] = useState<QueryExecutionRecord[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
-  const [activeDatasetId, setActiveDatasetId] = useState<string>('chinook');
-  const [activeDatasetName, setActiveDatasetName] = useState<string>('Chinook Music Store');
+  const [activeDatasetId, setActiveDatasetId] = useState<string>('');
+  const [activeDatasetName, setActiveDatasetName] = useState<string>('No warehouse loaded');
   const [isLoadingDataset, setIsLoadingDataset] = useState(false);
   const [schemas, setSchemas] = useState<TableSchema[]>([]);
 
   // Editor and execution state
-  const [sqlCode, setSqlCode] = useState<string>(
-    `-- Welcome to the LearnSQL remote workbench.\n-- Queries run in the selected backend environment. Press Ctrl+Enter (or click "Run Query").\n\nSELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;\n`
-  );
+  const [sqlCode, setSqlCode] = useState<string>('');
 
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
@@ -102,28 +100,17 @@ export function App() {
     });
   }, []);
 
-  const syncActiveDataset = useCallback((environment: DataEnvironment | null, repositoryDatasets = datasets) => {
+  const syncActiveDataset = useCallback((environment: DataEnvironment | null, datasets = warehouseDatasets) => {
     const warehouseId = environment?.config?.active_warehouse_dataset_id;
     if (typeof warehouseId === 'string') {
       setActiveDatasetId(warehouseId);
-      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : 'Warehouse snapshot');
+      const dataset = datasets.find((candidate) => candidate.id === warehouseId);
+      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : dataset?.name ?? 'Warehouse dataset');
       return;
     }
-    const datasetId = environment?.config?.active_dataset_id ?? environment?.config?.dataset_id;
-    if (typeof datasetId !== 'string') {
-      setActiveDatasetId('');
-      setActiveDatasetName('No warehouse loaded');
-      return;
-    }
-    const dataset = repositoryDatasets.find((candidate) => candidate.id === datasetId);
-    const bundled = SAMPLE_DATASETS.find((candidate) => candidate.id === datasetId);
-    setActiveDatasetId(datasetId);
-    setActiveDatasetName(
-      typeof environment?.config?.active_dataset_name === 'string'
-        ? environment.config.active_dataset_name
-        : dataset?.name ?? bundled?.name ?? datasetId
-    );
-  }, [datasets]);
+    setActiveDatasetId('');
+    setActiveDatasetName('No warehouse loaded');
+  }, [warehouseDatasets]);
 
   // Load initial backend state.
   useEffect(() => {
@@ -135,18 +122,18 @@ export function App() {
         setActiveWorkspace(defaultWs);
 
         // Load execution history and Data Environments
-        const [history, envs, repositoryDatasets] = await Promise.all([
+        const [history, envs, warehouse] = await Promise.all([
           fetchQueryExecutions(defaultWs.id),
           fetchDataEnvironments(defaultWs.id),
-          fetchDatasets(defaultWs.id),
+          fetchWarehouseDatasets(defaultWs.id),
         ]);
 
         setExecutions(history);
         setEnvironments(envs);
-        setDatasets(repositoryDatasets);
+        setWarehouseDatasets(warehouse);
         const environment = envs[0] ?? null;
         setActiveEnvironment(environment);
-        syncActiveDataset(environment, repositoryDatasets);
+        syncActiveDataset(environment, warehouse);
 
       }
     }
@@ -163,18 +150,18 @@ export function App() {
 
   const handleSelectWorkspace = async (ws: Workspace) => {
     setActiveWorkspace(ws);
-    const [history, envs, repositoryDatasets] = await Promise.all([
+    const [history, envs, warehouse] = await Promise.all([
       fetchQueryExecutions(ws.id),
       fetchDataEnvironments(ws.id),
-      fetchDatasets(ws.id),
+      fetchWarehouseDatasets(ws.id),
     ]);
 
     setExecutions(history);
     setEnvironments(envs);
-    setDatasets(repositoryDatasets);
+    setWarehouseDatasets(warehouse);
     const environment = envs[0] ?? null;
     setActiveEnvironment(environment);
-    syncActiveDataset(environment, repositoryDatasets);
+    syncActiveDataset(environment, warehouse);
   };
 
   const handleCreateWorkspace = async (name: string, desc?: string) => {
@@ -182,6 +169,23 @@ export function App() {
     if (created) {
       setWorkspaces((prev) => [...prev, created]);
       handleSelectWorkspace(created);
+    }
+  };
+
+  const handleDeleteWorkspace = async (workspace: Workspace) => {
+    await deleteWorkspace(workspace.id);
+    const remaining = workspaces.filter((candidate) => candidate.id !== workspace.id);
+    setWorkspaces(remaining);
+    if (activeWorkspace?.id === workspace.id) {
+      if (remaining[0]) await handleSelectWorkspace(remaining[0]);
+      else {
+        setActiveWorkspace(null);
+        setActiveEnvironment(null);
+        setWarehouseDatasets([]);
+        setSchemas([]);
+        setExecutions([]);
+        syncActiveDataset(null, []);
+      }
     }
   };
 
@@ -207,22 +211,7 @@ export function App() {
     } else setSchemas([]);
   }, [activeEnvironment, activeWorkspace]);
 
-  useEffect(() => {
-    refreshSchema();
-    if (activeEnvironment?.config?.dataset_id === 'northwind') {
-      setSqlCode(
-        `SELECT \n  c.category_name,\n  COUNT(p.product_id) AS total_products,\n  ROUND(AVG(p.unit_price), 2) AS avg_unit_price,\n  SUM(p.units_in_stock) AS total_stock\nFROM categories c\nJOIN products p ON c.category_id = p.category_id\nGROUP BY c.category_name\nORDER BY total_products DESC;`
-      );
-    } else if (activeEnvironment?.config?.dataset_id === 'ecommerce') {
-      setSqlCode(
-        `SELECT \n  u.subscription_tier,\n  COUNT(DISTINCT u.user_id) AS user_count,\n  ROUND(AVG(u.lifetime_value), 2) AS avg_lifetime_value,\n  COUNT(o.order_id) AS total_orders\nFROM users u\nLEFT JOIN sales_orders o ON u.user_id = o.user_id\nGROUP BY u.subscription_tier\nORDER BY avg_lifetime_value DESC;`
-      );
-    } else if (activeEnvironment?.config?.dataset_id === 'chinook') {
-      setSqlCode(
-        `SELECT \n  a.name AS artist_name,\n  COUNT(t.track_id) AS total_tracks,\n  ROUND(AVG(t.unit_price), 2) AS avg_price\nFROM artists a\nJOIN albums al ON a.artist_id = al.artist_id\nJOIN tracks t ON al.album_id = t.album_id\nGROUP BY a.artist_id, a.name\nHAVING total_tracks > 3\nORDER BY total_tracks DESC;`
-      );
-    }
-  }, [activeEnvironment, refreshSchema]);
+  useEffect(() => { refreshSchema(); }, [refreshSchema]);
 
   const [datasetLoadingMsg, setDatasetLoadingMsg] = useState('DataLoader: Loading dataset into Data Repository...');
 
@@ -294,25 +283,6 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
-  const handleRepositoryLoad = async (dataset: DatasetRecord) => {
-    if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
-    await loadManagedDataset(activeWorkspace.id, dataset.id, activeEnvironment.id);
-    const updatedEnvironment = {
-      ...activeEnvironment,
-      config: {
-        ...activeEnvironment.config,
-        active_dataset_id: dataset.id,
-        active_dataset_name: dataset.name,
-      },
-    };
-    setActiveEnvironment(updatedEnvironment);
-    syncActiveDataset(updatedEnvironment);
-    setEnvironments((previous) => previous.map((environment) =>
-      environment.id === updatedEnvironment.id ? updatedEnvironment : environment
-    ));
-    setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
-  };
-
   const handleWarehouseLoaded = async (load: WarehouseLoad) => {
     if (!activeEnvironment || !activeWorkspace) return;
     const refreshed = await fetchDataEnvironments(activeWorkspace.id);
@@ -326,13 +296,14 @@ export function App() {
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
   };
 
-  const handleSelectDataset = async (dataset: DatasetRecord) => {
+  const handleSelectDataset = async (dataset: WarehouseDataset) => {
     const previousDataset = { id: activeDatasetId, name: activeDatasetName };
     setIsLoadingDataset(true);
     setActiveDatasetName(dataset.name);
-    setDatasetLoadingMsg(`DataLoader: Provisioning '${dataset.name}' into the selected backend environment...`);
+    setDatasetLoadingMsg(`DataLoader: Loading '${dataset.name}' into the selected backend environment...`);
     try {
-      await handleRepositoryLoad(dataset);
+      if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
+      await handleWarehouseLoaded(await loadWarehouseDataset(activeWorkspace.id, activeEnvironment.id, dataset.id));
     } catch (error) {
       setActiveDatasetId(previousDataset.id);
       setActiveDatasetName(previousDataset.name);
@@ -388,6 +359,7 @@ export function App() {
         activeEnvironment={activeEnvironment}
         onSelectWorkspace={handleSelectWorkspace}
         onCreateWorkspace={handleCreateWorkspace}
+        onDeleteWorkspace={handleDeleteWorkspace}
         onOpenEnvironmentSelector={() => setIsEnvSelectorOpen(true)}
         onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenRepository={() => setView('repository')}
@@ -410,7 +382,7 @@ export function App() {
         <Sidebar
           activeDatasetId={activeDatasetId}
           isLoadingDataset={isLoadingDataset}
-          datasets={datasets}
+          datasets={warehouseDatasets}
           schemas={schemas}
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}

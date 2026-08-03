@@ -29,7 +29,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/workspaces",
             get(workspaces::list).post(workspaces::create),
         )
-        .route("/api/workspaces/:id", get(workspaces::details))
+        .route(
+            "/api/workspaces/:id",
+            get(workspaces::details).delete(workspaces::delete),
+        )
         .route(
             "/api/workspaces/:id/datasets",
             get(datasets::list).post(datasets::create),

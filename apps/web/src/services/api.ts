@@ -218,6 +218,11 @@ export async function createWorkspace(name: string, description?: string): Promi
   }
 }
 
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await res.text());
+}
+
 export async function fetchDataEnvironments(workspaceId: string): Promise<DataEnvironment[]> {
   try {
     const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments`);

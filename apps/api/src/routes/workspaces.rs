@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     models::{CreateWorkspaceReq, Workspace},
-    services::workspace,
+    services::{repository, workspace},
     AppState,
 };
 
@@ -56,6 +56,32 @@ pub async fn details(
         .map_err(internal_error)?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))
+}
+
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let files = workspace::delete(&state.pool, id)
+        .await
+        .map_err(internal_error)?
+        .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
+    for asset_id in files.raw_asset_ids {
+        let _ = tokio::fs::remove_dir_all(repository::raw_dir(asset_id)).await;
+    }
+    let lake_dir = repository::lake_catalog(id)
+        .parent()
+        .expect("lake catalog has a workspace directory")
+        .to_owned();
+    let _ = tokio::fs::remove_dir_all(lake_dir).await;
+    for environment_id in files.environment_ids {
+        let _ = tokio::fs::remove_dir_all(format!("./data/env_storage/{environment_id}")).await;
+        let _ = tokio::fs::remove_dir_all(format!(
+            "./data/env_storage/repository/warehouse/{environment_id}"
+        ))
+        .await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn internal_error(error: sqlx::Error) -> (StatusCode, String) {

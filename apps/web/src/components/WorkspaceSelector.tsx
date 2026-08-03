@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layers, ChevronDown, Plus, Check } from 'lucide-react';
+import { Layers, ChevronDown, Plus, Check, Trash2 } from 'lucide-react';
 import type { Workspace } from '../services/api';
 
 interface WorkspaceSelectorProps {
@@ -7,6 +7,7 @@ interface WorkspaceSelectorProps {
   activeWorkspace: Workspace | null;
   onSelectWorkspace: (ws: Workspace) => void;
   onCreateWorkspace: (name: string, desc?: string) => void;
+  onDeleteWorkspace: (ws: Workspace) => Promise<void>;
 }
 
 export const WorkspaceSelector: React.FC<WorkspaceSelectorProps> = ({
@@ -14,6 +15,7 @@ export const WorkspaceSelector: React.FC<WorkspaceSelectorProps> = ({
   activeWorkspace,
   onSelectWorkspace,
   onCreateWorkspace,
+  onDeleteWorkspace,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
@@ -30,7 +32,7 @@ export const WorkspaceSelector: React.FC<WorkspaceSelectorProps> = ({
   };
 
   return (
-    <div className="relative select-none">
+    <div className="relative z-40 select-none">
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="px-3 py-1.5 bg-slate-800/90 hover:bg-slate-800 text-slate-200 hover:text-white rounded-lg border border-slate-700/80 transition flex items-center gap-2 text-xs font-semibold cursor-pointer shadow-sm"
@@ -43,7 +45,7 @@ export const WorkspaceSelector: React.FC<WorkspaceSelectorProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-1.5 w-64 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl z-50 p-2 space-y-2 animate-fade-in">
+        <div className="absolute left-0 z-50 mt-1.5 w-64 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-2 space-y-2 animate-fade-in">
           <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 py-1">
             Workspaces ({workspaces.length})
           </div>
@@ -52,20 +54,25 @@ export const WorkspaceSelector: React.FC<WorkspaceSelectorProps> = ({
             {workspaces.map((ws) => {
               const isSelected = activeWorkspace?.id === ws.id;
               return (
-                <div
-                  key={ws.id}
-                  onClick={() => {
-                    onSelectWorkspace(ws);
-                    setIsOpen(false);
-                  }}
-                  className={`p-2 rounded-lg flex items-center justify-between text-xs cursor-pointer transition ${
-                    isSelected
-                      ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-500/40 font-semibold'
-                      : 'hover:bg-slate-800/80 text-slate-300'
-                  }`}
-                >
-                  <span className="truncate">{ws.name}</span>
-                  {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                <div key={ws.id} className={`flex items-center rounded-lg ${isSelected ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-500/40 font-semibold' : 'text-slate-300'}`}>
+                  <button type="button" onClick={() => { onSelectWorkspace(ws); setIsOpen(false); }} className="min-w-0 flex-1 p-2 text-left text-xs hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-cyan-400">
+                    <span className="truncate">{ws.name}</span>
+                  </button>
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-400" />}
+                  <button
+                    type="button"
+                    aria-label={`Delete ${ws.name}`}
+                    title={`Delete ${ws.name}`}
+                    onClick={async () => {
+                      if (window.confirm(`Delete workspace \"${ws.name}\" and all of its data? This cannot be undone.`)) {
+                        await onDeleteWorkspace(ws);
+                        setIsOpen(false);
+                      }
+                    }}
+                    className="mx-1 rounded p-1 text-slate-500 hover:bg-rose-950/60 hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-cyan-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               );
             })}

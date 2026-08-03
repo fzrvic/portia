@@ -6,6 +6,11 @@ info:
 servers:
   - url: /api
 paths:
+  /workspaces/{workspaceId}:
+    delete:
+      summary: Delete a workspace and its repository files
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses: {'204': {description: Deleted}, '404': {description: Workspace not found}}
   /workspaces/{workspaceId}/repository/raw:
     get:
       summary: List immutable raw assets

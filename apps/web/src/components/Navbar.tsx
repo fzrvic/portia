@@ -11,6 +11,7 @@ interface NavbarProps {
   activeEnvironment: DataEnvironment | null;
   onSelectWorkspace: (ws: Workspace) => void;
   onCreateWorkspace: (name: string, desc?: string) => void;
+  onDeleteWorkspace: (ws: Workspace) => Promise<void>;
   onOpenEnvironmentSelector: () => void;
   onOpenHistory: () => void;
   onOpenRepository: () => void;
@@ -26,6 +27,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeEnvironment,
   onSelectWorkspace,
   onCreateWorkspace,
+  onDeleteWorkspace,
   onOpenEnvironmentSelector,
   onOpenHistory,
   onOpenRepository,
@@ -34,7 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenShortcuts,
 }) => {
   return (
-    <header className="h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none">
+    <header className="relative z-30 h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 select-none">
       {/* Brand logo, Workspace selector & Active Environment Badge */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-3">
@@ -60,6 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           activeWorkspace={activeWorkspace}
           onSelectWorkspace={onSelectWorkspace}
           onCreateWorkspace={onCreateWorkspace}
+          onDeleteWorkspace={onDeleteWorkspace}
         />
 
         {/* Active Environment Selector Badge */}

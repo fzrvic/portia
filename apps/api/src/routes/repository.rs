@@ -278,8 +278,10 @@ pub async fn delete_warehouse_dataset(
 ) -> ApiResult<StatusCode> {
     let dataset = find_warehouse_dataset(&state, workspace_id, dataset_id).await?;
     let loads = sqlx::query_as::<_, WarehouseLoad>("SELECT wl.* FROM warehouse_loads wl JOIN warehouse_datasets wd ON wd.id = wl.warehouse_dataset_id WHERE wd.id = $1").bind(dataset.id).fetch_all(&state.pool).await.map_err(internal)?;
-    sqlx::query("UPDATE data_environments SET config = config - 'db_path' - 'active_warehouse_id' - 'active_warehouse_dataset_id' - 'active_warehouse_load_id' - 'active_warehouse_name' WHERE id = ANY($1)")
-        .bind(loads.iter().map(|load| load.environment_id).collect::<Vec<_>>()).execute(&state.pool).await.map_err(internal)?;
+    sqlx::query("UPDATE data_environments SET config = config - 'db_path' - 'active_warehouse_id' - 'active_warehouse_dataset_id' - 'active_warehouse_load_id' - 'active_warehouse_name' WHERE id = ANY($1) AND config->>'active_warehouse_dataset_id' = $2")
+        .bind(loads.iter().map(|load| load.environment_id).collect::<Vec<_>>())
+        .bind(dataset.id.to_string())
+        .execute(&state.pool).await.map_err(internal)?;
     sqlx::query("DELETE FROM warehouse_datasets WHERE id = $1")
         .bind(dataset.id)
         .execute(&state.pool)
