@@ -41,7 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const getDatasetIcon = () => {
-    return <Database className="w-4 h-4 text-blue-400" />;
+    return <Database className="w-4 h-4 text-blue-500" />;
   };
 
   const filteredSchemas = schemas.filter(
@@ -51,26 +51,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   return (
-    <aside className="w-80 h-full border-r border-slate-800 bg-slate-900/95 flex flex-col shrink-0 select-none overflow-hidden">
+    <aside className="w-80 h-full border-r border-slate-200 bg-slate-50 flex flex-col shrink-0 select-none overflow-hidden text-slate-900">
       {/* Sidebar Tabs */}
-      <div className="flex border-b border-slate-800 bg-slate-950/60 p-1 gap-1">
+      <div className="flex border-b border-slate-200 bg-slate-100 p-1 gap-1">
         <button
+          type="button"
           onClick={() => setActiveTab('schema')}
           className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'schema'
-              ? 'bg-slate-800 text-cyan-300 border border-slate-700/80 shadow-sm'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+              ? 'bg-white text-cyan-700 border border-slate-300 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
           }`}
         >
           <TableIcon className="w-3.5 h-3.5" />
           Dataset Schema ({schemas.length})
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('sources')}
           className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'sources'
-              ? 'bg-slate-800 text-cyan-300 border border-slate-700/80 shadow-sm'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+              ? 'bg-white text-cyan-700 border border-slate-300 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
           }`}
         >
           <Database className="w-3.5 h-3.5" />
@@ -82,7 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {activeTab === 'sources' && (
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
-            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
               Warehouse Datasets
             </h3>
             <div className="space-y-2">
@@ -98,31 +100,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         await onSelectDataset(dataset);
                         setActiveTab('schema');
                       } catch {
-                        // The parent surfaces the load failure in the workbench results panel.
+                        // Handled in parent
                       }
                     }}
                     className={`w-full p-3 rounded-lg border text-left transition cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
                       isActive
-                        ? 'bg-cyan-950/40 border-cyan-500/50 shadow-md shadow-cyan-950/30'
-                        : 'bg-slate-800/40 border-slate-800 hover:border-slate-700 hover:bg-slate-800/80'
+                        ? 'bg-cyan-50 border-cyan-400 shadow-md shadow-cyan-500/10'
+                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-start justify-between mb-1">
                       <div className="flex items-center gap-2">
                         {getDatasetIcon()}
-                        <span className="text-sm font-semibold text-slate-100">{dataset.name}</span>
+                        <span className="text-sm font-semibold text-slate-900">{dataset.name}</span>
                       </div>
                       {isActive && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700 border border-cyan-300">
                           LOADED
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed mb-2">{dataset.description || 'Reusable lake-table selection'}</p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">
+                    <p className="text-xs text-slate-600 leading-relaxed mb-2">{dataset.description || 'Reusable lake-table selection'}</p>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-200 font-mono">
                       <span>{dataset.table_ids.length} Lake Tables</span>
                       <span>Remote warehouse</span>
-                      <span className="text-cyan-400 font-semibold">Load</span>
+                      <span className="text-cyan-600 font-semibold">Load</span>
                     </div>
                   </button>
                 );
@@ -134,13 +136,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onOpenRepository}
-                className="mt-3 w-full py-2.5 px-3 rounded-lg border border-cyan-500/30 bg-cyan-950/30 hover:bg-cyan-900/40 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-2 transition"
+                className="mt-3 w-full py-2.5 px-3 rounded-lg border border-cyan-300 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 Open Data Repository Hub &rarr;
               </button>
             )}
           </div>
-
         </div>
       )}
 
@@ -148,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {activeTab === 'schema' && (
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Search box */}
-          <div className="p-2 border-b border-slate-800/80 bg-slate-950/40">
+          <div className="p-2 border-b border-slate-200 bg-white">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               <input
@@ -156,7 +157,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 placeholder="Search tables & columns..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700/70 rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition"
+                className="w-full bg-slate-100 border border-slate-300 rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition"
               />
             </div>
           </div>
@@ -164,12 +165,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Tables List */}
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {isLoadingDataset ? (
-              <div className="flex flex-col items-center justify-center h-48 text-slate-400 text-xs gap-2">
-                <RefreshCw className="w-5 h-5 text-cyan-400 animate-spin" />
+              <div className="flex flex-col items-center justify-center h-48 text-slate-500 text-xs gap-2">
+                <RefreshCw className="w-5 h-5 text-cyan-500 animate-spin" />
                 <span>Loading remote environment tables...</span>
               </div>
             ) : filteredSchemas.length === 0 ? (
-              <div className="text-center p-6 text-slate-400 text-xs">
+              <div className="text-center p-6 text-slate-500 text-xs">
                 No tables found in this dataset.
               </div>
             ) : (
@@ -178,10 +179,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <div
                     key={table.name}
-                    className="border border-slate-800/80 rounded-lg bg-slate-900/40 overflow-hidden"
+                    className="border border-slate-200 rounded-lg bg-white overflow-hidden"
                   >
                     {/* Table Header Row */}
-                    <div className="flex items-center justify-between p-2 hover:bg-slate-800/60 transition group">
+                    <div className="flex items-center justify-between p-2 hover:bg-slate-100 transition group">
                       <div
                         onClick={() => toggleTableExpand(table.name)}
                         className="flex items-center gap-1.5 flex-1 cursor-pointer min-w-0"
@@ -191,11 +192,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         ) : (
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         )}
-                        <TableIcon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="text-xs font-semibold text-slate-200 truncate">
+                        <TableIcon className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-900 truncate">
                           {table.name}
                         </span>
-                        <span className="text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.2 rounded-full shrink-0">
+                        <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded-full shrink-0 border border-slate-200">
                           {table.rowCount} rows
                         </span>
                       </div>
@@ -203,15 +204,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {/* Quick Actions: Preview sample & Insert query */}
                       <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => onPreviewTable(table.name)}
-                          className="p-1 rounded hover:bg-slate-700/80 text-slate-400 hover:text-cyan-300 transition cursor-pointer"
+                          className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-cyan-600 transition cursor-pointer"
                           title="Preview 20 sample rows"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => onInsertQuery(`SELECT * FROM "${table.name}" LIMIT 30;`)}
-                          className="p-1 rounded hover:bg-slate-700/80 text-slate-400 hover:text-emerald-300 transition cursor-pointer"
+                          className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-emerald-600 transition cursor-pointer"
                           title="Insert SELECT query into editor"
                         >
                           <Code2 className="w-3.5 h-3.5" />
@@ -221,11 +224,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                     {/* Columns List (Expanded) */}
                     {isExpanded && (
-                      <div className="bg-slate-950/60 px-3 py-1.5 border-t border-slate-800/80 space-y-1">
+                      <div className="bg-slate-50 px-3 py-1.5 border-t border-slate-200 space-y-1">
                         {table.columns.map((col) => (
                           <div
                             key={col.name}
-                            className="flex items-center justify-between text-[11px] py-0.5 text-slate-300 font-mono"
+                            className="flex items-center justify-between text-[11px] py-0.5 text-slate-700 font-mono"
                           >
                             <span className="truncate">{col.name}</span>
                             <span className="text-[10px] text-slate-500 uppercase font-sans">

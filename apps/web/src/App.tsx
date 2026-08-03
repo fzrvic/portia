@@ -81,9 +81,6 @@ export function App() {
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
 
-  // UI Theme (dark default)
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-
   // Vertical split ratio for editor & results (in percentage)
   const [editorHeightPercent, setEditorHeightPercent] = useState(45);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
@@ -349,7 +346,7 @@ export function App() {
   }, [isDraggingSplitter, handleMouseMove, handleMouseUp]);
 
   return (
-    <div className={`h-screen w-screen flex flex-col ${theme === 'dark' ? 'dark' : ''} overflow-hidden font-sans`}>
+    <div className="h-screen w-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden font-sans">
       {/* Top Navbar */}
       <Navbar
         currentDbName={activeDatasetName}
@@ -362,8 +359,6 @@ export function App() {
         onOpenEnvironmentSelector={() => setIsEnvSelectorOpen(true)}
         onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenRepository={() => setView('repository')}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />
 
@@ -390,7 +385,7 @@ export function App() {
         />
 
         {/* Center/Right Area: Split Editor & Results */}
-        <main className="flex-1 flex flex-col h-full overflow-hidden bg-slate-950">
+        <main className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50">
           {/* Top Panel: Monaco SQL Editor */}
           <div style={{ height: `${editorHeightPercent}%` }} className="w-full relative">
             <SqlEditor
@@ -398,7 +393,6 @@ export function App() {
               onChange={setSqlCode}
               onExecute={handleExecuteQuery}
               schemas={schemas}
-              theme={theme}
             />
           </div>
 

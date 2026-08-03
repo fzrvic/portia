@@ -283,7 +283,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack, onWar
   };
 
   return (
-    <main className="flex-1 min-w-0 overflow-y-auto bg-slate-950 p-4 sm:p-6 lg:p-8">
+    <main className="flex-1 min-w-0 overflow-y-auto bg-slate-50 text-slate-900 p-4 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Repository Header & Telemetry Overview */}
         <RepositoryHeader

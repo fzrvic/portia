@@ -10,7 +10,6 @@ interface SqlEditorProps {
   onChange: (val: string) => void;
   onExecute: (queryToRun: string) => void;
   schemas: TableSchema[];
-  theme: 'dark' | 'light';
 }
 
 export const SqlEditor: React.FC<SqlEditorProps> = ({
@@ -18,7 +17,6 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   onChange,
   onExecute,
   schemas,
-  theme,
 }) => {
   const editorRef = useRef<any>(null);
   const monacoRef = useRef<any>(null);
@@ -129,11 +127,11 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-slate-900 overflow-hidden">
+    <div className="flex-1 flex flex-col h-full bg-slate-50 overflow-hidden">
       {/* Editor Action Toolbar */}
-      <div className="h-10 border-b border-slate-800 bg-slate-950/70 px-3 flex items-center justify-between shrink-0 select-none">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-          <Code className="w-4 h-4 text-cyan-400" />
+      <div className="h-10 border-b border-slate-200 bg-white px-3 flex items-center justify-between shrink-0 select-none">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+          <Code className="w-4 h-4 text-cyan-600" />
           <span>SQL Query Editor</span>
           <span className="text-[10px] text-slate-500 font-mono hidden sm:inline">
             (Press Cmd/Ctrl + Enter to run)
@@ -142,17 +140,19 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={handleFormatClick}
-            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded border border-slate-700 transition flex items-center gap-1.5 text-xs cursor-pointer"
+            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded border border-slate-300 transition flex items-center gap-1.5 text-xs cursor-pointer"
             title="Format SQL Code (Alt+Shift+F)"
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
             <span>Format</span>
           </button>
 
           <button
+            type="button"
             onClick={handleClearClick}
-            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 rounded border border-slate-700 transition flex items-center gap-1.5 text-xs cursor-pointer"
+            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-rose-600 rounded border border-slate-300 transition flex items-center gap-1.5 text-xs cursor-pointer"
             title="Clear editor"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -160,8 +160,9 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={handleRunClick}
-            className="px-3.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded font-semibold transition flex items-center gap-1.5 text-xs shadow-md shadow-emerald-900/30 cursor-pointer"
+            className="px-3.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded font-semibold transition flex items-center gap-1.5 text-xs shadow-md shadow-emerald-600/20 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span>Run Query</span>
@@ -169,12 +170,12 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
         </div>
       </div>
 
-      {/* Monaco Code Editor */}
+      {/* Monaco Code Editor - Fixed to VS Code Light Theme 'vs' */}
       <div className="flex-1 w-full relative">
         <Editor
           height="100%"
           language="sql"
-          theme={theme === 'dark' ? 'vs-dark' : 'light'}
+          theme="vs"
           value={value}
           onChange={(val) => onChange(val || '')}
           onMount={handleEditorDidMount}
@@ -185,9 +186,10 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
             scrollBeyondLastLine: false,
             automaticLayout: true,
             tabSize: 2,
-            fontFamily: 'Consolas, Monaco, "Courier New", monospace',
             wordWrap: 'on',
-            padding: { top: 10, bottom: 10 },
+            padding: { top: 12, bottom: 12 },
+            fontFamily: "'Fira Code', 'JetBrains Mono', Consolas, monospace",
+            fontLigatures: true,
           }}
         />
       </div>

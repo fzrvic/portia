@@ -34,25 +34,25 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in">
-      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 select-none animate-fade-in text-slate-900">
+      <div className="bg-white border border-slate-300 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="p-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
+        <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-gradient-to-tr from-cyan-500 to-blue-600 rounded-xl text-white shadow-lg shadow-cyan-500/20">
+            <div className="p-2 bg-gradient-to-tr from-cyan-600 to-blue-600 rounded-xl text-white shadow-md shadow-cyan-600/20">
               <Cpu className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-100 m-0">Select Data Environment Provider</h2>
-              <p className="text-xs text-slate-400 m-0">Choose SQL engine and storage unit before opening SQL Editor</p>
+              <h2 className="text-base font-bold text-slate-900 m-0">Select Data Environment Provider</h2>
+              <p className="text-xs text-slate-500 m-0">Choose SQL engine and storage unit before opening SQL Editor</p>
             </div>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-5 bg-slate-950/50 max-h-[75vh] overflow-y-auto">
+        <div className="p-6 space-y-5 bg-white max-h-[75vh] overflow-y-auto">
           <div>
-            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
               Available Workspace Environments
             </h3>
 
@@ -70,29 +70,29 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
                     }}
                     className={`p-4 rounded-xl border transition cursor-pointer space-y-2 relative group ${
                       isSelected
-                        ? 'bg-cyan-950/40 border-cyan-500/60 shadow-lg shadow-cyan-950/40'
-                        : 'bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-800/80'
+                        ? 'bg-cyan-50 border-cyan-400 shadow-md shadow-cyan-500/10 font-semibold'
+                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         {isDuckDb ? (
-                          <Cpu className="w-4 h-4 text-cyan-400" />
+                          <Cpu className="w-4 h-4 text-cyan-600" />
                         ) : (
-                          <Server className="w-4 h-4 text-emerald-400" />
+                          <Server className="w-4 h-4 text-emerald-600" />
                         )}
-                        <span className="text-sm font-bold text-slate-100">{env.name}</span>
+                        <span className="text-sm font-bold text-slate-900">{env.name}</span>
                       </div>
-                      {isSelected && <Check className="w-4 h-4 text-cyan-400" />}
+                      {isSelected && <Check className="w-4 h-4 text-cyan-600" />}
                     </div>
 
-                    <p className="text-xs text-slate-400 leading-relaxed">
+                    <p className="text-xs text-slate-600 leading-relaxed">
                       {isDuckDb
                         ? `Remote DuckDB analytical processing engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`
                         : `Remote SQLite transactional processing engine. Data Repository UUID: ${env.config?.env_uuid || env.id}`}
                     </p>
 
-                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-800/60 font-mono">
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 pt-2 border-t border-slate-200 font-mono">
                       <span>Engine: {env.engine_type}</span>
                       <span>Storage: {env.storage_type}</span>
                     </div>
@@ -103,22 +103,22 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
           </div>
 
           {/* Add New Backend SQLite Environment Form */}
-          <div className="pt-4 border-t border-slate-800">
+          <div className="pt-4 border-t border-slate-200">
             {isCreatingSqlite ? (
-              <form onSubmit={handleCreateSubmit} className="bg-slate-900 p-4 rounded-xl border border-slate-800 space-y-3">
-                <h4 className="text-xs font-bold text-slate-200 m-0">Add Backend SQLite Environment</h4>
+              <form onSubmit={handleCreateSubmit} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                <h4 className="text-xs font-bold text-slate-900 m-0">Add Backend SQLite Environment</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="text-[11px] text-slate-400 block mb-1">Environment Name</label>
+                    <label className="text-[11px] text-slate-700 block mb-1">Environment Name</label>
                     <input
                       type="text"
                       placeholder="e.g. Analytics Data Repository (SQLite)"
                       value={envName}
                       onChange={(e) => setEnvName(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-cyan-500"
                       required
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">
+                    <p className="text-[10px] text-slate-500 mt-1">
                       Provisions a new isolated Data Repository root directory (`./data/env_storage/&lt;uuid&gt;/`) on the backend.
                     </p>
                   </div>
@@ -128,13 +128,13 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
                   <button
                     type="button"
                     onClick={() => setIsCreatingSqlite(false)}
-                    className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg transition"
+                    className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 rounded-lg transition cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-lg transition shadow-md"
+                    className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-lg transition shadow-xs cursor-pointer"
                   >
                     Create Environment
                   </button>
@@ -142,10 +142,11 @@ export const EnvironmentSelectorModal: React.FC<EnvironmentSelectorModalProps> =
               </form>
             ) : (
               <button
+                type="button"
                 onClick={() => setIsCreatingSqlite(true)}
-                className="w-full py-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 hover:border-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
               >
-                <Plus className="w-4 h-4 text-cyan-400" />
+                <Plus className="w-4 h-4 text-cyan-600" />
                 <span>Register New Backend SQLite Environment</span>
               </button>
             )}
