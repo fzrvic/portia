@@ -92,13 +92,11 @@ pub struct LakeTable {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct WarehouseSnapshot {
+pub struct WarehouseDataset {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    pub environment_id: Uuid,
     pub name: String,
-    pub provider_type: String,
-    pub file_path: String,
+    pub description: Option<String>,
     pub table_ids: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
@@ -110,9 +108,20 @@ pub struct CreateLakeImportReq {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CreateWarehouseReq {
-    pub name: Option<String>,
+pub struct CreateWarehouseDatasetReq {
+    pub name: String,
+    pub description: Option<String>,
     pub lake_table_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct WarehouseLoad {
+    pub id: Uuid,
+    pub warehouse_dataset_id: Uuid,
+    pub environment_id: Uuid,
+    pub provider_type: String,
+    pub file_path: String,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]

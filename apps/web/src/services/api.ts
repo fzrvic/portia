@@ -80,14 +80,21 @@ export interface LakeTable {
   created_at: string;
 }
 
-export interface WarehouseSnapshot {
+export interface WarehouseDataset {
   id: string;
   workspace_id: string;
-  environment_id: string;
   name: string;
+  description?: string;
+  table_ids: string[];
+  created_at: string;
+}
+
+export interface WarehouseLoad {
+  id: string;
+  warehouse_dataset_id: string;
+  environment_id: string;
   provider_type: 'DUCKDB' | 'SQLITE';
   file_path: string;
-  table_ids: string[];
   created_at: string;
 }
 
@@ -275,11 +282,28 @@ export async function deleteLakeTable(workspaceId: string, tableId: string): Pro
   if (!res.ok) throw new Error(await res.text());
 }
 
-export async function buildWarehouse(workspaceId: string, environmentId: string, lakeTableIds: string[], name?: string): Promise<WarehouseSnapshot> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouses`, {
+export async function fetchWarehouseDatasets(workspaceId: string): Promise<WarehouseDataset[]> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function createWarehouseDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<WarehouseDataset> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lake_table_ids: lakeTableIds, name }),
+    body: JSON.stringify({ name, description: description || null, lake_table_ids: lakeTableIds }),
   });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteWarehouseDataset(workspaceId: string, datasetId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets/${datasetId}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function loadWarehouseDataset(workspaceId: string, environmentId: string, datasetId: string): Promise<WarehouseLoad> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouse-datasets/${datasetId}/load`, { method: 'POST' });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }

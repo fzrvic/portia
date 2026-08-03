@@ -220,7 +220,11 @@ impl KaggleImportManager {
 
         let archive = is_zip_download(&temporary)?;
         let raw_asset_id = Uuid::new_v4();
-        let original_name = if archive { format!("{}.zip", job.file_name) } else { job.file_name.clone() };
+        let original_name = if archive {
+            format!("{}.zip", job.file_name)
+        } else {
+            job.file_name.clone()
+        };
         let target = repository::original_path(raw_asset_id, &original_name)?;
         let parent = target
             .parent()
@@ -233,12 +237,22 @@ impl KaggleImportManager {
             .map_err(|error| error.to_string())?;
         let raw_for_extract = raw_asset_id;
         let target_for_extract = target.clone();
-        tokio::task::spawn_blocking(move || repository::unpack_or_copy(raw_for_extract, &target_for_extract))
-            .await.map_err(|error| error.to_string())??;
-        let files = tokio::task::spawn_blocking(move || repository::discover_raw_files(raw_asset_id))
-            .await.map_err(|error| error.to_string())??;
-        let sqlite_files = files.iter().filter(|(_, format, _)| format == "SQLITE").count();
-        if sqlite_files != 1 { return Err("Kaggle ZIP must contain exactly one SQLite file".to_string()); }
+        tokio::task::spawn_blocking(move || {
+            repository::unpack_or_copy(raw_for_extract, &target_for_extract)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let files =
+            tokio::task::spawn_blocking(move || repository::discover_raw_files(raw_asset_id))
+                .await
+                .map_err(|error| error.to_string())??;
+        let sqlite_files = files
+            .iter()
+            .filter(|(_, format, _)| format == "SQLITE")
+            .count();
+        if sqlite_files != 1 {
+            return Err("Kaggle ZIP must contain exactly one SQLite file".to_string());
+        }
         let mut source_metadata = job.source_metadata.clone();
         if archive {
             source_metadata["archive"] = Value::Bool(true);
@@ -578,8 +592,8 @@ fn kaggle_error(error: reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        importable_files, is_importable_name, is_sqlite_name,
-        is_zip_download, source_key, validate_dataset_ref,
+        importable_files, is_importable_name, is_sqlite_name, is_zip_download, source_key,
+        validate_dataset_ref,
     };
     use serde_json::json;
 

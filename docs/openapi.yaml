@@ -61,30 +61,42 @@ paths:
       summary: Delete a DuckLake table
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/TableId'}]
       responses: {'204': {description: Deleted}}
-  /workspaces/{workspaceId}/environments/{environmentId}/warehouses:
+  /workspaces/{workspaceId}/repository/warehouse/datasets:
     get:
-      summary: List warehouse snapshots for an environment
-      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}]
-      responses: {'200': {description: Snapshots, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseSnapshot'}}}}}
+      summary: List reusable warehouse datasets
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses: {'200': {description: Warehouse datasets, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseDataset'}}}}}
     post:
-      summary: Build and activate an engine-specific warehouse snapshot
-      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}]
+      summary: Save selected DuckLake tables as a reusable warehouse dataset
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [lake_table_ids]
+              required: [name, lake_table_ids]
               properties:
                 name: {type: string}
+                description: {type: string}
                 lake_table_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
-      responses: {'200': {description: Active snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseSnapshot'}}}}}
+      responses: {'200': {description: Warehouse dataset created, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseDataset'}}}}, '409': {description: Duplicate warehouse dataset name}}
+  /workspaces/{workspaceId}/repository/warehouse/datasets/{datasetId}:
+    delete:
+      summary: Delete a warehouse dataset and its generated environment files
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/DatasetId'}]
+      responses: {'204': {description: Deleted}}
+  /workspaces/{workspaceId}/environments/{environmentId}/warehouse-datasets/{datasetId}/load:
+    post:
+      summary: Build and activate an engine-specific warehouse file from a reusable dataset
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}, {$ref: '#/components/parameters/DatasetId'}]
+      responses: {'200': {description: Warehouse dataset loaded, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoad'}}}}}
 components:
   parameters:
     WorkspaceId: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
     AssetId: {name: assetId, in: path, required: true, schema: {type: string, format: uuid}}
     TableId: {name: tableId, in: path, required: true, schema: {type: string, format: uuid}}
+    DatasetId: {name: datasetId, in: path, required: true, schema: {type: string, format: uuid}}
     EnvironmentId: {name: environmentId, in: path, required: true, schema: {type: string, format: uuid}}
   responses:
     RawAssets:
@@ -121,12 +133,21 @@ components:
         row_count: {type: integer, format: int64}
         schema_json: {type: array, items: {type: object}}
         status: {type: string, enum: [READY]}
-    WarehouseSnapshot:
+    WarehouseDataset:
       type: object
       properties:
         id: {type: string, format: uuid}
-        environment_id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
         name: {type: string}
+        description: {type: string}
+        table_ids: {type: array, items: {type: string, format: uuid}}
+        created_at: {type: string, format: date-time}
+    WarehouseLoad:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        warehouse_dataset_id: {type: string, format: uuid}
+        environment_id: {type: string, format: uuid}
         provider_type: {type: string, enum: [DUCKDB, SQLITE]}
         file_path: {type: string}
-        table_ids: {type: array, items: {type: string, format: uuid}}
+        created_at: {type: string, format: date-time}

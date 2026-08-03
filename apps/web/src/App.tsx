@@ -24,7 +24,7 @@ import {
   fetchDatasets,
   loadManagedDataset,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema, WarehouseSnapshot } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, DatasetRecord, QueryResult, TableSchema, WarehouseLoad } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -103,7 +103,7 @@ export function App() {
   }, []);
 
   const syncActiveDataset = useCallback((environment: DataEnvironment | null, repositoryDatasets = datasets) => {
-    const warehouseId = environment?.config?.active_warehouse_id;
+    const warehouseId = environment?.config?.active_warehouse_dataset_id;
     if (typeof warehouseId === 'string') {
       setActiveDatasetId(warehouseId);
       setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : 'Warehouse snapshot');
@@ -313,14 +313,15 @@ export function App() {
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
   };
 
-  const handleWarehouseBuilt = async (snapshot: WarehouseSnapshot) => {
+  const handleWarehouseLoaded = async (load: WarehouseLoad) => {
     if (!activeEnvironment || !activeWorkspace) return;
-    const updatedEnvironment = {
+    const refreshed = await fetchDataEnvironments(activeWorkspace.id);
+    const updatedEnvironment = refreshed.find((environment) => environment.id === activeEnvironment.id) ?? {
       ...activeEnvironment,
-      config: { ...activeEnvironment.config, db_path: snapshot.file_path, active_warehouse_id: snapshot.id, active_warehouse_name: snapshot.name },
+      config: { ...activeEnvironment.config, db_path: load.file_path, active_warehouse_dataset_id: load.warehouse_dataset_id, active_warehouse_load_id: load.id },
     };
     setActiveEnvironment(updatedEnvironment);
-    setEnvironments((previous) => previous.map((environment) => environment.id === updatedEnvironment.id ? updatedEnvironment : environment));
+    setEnvironments(refreshed);
     syncActiveDataset(updatedEnvironment);
     setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
   };
@@ -400,7 +401,7 @@ export function App() {
           workspace={activeWorkspace}
           activeEnvironment={activeEnvironment}
           onBack={() => setView('workbench')}
-          onWarehouseBuilt={handleWarehouseBuilt}
+          onWarehouseLoaded={handleWarehouseLoaded}
         />
       ) : (
       /* Main Workspace split */

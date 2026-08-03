@@ -71,11 +71,11 @@ Set non-default ports or development credentials in `.env` before starting. The 
 ## Query architecture
 
 1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
-2. Use the Data Repository page to place an immutable CSV, JSONL, Parquet, SQLite, or ZIP asset in **Raw**. Select discovered raw files to create DuckLake tables in **Lake**, then select lake tables to build an isolated DuckDB or SQLite **Warehouse** snapshot for the chosen environment.
+2. Use the Data Repository page to place an immutable CSV, JSONL, Parquet, SQLite, or ZIP asset in **Raw**. Select discovered raw files to create DuckLake tables in **Lake**, then save selected lake tables as a reusable **Warehouse dataset** and load it into a DuckDB or SQLite environment.
 3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, executes it against the selected environment, and retains at most 1,000 result rows.
 4. The initiating browser polls the durable job and fetches its completed result. SSE broadcasts editor-job status changes to other clients viewing the workspace.
 
-The backend is the execution authority. Repository assets and warehouse databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. The persistent repository has `raw/`, `lake/`, and `warehouse/` subdirectories. Raw retains an uploaded archive plus extracted files; Lake uses a DuckLake catalog and Parquet data; Warehouse contains immutable engine-specific `.duckdb` or `.sqlite` snapshots. Both engines execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
+The backend is the execution authority. Repository assets and warehouse databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. The persistent repository has `raw/`, `lake/`, and `warehouse/` subdirectories. Raw retains an uploaded archive plus extracted files; Lake uses a DuckLake catalog and Parquet data; Warehouse stores reusable dataset manifests and generates an immutable engine-specific `.duckdb` or `.sqlite` file each time one is loaded into an environment. Both engines execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
 
 ### DuckLake extensions
 
