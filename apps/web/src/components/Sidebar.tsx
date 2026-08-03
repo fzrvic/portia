@@ -41,7 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const getDatasetIcon = () => {
-    return <Database className="w-4 h-4 text-blue-500" />;
+    return <Database className="w-4 h-4 text-cyan-600 shrink-0" />;
   };
 
   const filteredSchemas = schemas.filter(
@@ -91,42 +91,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {datasets.map((dataset) => {
                 const isActive = activeDatasetId === dataset.id;
                 return (
-                  <button
-                    type="button"
+                  <div
                     key={dataset.id}
-                    disabled={isLoadingDataset}
-                    onClick={async () => {
-                      try {
-                        await onSelectDataset(dataset);
-                        setActiveTab('schema');
-                      } catch {
-                        // Handled in parent
-                      }
-                    }}
-                    className={`w-full p-3 rounded-lg border text-left transition cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
+                    className={`p-3 rounded-lg border text-left transition ${
                       isActive
-                        ? 'bg-cyan-50 border-cyan-400 shadow-md shadow-cyan-500/10'
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-100'
+                        ? 'bg-cyan-50/60 border-cyan-400 shadow-xs'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    <div className="flex items-start justify-between mb-1">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2 min-w-0">
                         {getDatasetIcon()}
-                        <span className="text-sm font-semibold text-slate-900">{dataset.name}</span>
+                        <span className="text-sm font-semibold text-slate-900 truncate">{dataset.name}</span>
                       </div>
                       {isActive && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700 border border-cyan-300">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700 border border-cyan-300 shrink-0">
                           LOADED
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed mb-2">{dataset.description || 'Reusable lake-table selection'}</p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-200 font-mono">
-                      <span>{dataset.table_ids.length} Lake Tables</span>
-                      <span>Remote warehouse</span>
-                      <span className="text-cyan-600 font-semibold">Load</span>
+                    {dataset.description && (
+                      <p className="text-xs text-slate-600 leading-relaxed mb-2.5 line-clamp-2">
+                        {dataset.description}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-200">
+                      <span className="font-mono">{dataset.table_ids.length} {dataset.table_ids.length === 1 ? 'Table' : 'Tables'}</span>
+                      <button
+                        type="button"
+                        disabled={isLoadingDataset || isActive}
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          try {
+                            await onSelectDataset(dataset);
+                            setActiveTab('schema');
+                          } catch {
+                            // Handled in parent
+                          }
+                        }}
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                          isActive
+                            ? 'bg-cyan-100 text-cyan-800 border border-cyan-300 cursor-default'
+                            : 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-xs'
+                        }`}
+                      >
+                        {isActive ? 'Loaded' : 'Load'}
+                      </button>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
               {datasets.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-500">No warehouse datasets are available yet.</p>}
