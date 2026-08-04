@@ -70,8 +70,8 @@ export function TableSelectionModal({
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 m-0">Select Staging Tables</h2>
-              <p className="text-xs text-slate-500 m-0">Choose DuckLake tables to bundle into this dataset</p>
+              <h2 className="text-base font-bold text-slate-900 m-0">Select Tables</h2>
+              <p className="text-xs text-slate-500 m-0">Choose tables to include in this dataset</p>
             </div>
           </div>
 
@@ -90,7 +90,7 @@ export function TableSelectionModal({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Search staging tables..."
+              placeholder="Search tables..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
@@ -160,7 +160,7 @@ export function TableSelectionModal({
           {filteredTables.length === 0 && (
             <div className="p-8 text-center text-xs text-slate-500 bg-white border border-dashed border-slate-300 rounded-xl">
               <Database className="mx-auto h-6 w-6 text-slate-400 mb-2" />
-              <span>No DuckLake staging tables found.</span>
+              <span>No tables found.</span>
             </div>
           )}
         </div>

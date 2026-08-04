@@ -143,9 +143,9 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
   const handleDeleteRawAssetPrompt = (assetId: string, name: string) => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Delete Raw Ingestion Asset',
-      message: `Are you sure you want to delete raw asset "${name}"? Extracted files inside will be permanently removed.`,
-      confirmLabel: 'Delete Raw Asset',
+      title: 'Delete File',
+      message: `Are you sure you want to delete "${name}"? Any extracted files will also be removed.`,
+      confirmLabel: 'Delete File',
       action: async () => {
         await runAction(
           `delete-asset-${assetId}`,
@@ -156,7 +156,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             }
             await refresh();
           },
-          `Raw asset '${name}' deleted.`
+          `File '${name}' deleted.`
         );
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
       },
@@ -186,7 +186,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     await refresh();
   };
 
-  // Handlers for DuckLake Staging
+  // Handlers for imported tables
   const handleImportToLake = async () => {
     if (!selectedAsset || selectedFiles.length === 0) return;
     await runAction(
@@ -194,17 +194,17 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       async () => {
         const result = await importLakeFiles(workspace.id, selectedFiles);
         await refresh();
-        setMessage(`Imported ${result.length} staging table(s) into DuckLake.`);
+        setMessage(`Imported ${result.length} table${result.length === 1 ? '' : 's'}.`);
       },
-      'Raw files successfully staged into DuckLake Parquet tables.'
+      'Files imported as tables.'
     );
   };
 
   const handleDeleteLakeTablePrompt = (tableId: string, name: string) => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Delete DuckLake Staging Table',
-      message: `Are you sure you want to delete staging table "${name}"? Parquet data backing this table will be deleted.`,
+      title: 'Delete Table',
+      message: `Are you sure you want to delete table "${name}"? Its stored data will also be deleted.`,
       confirmLabel: 'Delete Table',
       action: async () => {
         await runAction(
@@ -213,14 +213,14 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             await deleteLakeTable(workspace.id, tableId);
             await refresh();
           },
-          `Lake table '${name}' deleted.`
+          `Table '${name}' deleted.`
         );
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
       },
     });
   };
 
-  // Handlers for Warehouse Datasets
+  // Handlers for datasets
   const handleCreateWarehouseDataset = async (name: string, description: string, tableIds: string[]) => {
     await runAction(
       'warehouse-create',
@@ -228,15 +228,15 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
         await createWarehouseDataset(workspace.id, name, tableIds, description);
         await refresh();
       },
-      `Warehouse Dataset '${name}' synthesized successfully.`
+      `Dataset '${name}' created.`
     );
   };
 
   const handleDeleteWarehouseDatasetPrompt = (datasetId: string, datasetName: string) => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Delete Warehouse Dataset',
-      message: `Are you sure you want to delete warehouse dataset "${datasetName}"? Environment loads generated from this dataset will be removed.`,
+      title: 'Delete Dataset',
+      message: `Are you sure you want to delete dataset "${datasetName}"? Any copies loaded into environments will be removed.`,
       confirmLabel: 'Delete Dataset',
       action: async () => {
         await runAction(
@@ -245,7 +245,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             await deleteWarehouseDataset(workspace.id, datasetId);
             await refresh();
           },
-          `Warehouse dataset '${datasetName}' deleted.`
+          `Dataset '${datasetName}' deleted.`
         );
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
       },

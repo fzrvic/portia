@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-              Warehouse Datasets
+              Datasets
             </h3>
             <div className="space-y-2">
               {datasets.map((dataset) => {
@@ -141,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 );
               })}
-              {datasets.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-500">No warehouse datasets are available yet.</p>}
+              {datasets.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-500">No datasets are available yet.</p>}
             </div>
 
             {onOpenRepository && (

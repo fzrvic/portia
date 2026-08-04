@@ -38,13 +38,13 @@ export function LakeStagingSection({
           </span>
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              DuckLake Staging Tables
+              Tables
               <span className="rounded bg-violet-100 px-2 py-0.5 text-[11px] font-mono text-violet-700 font-medium">
                 Parquet Lake
               </span>
             </h2>
             <p className="text-xs text-slate-500">
-              Extracted raw files imported into Parquet-backed DuckLake tables. Inspect schemas or manage staging storage.
+              Tables imported from your files. Inspect schemas or remove tables you no longer need.
             </p>
           </div>
         </div>
@@ -53,7 +53,7 @@ export function LakeStagingSection({
       {/* Filter Bar */}
       <div className="flex justify-between items-center gap-3">
         <span className="text-xs text-slate-500 font-mono">
-          {filteredTables.length} Staging Table{filteredTables.length === 1 ? '' : 's'}
+          {filteredTables.length} Table{filteredTables.length === 1 ? '' : 's'}
         </span>
 
         {/* Search input */}
@@ -63,7 +63,7 @@ export function LakeStagingSection({
             type="text"
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.target.value)}
-            placeholder="Search lake tables..."
+            placeholder="Search tables..."
             className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500"
           />
         </div>
@@ -134,11 +134,11 @@ export function LakeStagingSection({
 
                 <button
                   type="button"
-                  aria-label={`Delete lake table ${table.name}`}
+                  aria-label={`Delete table ${table.name}`}
                   disabled={busy !== null}
                   onClick={() => onDeleteTable(table.id, table.name)}
                   className="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 transition disabled:opacity-50 cursor-pointer"
-                  title="Delete Lake Table"
+                  title="Delete Table"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -150,9 +150,9 @@ export function LakeStagingSection({
         {filteredTables.length === 0 && (
           <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center bg-slate-50">
             <Layers className="mx-auto h-8 w-8 text-slate-400" />
-            <p className="mt-2 text-xs text-slate-600">No DuckLake staging tables found.</p>
+            <p className="mt-2 text-xs text-slate-600">No tables yet.</p>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Select extracted files from Stage 1 above and click &quot;Import Selected to DuckLake Staging&quot;.
+              Select extracted files from Stage 1 above and click &quot;Import&quot;.
             </p>
           </div>
         )}

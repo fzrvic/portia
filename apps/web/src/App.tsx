@@ -63,7 +63,7 @@ export function App() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
-  const [activeDatasetName, setActiveDatasetName] = useState<string>('No warehouse loaded');
+  const [activeDatasetName, setActiveDatasetName] = useState<string>('No dataset loaded');
   const [isLoadingDataset, setIsLoadingDataset] = useState(false);
   const [schemas, setSchemas] = useState<TableSchema[]>([]);
 
@@ -100,11 +100,11 @@ export function App() {
     if (typeof warehouseId === 'string') {
       setActiveDatasetId(warehouseId);
       const dataset = datasets.find((candidate) => candidate.id === warehouseId);
-      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : dataset?.name ?? 'Warehouse dataset');
+      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : dataset?.name ?? 'Dataset');
       return;
     }
     setActiveDatasetId('');
-    setActiveDatasetName('No warehouse loaded');
+    setActiveDatasetName('No dataset loaded');
   }, [warehouseDatasets]);
 
   // Load initial backend state.

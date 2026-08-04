@@ -42,9 +42,9 @@ export function RepositoryHeader({
                 {workspace.name}
               </span>
               <span className="h-1 w-1 rounded-full bg-slate-400" />
-              <span className="text-xs text-slate-500 font-mono">ELT/ETL Repository</span>
+              <span className="text-xs text-slate-500 font-mono">Files, Tables & Datasets</span>
             </div>
-            <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">Data Repository Management</h1>
+            <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">Data Repository</h1>
           </div>
         </div>
 
@@ -54,7 +54,7 @@ export function RepositoryHeader({
             onClick={onRefresh}
             disabled={isRefreshing}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition disabled:opacity-50 cursor-pointer"
-            title="Refresh repository assets and lake state"
+            title="Refresh files and tables"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-cyan-600' : 'text-slate-400'}`} />
             Refresh
@@ -74,22 +74,22 @@ export function RepositoryHeader({
         {/* Metric 1: Raw Assets */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-cyan-400 shadow-xs">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium uppercase tracking-wider">Raw Storage</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Raw Files</span>
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600">
               <HardDrive className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-slate-900 font-mono">{rawAssets.length}</span>
-            <span className="text-xs font-medium text-cyan-700 font-mono">Immutable Assets</span>
+            <span className="text-xs font-medium text-cyan-700 font-mono">Files</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 truncate">CSV, Parquet, SQLite & ZIP archives</p>
         </div>
 
-        {/* Metric 2: DuckLake Tables */}
+        {/* Metric 2: Tables */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-violet-400 shadow-xs">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium uppercase tracking-wider">DuckLake Staging</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Tables</span>
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
               <Layers className="h-3.5 w-3.5" />
             </div>
@@ -98,22 +98,22 @@ export function RepositoryHeader({
             <span className="text-2xl font-bold text-slate-900 font-mono">{lakeTables.length}</span>
             <span className="text-xs font-medium text-violet-700 font-mono">{totalLakeRows.toLocaleString()} rows</span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 truncate">Parquet-backed query staging tables</p>
+          <p className="mt-1 text-[11px] text-slate-500 truncate">Imported tables ready to query</p>
         </div>
 
-        {/* Metric 3: Warehouse Datasets */}
+        {/* Metric 3: Datasets */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-emerald-400 shadow-xs">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium uppercase tracking-wider">Warehouse Datasets</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Datasets</span>
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
               <Database className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-slate-900 font-mono">{warehouseDatasets.length}</span>
-            <span className="text-xs font-medium text-emerald-700 font-mono">Reusable Serving</span>
+            <span className="text-xs font-medium text-emerald-700 font-mono">Ready to load</span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 truncate">Pre-configured analytical database bundles</p>
+          <p className="mt-1 text-[11px] text-slate-500 truncate">Groups of tables ready to use</p>
         </div>
 
         {/* Metric 4: Active Remote Target Environment */}
@@ -141,7 +141,7 @@ export function RepositoryHeader({
       </div>
 
       {/* Interactive Pipeline Navigation Bar */}
-      <nav className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3" aria-label="Pipeline Navigation">
+      <nav className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3" aria-label="Repository navigation">
         <button
           type="button"
           onClick={() => onTabChange('all')}
@@ -152,7 +152,7 @@ export function RepositoryHeader({
           }`}
         >
           <Sparkles className="h-3.5 w-3.5 text-cyan-600" />
-          Full Pipeline View
+          All
         </button>
         <button
           type="button"
@@ -164,7 +164,7 @@ export function RepositoryHeader({
           }`}
         >
           <HardDrive className="h-3.5 w-3.5 text-cyan-600" />
-          1. Raw Uploads ({rawAssets.length})
+          1. Raw Files ({rawAssets.length})
         </button>
         <button
           type="button"
@@ -176,7 +176,7 @@ export function RepositoryHeader({
           }`}
         >
           <Cpu className="h-3.5 w-3.5 text-violet-600" />
-          Kaggle Cloud Import
+          Kaggle
         </button>
         <button
           type="button"
@@ -188,7 +188,7 @@ export function RepositoryHeader({
           }`}
         >
           <Layers className="h-3.5 w-3.5 text-violet-600" />
-          2. DuckLake Imports ({lakeTables.length})
+          2. Tables ({lakeTables.length})
         </button>
         <button
           type="button"
@@ -200,7 +200,7 @@ export function RepositoryHeader({
           }`}
         >
           <Database className="h-3.5 w-3.5 text-emerald-600" />
-          3. Warehouse Datasets ({warehouseDatasets.length})
+          3. Datasets ({warehouseDatasets.length})
         </button>
       </nav>
     </div>

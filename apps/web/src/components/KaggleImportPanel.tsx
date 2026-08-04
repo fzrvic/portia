@@ -106,7 +106,7 @@ export function KaggleImportPanel({ onSearch, onStart, onGetJob, onCompleted }: 
         <CloudDownload className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Import from Kaggle</h3>
-          <p className="mt-1 text-xs text-slate-600">Search dataset titles to import CSV, Parquet, JSONL, SQLite, or ZIP archives directly into raw storage.</p>
+          <p className="mt-1 text-xs text-slate-600">Search dataset titles to add CSV, Parquet, JSONL, SQLite, or ZIP files.</p>
         </div>
       </div>
 

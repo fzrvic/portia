@@ -143,10 +143,7 @@ export function RawIngestionSection({
             1
           </span>
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              Raw Data Storage & Ingestion
-              <span className="rounded bg-cyan-100 px-2 py-0.5 text-[11px] font-mono text-cyan-700 font-medium">Immutable</span>
-            </h2>
+            <h2 className="text-base font-bold text-slate-900">Raw Files</h2>
             <p className="text-xs text-slate-500">
               Upload local CSV, Parquet, SQLite, JSONL, or ZIP archives for <strong className="text-slate-700 font-mono">{workspace.name}</strong>, or search and import directly from Kaggle.
             </p>
@@ -220,7 +217,7 @@ export function RawIngestionSection({
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-800">
-                    Drag & Drop your raw data file here, or <span className="text-cyan-600 underline">browse</span>
+                    Drag & Drop a file here, or <span className="text-cyan-600 underline">browse</span>
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
                     Supports <strong className="text-slate-700 font-mono">.csv, .parquet, .jsonl, .sqlite, .db, .zip</strong>
@@ -233,7 +230,7 @@ export function RawIngestionSection({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
-                Asset Display Name
+                File Name
               </label>
               <input
                 type="text"
@@ -251,7 +248,7 @@ export function RawIngestionSection({
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="e.g. Raw transactions exported from production"
+                placeholder="e.g. Transactions exported from production"
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
               />
             </div>
@@ -264,7 +261,7 @@ export function RawIngestionSection({
               className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-cyan-600 px-5 text-xs font-semibold text-white transition hover:bg-cyan-500 disabled:opacity-50 cursor-pointer shadow-xs"
             >
               {busy === 'upload' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
-              Store Raw Asset
+              Upload
             </button>
           </div>
         </form>
@@ -285,7 +282,7 @@ export function RawIngestionSection({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <HardDrive className="h-4 w-4 text-cyan-600" />
-            <h3 className="text-sm font-semibold text-slate-900">Raw Assets Catalog</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Files</h3>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-mono text-slate-600 border border-slate-200">
               {filteredAssets.length}
             </span>
@@ -298,7 +295,7 @@ export function RawIngestionSection({
               type="text"
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Filter raw assets..."
+              placeholder="Filter files..."
               className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-cyan-500"
             />
           </div>
@@ -355,7 +352,7 @@ export function RawIngestionSection({
                     disabled={busy !== null}
                     onClick={() => onDeleteAsset(asset.id, asset.name)}
                     className="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 transition disabled:opacity-50 cursor-pointer"
-                    title="Delete Raw Asset"
+                    title="Delete File"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -367,7 +364,7 @@ export function RawIngestionSection({
           {filteredAssets.length === 0 && (
             <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center bg-slate-50">
               <HardDrive className="mx-auto h-8 w-8 text-slate-400" />
-              <p className="mt-2 text-xs text-slate-600">No raw assets match your search.</p>
+              <p className="mt-2 text-xs text-slate-600">No files match your search.</p>
               <p className="text-[11px] text-slate-500 mt-0.5">Upload a file or import from Kaggle above to get started.</p>
             </div>
           )}
@@ -382,11 +379,11 @@ export function RawIngestionSection({
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-cyan-600" />
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Extracted Files Inspector & DuckLake Staging Options
+                  Files to Import
                 </h3>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Select extracted files to convert into DuckLake staging tables. You can customize target table names below.
+                Select files to import as tables. You can customize table names below.
               </p>
             </div>
 
@@ -461,7 +458,7 @@ export function RawIngestionSection({
 
           <div className="flex items-center justify-between border-t border-cyan-200 pt-3">
             <span className="text-xs text-slate-600 font-mono">
-              {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} selected for lake staging
+              {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} selected
             </span>
 
             <button
@@ -471,7 +468,7 @@ export function RawIngestionSection({
               className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50 cursor-pointer shadow-xs"
             >
               {busy === 'lake' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-              Import Selected to DuckLake Staging ({selectedFiles.length})
+              Import
             </button>
           </div>
         </div>
