@@ -9,7 +9,8 @@ An interactive SQL workbench for exploring sample databases. The React client pr
 | `apps/web` | React 19, TypeScript, Vite, Monaco | The browser UI, async query-job client, and SSE history subscriber. |
 | `apps/api` | Rust, Axum, SQLx, SQLite, DuckDB | Remote-environment API, read-only query scheduler, database migrations, and SSE job events. |
 | `apps/api/migrations` | PostgreSQL SQL | Schema for users, workspaces, engines, storage, environments, datasets, and query executions. |
-| `docker-compose.yml` | Docker Compose, PostgreSQL 16 | Local PostgreSQL plus production-style API and static-web containers. |
+| `docker-compose.yml` | Docker Compose, PostgreSQL 16, RustFS | Local PostgreSQL, RustFS S3 compatible storage, API and static-web containers. |
+
 
 The API seeds a development user, a default workspace, and DuckDB/SQLite data environments on its first connection to an empty PostgreSQL database.
 
