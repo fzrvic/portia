@@ -21,8 +21,9 @@ import {
   cancelQueryJob,
   fetchWarehouseDatasets,
   loadWarehouseDataset,
+  waitForWarehouseLoadJob,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema, WarehouseDataset, WarehouseLoad } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema, WarehouseDataset } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -263,13 +264,10 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
-  const handleWarehouseLoaded = async (load: WarehouseLoad) => {
+  const handleWarehouseLoaded = async () => {
     if (!activeEnvironment || !activeWorkspace) return;
     const refreshed = await fetchDataEnvironments(activeWorkspace.id);
-    const updatedEnvironment = refreshed.find((environment) => environment.id === activeEnvironment.id) ?? {
-      ...activeEnvironment,
-      config: { ...activeEnvironment.config, db_path: load.file_path, active_warehouse_dataset_id: load.warehouse_dataset_id, active_warehouse_load_id: load.id },
-    };
+    const updatedEnvironment = refreshed.find((environment) => environment.id === activeEnvironment.id) ?? activeEnvironment;
     setActiveEnvironment(updatedEnvironment);
     setEnvironments(refreshed);
     syncActiveDataset(updatedEnvironment);
@@ -283,7 +281,9 @@ export function App() {
     setDatasetLoadingMsg(`DataLoader: Loading '${dataset.name}' into the selected backend environment...`);
     try {
       if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
-      await handleWarehouseLoaded(await loadWarehouseDataset(activeWorkspace.id, activeEnvironment.id, dataset.id));
+      const job = await loadWarehouseDataset(activeWorkspace.id, activeEnvironment.id, dataset.id);
+      await waitForWarehouseLoadJob(activeWorkspace.id, activeEnvironment.id, job.id);
+      await handleWarehouseLoaded();
     } catch (error) {
       setActiveDatasetId(previousDataset.id);
       setActiveDatasetName(previousDataset.name);

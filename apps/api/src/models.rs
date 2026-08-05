@@ -125,6 +125,36 @@ pub struct WarehouseLoad {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct LakeImportJob {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub workflow_id: String,
+    pub raw_file_ids: serde_json::Value,
+    pub table_names: serde_json::Value,
+    pub created_table_ids: serde_json::Value,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct WarehouseLoadJob {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub environment_id: Uuid,
+    pub warehouse_dataset_id: Uuid,
+    pub workflow_id: String,
+    pub status: String,
+    pub load_id: Option<Uuid>,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct QueryExecution {
     pub id: Uuid,
     pub workspace_id: Uuid,

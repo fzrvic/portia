@@ -5,4 +5,5 @@ pub mod execution;
 pub mod kaggle;
 pub mod repository;
 pub mod sql_engine;
+pub mod temporal_client;
 pub mod workspace;

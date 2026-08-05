@@ -2,7 +2,6 @@ use std::{
     env,
     io::Read,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use chrono::Utc;
@@ -10,10 +9,7 @@ use futures_util::StreamExt;
 use reqwest::{Client, Url};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tokio::{
-    io::AsyncWriteExt,
-    sync::{mpsc, Semaphore},
-};
+use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
@@ -21,8 +17,6 @@ use crate::{
     services::repository,
 };
 
-const QUEUE_CAPACITY: usize = 32;
-const MAX_CONCURRENT_IMPORTS: usize = 1;
 const SEARCH_LIMIT: usize = 10;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -31,11 +25,10 @@ pub struct KaggleImportManager {
     pool: PgPool,
     client: Option<KaggleClient>,
     max_bytes: u64,
-    queue: mpsc::Sender<Uuid>,
 }
 
 #[derive(Clone)]
-struct KaggleClient {
+pub struct KaggleClient {
     http: Client,
     api_url: Url,
     token: String,
@@ -49,15 +42,11 @@ struct KaggleAsset {
 
 impl KaggleImportManager {
     pub fn new(pool: PgPool) -> Self {
-        let (queue, receiver) = mpsc::channel(QUEUE_CAPACITY);
-        let manager = Self {
+        Self {
             pool,
             client: KaggleClient::from_env(),
             max_bytes: configured_max_bytes(),
-            queue,
-        };
-        manager.start_dispatcher(receiver);
-        manager
+        }
     }
 
     pub fn configured(&self) -> bool {
@@ -105,13 +94,6 @@ impl KaggleImportManager {
         .await
         .map_err(|error| error.to_string())?;
 
-        if self.queue.try_send(job.id).is_err() {
-            let _ = sqlx::query("DELETE FROM dataset_import_jobs WHERE id = $1")
-                .bind(job.id)
-                .execute(&self.pool)
-                .await;
-            return Err("Kaggle import queue is full; try again shortly".to_string());
-        }
         Ok(job)
     }
 
@@ -130,20 +112,7 @@ impl KaggleImportManager {
     }
 
     pub async fn recover(&self) -> Result<usize, sqlx::Error> {
-        let interrupted = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM dataset_import_jobs WHERE status IN ('QUEUED', 'RUNNING')",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        for id in &interrupted {
-            cleanup_temporary_files(*id).await;
-        }
-        sqlx::query(
-            "UPDATE dataset_import_jobs SET status = 'FAILED', completed_at = NOW(), error_message = 'Import interrupted by API restart' WHERE status IN ('QUEUED', 'RUNNING')",
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(interrupted.len())
+        Ok(0)
     }
 
     fn client(&self) -> Result<&KaggleClient, String> {
@@ -153,45 +122,17 @@ impl KaggleImportManager {
         })
     }
 
-    fn start_dispatcher(&self, mut receiver: mpsc::Receiver<Uuid>) {
-        let manager = self.clone();
-        tokio::spawn(async move {
-            let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_IMPORTS));
-            while let Some(job_id) = receiver.recv().await {
-                let Ok(permit) = semaphore.clone().acquire_owned().await else {
-                    break;
-                };
-                let manager = manager.clone();
-                tokio::spawn(async move {
-                    manager.run(job_id).await;
-                    drop(permit);
-                });
-            }
-        });
-    }
-
-    async fn run(&self, job_id: Uuid) {
-        if let Err(error) = self.run_inner(job_id).await {
-            cleanup_temporary_files(job_id).await;
-            let _ = sqlx::query(
-                "UPDATE dataset_import_jobs SET status = 'FAILED', completed_at = NOW(), error_message = $2 WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')",
-            )
-            .bind(job_id)
-            .bind(error)
-            .execute(&self.pool)
-            .await;
-        }
-    }
-
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
         let job = sqlx::query_as::<_, DatasetImportJob>(
-            "UPDATE dataset_import_jobs SET status = 'RUNNING', started_at = NOW(), error_message = NULL, bytes_downloaded = 0 WHERE id = $1 AND status = 'QUEUED' RETURNING *",
+            "UPDATE dataset_import_jobs SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), completed_at = NULL, error_message = NULL, bytes_downloaded = 0 WHERE id = $1 AND status <> 'COMPLETED' RETURNING *",
         )
         .bind(job_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "Kaggle import job is not queued".to_string())?;
+        .map_err(|error| error.to_string())?;
+        let Some(job) = job else {
+            return Ok(());
+        };
 
         let client = self.client()?;
         let temporary = temporary_path(job.id);
@@ -201,20 +142,6 @@ impl KaggleImportManager {
                 &job.file_name,
                 &temporary,
                 job.max_bytes as u64,
-                |bytes| {
-                    let pool = self.pool.clone();
-                    async move {
-                        sqlx::query(
-                            "UPDATE dataset_import_jobs SET bytes_downloaded = $2 WHERE id = $1",
-                        )
-                        .bind(job_id)
-                        .bind(bytes as i64)
-                        .execute(&pool)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                        Ok(())
-                    }
-                },
             )
             .await?;
 
@@ -247,7 +174,10 @@ impl KaggleImportManager {
                 .await
                 .map_err(|error| error.to_string())??;
         if files.is_empty() {
-            return Err("No supported data files (CSV, Parquet, JSONL, SQLite) found in Kaggle asset".to_string());
+            return Err(
+                "No supported data files (CSV, Parquet, JSONL, SQLite) found in Kaggle asset"
+                    .to_string(),
+            );
         }
         let mut source_metadata = job.source_metadata.clone();
         if archive {
@@ -272,8 +202,28 @@ impl KaggleImportManager {
     }
 }
 
+/// Execute one persisted import job from a Temporal activity. The job row is the
+/// durable input, so retries do not depend on process-local queue state.
+pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
+    let manager = KaggleImportManager::new(pool.clone());
+    match manager.run_inner(job_id).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            cleanup_temporary_files(job_id).await;
+            let _ = sqlx::query(
+                "UPDATE dataset_import_jobs SET status = 'FAILED', completed_at = NOW(), error_message = $2 WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')",
+            )
+            .bind(job_id)
+            .bind(&error)
+            .execute(pool)
+            .await;
+            Err(error)
+        }
+    }
+}
+
 impl KaggleClient {
-    fn from_env() -> Option<Self> {
+    pub fn from_env() -> Option<Self> {
         let token = env::var("KAGGLE_API_TOKEN").ok()?.trim().to_string();
         if token.is_empty() {
             return None;
@@ -290,6 +240,11 @@ impl KaggleClient {
             api_url,
             token,
         })
+    }
+
+    pub fn from_env_or_err() -> Result<Self, String> {
+        Self::from_env()
+            .ok_or_else(|| "Kaggle API token is not configured on the worker instance".to_string())
     }
 
     async fn search(&self, title: &str) -> Result<Vec<KaggleSearchResult>, String> {
@@ -384,18 +339,13 @@ impl KaggleClient {
         Ok(importable_files(&response))
     }
 
-    async fn download<F, Fut>(
+    pub async fn download(
         &self,
         dataset_ref: &str,
         file_name: &str,
         target: &PathBuf,
         max_bytes: u64,
-        mut progress: F,
-    ) -> Result<(), String>
-    where
-        F: FnMut(u64) -> Fut,
-        Fut: std::future::Future<Output = Result<(), String>>,
-    {
+    ) -> Result<(), String> {
         let response = self
             .request(&format!("datasets/download/{dataset_ref}"))
             .query(&[("filename", file_name)])
@@ -424,7 +374,6 @@ impl KaggleClient {
             .map_err(|error| error.to_string())?;
         let mut stream = response.bytes_stream();
         let mut bytes = 0_u64;
-        let mut next_progress = 1024 * 1024;
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(kaggle_error)?;
             bytes = bytes.saturating_add(chunk.len() as u64);
@@ -438,13 +387,8 @@ impl KaggleClient {
                 .write_all(&chunk)
                 .await
                 .map_err(|error| error.to_string())?;
-            if bytes >= next_progress {
-                progress(bytes).await?;
-                next_progress = bytes.saturating_add(1024 * 1024);
-            }
         }
-        output.flush().await.map_err(|error| error.to_string())?;
-        progress(bytes).await
+        output.flush().await.map_err(|error| error.to_string())
     }
 
     fn request(&self, path: &str) -> reqwest::RequestBuilder {
@@ -462,7 +406,7 @@ fn configured_max_bytes() -> u64 {
         .unwrap_or(DEFAULT_MAX_BYTES)
 }
 
-fn temporary_path(job_id: Uuid) -> PathBuf {
+pub fn temporary_path(job_id: Uuid) -> PathBuf {
     PathBuf::from(format!(
         "./data/env_storage/repository/{job_id}.kaggle.part"
     ))
@@ -506,13 +450,11 @@ fn validate_dataset_ref(dataset_ref: &str) -> Result<(), String> {
     }
 }
 
-
-
 fn is_zip_name(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".zip")
 }
 
-fn is_zip_download(path: &Path) -> Result<bool, String> {
+pub fn is_zip_download(path: &Path) -> Result<bool, String> {
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let mut signature = [0_u8; 4];
     match file.read_exact(&mut signature) {
@@ -525,11 +467,20 @@ fn is_zip_download(path: &Path) -> Result<bool, String> {
     }
 }
 
+fn is_sqlite_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".sqlite", ".sqlite3", ".db"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+}
+
 fn is_importable_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".csv", ".jsonl", ".ndjson", ".parquet", ".sqlite", ".sqlite3", ".db", ".zip"]
-        .iter()
-        .any(|extension| lower.ends_with(&**extension))
+    [
+        ".csv", ".jsonl", ".ndjson", ".parquet", ".sqlite", ".sqlite3", ".db", ".zip",
+    ]
+    .iter()
+    .any(|extension| lower.ends_with(&**extension))
 }
 
 fn importable_files(value: &Value) -> Vec<KaggleFile> {
@@ -585,12 +536,12 @@ fn kaggle_error(error: reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use super::{
         importable_files, is_importable_name, is_sqlite_name, is_zip_download, source_key,
         validate_dataset_ref,
     };
     use serde_json::json;
+    use std::io::Write;
 
     #[test]
     fn accepts_broad_dataset_file_formats_and_safe_refs() {

@@ -98,6 +98,36 @@ export interface WarehouseLoad {
   created_at: string;
 }
 
+export type BackgroundJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+export interface LakeImportJob {
+  id: string;
+  workspace_id: string;
+  workflow_id: string;
+  raw_file_ids: string[];
+  table_names: Record<string, string>;
+  created_table_ids: string[];
+  status: BackgroundJobStatus;
+  error_message?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface WarehouseLoadJob {
+  id: string;
+  workspace_id: string;
+  environment_id: string;
+  warehouse_dataset_id: string;
+  workflow_id: string;
+  status: BackgroundJobStatus;
+  load_id?: string;
+  error_message?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
 export interface KaggleFile {
   name: string;
   sizeBytes?: number;
@@ -273,11 +303,17 @@ export async function fetchLakeTables(workspaceId: string): Promise<LakeTable[]>
   return res.json();
 }
 
-export async function importLakeFiles(workspaceId: string, rawFileIds: string[], tableNames: Record<string, string> = {}): Promise<LakeTable[]> {
+export async function importLakeFiles(workspaceId: string, rawFileIds: string[], tableNames: Record<string, string> = {}): Promise<LakeImportJob> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/imports`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw_file_ids: rawFileIds, table_names: tableNames }),
   });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function fetchLakeImportJob(workspaceId: string, jobId: string): Promise<LakeImportJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/imports/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -307,11 +343,33 @@ export async function deleteWarehouseDataset(workspaceId: string, datasetId: str
   if (!res.ok) throw new Error(await res.text());
 }
 
-export async function loadWarehouseDataset(workspaceId: string, environmentId: string, datasetId: string): Promise<WarehouseLoad> {
+export async function loadWarehouseDataset(workspaceId: string, environmentId: string, datasetId: string): Promise<WarehouseLoadJob> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouse-datasets/${datasetId}/load`, { method: 'POST' });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+export async function fetchWarehouseLoadJob(workspaceId: string, environmentId: string, jobId: string): Promise<WarehouseLoadJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouse-load-jobs/${jobId}`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+async function waitForBackgroundJob<T extends { status: BackgroundJobStatus; error_message?: string }>(fetchJob: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 900; attempt += 1) {
+    const job = await fetchJob();
+    if (job.status === 'COMPLETED') return job;
+    if (job.status === 'FAILED' || job.status === 'CANCELLED') throw new Error(job.error_message || `Job ${job.status.toLowerCase()}`);
+    await new Promise((resolve) => window.setTimeout(resolve, 1000));
+  }
+  throw new Error('Background job did not finish within 15 minutes');
+}
+
+export const waitForLakeImportJob = (workspaceId: string, jobId: string) =>
+  waitForBackgroundJob(() => fetchLakeImportJob(workspaceId, jobId));
+
+export const waitForWarehouseLoadJob = (workspaceId: string, environmentId: string, jobId: string) =>
+  waitForBackgroundJob(() => fetchWarehouseLoadJob(workspaceId, environmentId, jobId));
 
 export async function importBundledDataset(
   workspaceId: string,

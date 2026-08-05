@@ -2,6 +2,7 @@ mod models;
 mod routes;
 mod services;
 mod storage;
+mod workflows;
 
 use std::{env, sync::Arc};
 
@@ -10,11 +11,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use services::execution::JobManager;
 use services::kaggle::KaggleImportManager;
+use services::temporal_client::TemporalClient;
 
 pub struct AppState {
     pub pool: PgPool,
     pub jobs: JobManager,
     pub kaggle_imports: KaggleImportManager,
+    pub temporal: TemporalClient,
 }
 
 #[tokio::main]
@@ -64,10 +67,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         println!("ℹ️ Kaggle dataset import is disabled; set KAGGLE_API_TOKEN to enable it");
     }
+
+    let temporal_url = env::var("TEMPORAL_ADDRESS")
+        .or_else(|_| env::var("TEMPORAL_URL"))
+        .unwrap_or_else(|_| "http://localhost:7233".to_string());
+    let temporal_namespace =
+        env::var("TEMPORAL_NAMESPACE").unwrap_or_else(|_| "default".to_string());
+    let temporal = TemporalClient::connect(&temporal_url, &temporal_namespace)
+        .await
+        .map_err(|error| std::io::Error::other(format!("Temporal connection failed: {error}")))?;
+    println!("🌀 Connected to Temporal.io workflow engine at {temporal_url} in namespace {temporal_namespace}");
+
     let app = routes::router(Arc::new(AppState {
         pool,
         jobs,
         kaggle_imports,
+        temporal,
     }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");

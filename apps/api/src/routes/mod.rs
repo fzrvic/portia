@@ -86,6 +86,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(repository::import_lake),
         )
         .route(
+            "/api/workspaces/:id/repository/lake/imports/:job_id",
+            get(repository::get_lake_import),
+        )
+        .route(
             "/api/workspaces/:id/repository/lake/tables/:table_id",
             axum::routing::delete(repository::delete_lake),
         )
@@ -100,6 +104,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/workspaces/:id/environments/:env_id/warehouse-datasets/:dataset_id/load",
             post(repository::load_warehouse_dataset),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/warehouse-load-jobs/:job_id",
+            get(repository::get_warehouse_load_job),
         )
         .route(
             "/api/workspaces/:id/environments",

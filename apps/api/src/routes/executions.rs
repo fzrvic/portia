@@ -34,11 +34,12 @@ pub async fn get(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<QueryExecution>> {
-    execution::get(&state.pool, workspace_id, job_id)
+    let job = execution::get(&state.pool, workspace_id, job_id)
         .await
         .map_err(internal_error)?
-        .map(Json)
-        .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))
+        .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))?;
+
+    Ok(Json(job))
 }
 
 pub async fn result(
@@ -88,6 +89,9 @@ pub async fn cancel(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<QueryExecution>> {
+    let workflow_id = format!("query-execution-{job_id}");
+    let _ = state.temporal.cancel_workflow(&workflow_id).await;
+
     state
         .jobs
         .cancel(workspace_id, job_id)

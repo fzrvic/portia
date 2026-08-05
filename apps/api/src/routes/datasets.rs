@@ -273,6 +273,26 @@ pub async fn create_kaggle_import(
         )
         .await
         .map_err(kaggle_error)?;
+
+    let input = crate::workflows::kaggle_import::KaggleImportInput {
+        workspace_id,
+        job_id: job.id,
+        dataset_ref: job.dataset_ref.clone(),
+        file_name: job.file_name.clone(),
+        display_name: job.display_name.clone(),
+        description: job.description.clone(),
+        source_metadata: job.source_metadata.clone(),
+        max_bytes: job.max_bytes as u64,
+    };
+    if let Err(error) = state.temporal.start_kaggle_import(input).await {
+        sqlx::query("UPDATE dataset_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
+            .bind(job.id).bind(&error).execute(&state.pool).await.map_err(internal_error)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start Kaggle import: {error}"),
+        ));
+    }
+
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
@@ -280,16 +300,17 @@ pub async fn get_kaggle_import(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<DatasetImportJob>> {
-    state
+    let job = state
         .kaggle_imports
         .get(workspace_id, job_id)
         .await
         .map_err(internal_error)?
-        .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,
             "Kaggle import job not found".to_string(),
-        ))
+        ))?;
+
+    Ok(Json(job))
 }
 
 pub async fn update(

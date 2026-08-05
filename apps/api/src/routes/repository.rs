@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::ApiResult;
 use crate::{
     models::{
-        CreateLakeImportReq, CreateWarehouseDatasetReq, LakeTable, RawAsset, RawFile,
-        WarehouseDataset, WarehouseLoad,
+        CreateLakeImportReq, CreateWarehouseDatasetReq, LakeImportJob, LakeTable, RawAsset,
+        RawFile, WarehouseDataset, WarehouseLoad, WarehouseLoadJob,
     },
     services::{environment, repository},
     AppState,
@@ -160,7 +160,7 @@ pub async fn import_lake(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateLakeImportReq>,
-) -> ApiResult<Json<Vec<LakeTable>>> {
+) -> ApiResult<(StatusCode, Json<LakeImportJob>)> {
     if payload.raw_file_ids.is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -174,7 +174,7 @@ pub async fn import_lake(
             "A selected raw file was not found".to_string(),
         ));
     }
-    let mut inserted = Vec::new();
+    let mut table_names = std::collections::HashMap::new();
     for file in files {
         let default_name = std::path::Path::new(&file.relative_path)
             .file_stem()
@@ -188,20 +188,47 @@ pub async fn import_lake(
                 .cloned()
                 .unwrap_or(default_name),
         )?;
-        let imported = tokio::task::spawn_blocking({
-            let file = file.clone();
-            move || repository::import_file(workspace_id, &file, &requested_name)
-        })
-        .await
-        .map_err(|e| service(e.to_string()))?
-        .map_err(service)?;
-        for (name, row_count, schema_json, source_table_name) in imported {
-            let table = sqlx::query_as::<_, LakeTable>("INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *")
-                .bind(workspace_id).bind(file.id).bind(source_table_name).bind(name).bind(row_count).bind(schema_json).fetch_one(&state.pool).await.map_err(|e| if is_unique(&e) { (StatusCode::CONFLICT, "Lake table name already exists".to_string()) } else { internal(e) })?;
-            inserted.push(table);
-        }
+        table_names.insert(file.id, requested_name);
     }
-    Ok(Json(inserted))
+    let job_id = Uuid::new_v4();
+    let workflow_id = format!("lake-import-{job_id}");
+    let job = sqlx::query_as::<_, LakeImportJob>("INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) RETURNING *")
+        .bind(job_id).bind(workspace_id).bind(&workflow_id)
+        .bind(serde_json::to_value(&payload.raw_file_ids).map_err(|e| service(e.to_string()))?)
+        .bind(serde_json::to_value(table_names).map_err(|e| service(e.to_string()))?)
+        .fetch_one(&state.pool).await.map_err(internal)?;
+    let input = crate::workflows::lake_ingestion::LakeIngestionInput {
+        job_id,
+        workspace_id,
+    };
+    if let Err(error) = state.temporal.start_lake_ingestion(input).await {
+        sqlx::query("UPDATE lake_import_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1")
+            .bind(job_id).bind(&error).execute(&state.pool).await.map_err(internal)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start lake import: {error}"),
+        ));
+    }
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+pub async fn get_lake_import(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<LakeImportJob>> {
+    sqlx::query_as::<_, LakeImportJob>(
+        "SELECT * FROM lake_import_jobs WHERE id=$1 AND workspace_id=$2",
+    )
+    .bind(job_id)
+    .bind(workspace_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal)?
+    .map(Json)
+    .ok_or((
+        StatusCode::NOT_FOUND,
+        "Lake import job not found".to_string(),
+    ))
 }
 
 pub async fn delete_lake(
@@ -296,7 +323,7 @@ pub async fn delete_warehouse_dataset(
 pub async fn load_warehouse_dataset(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, environment_id, dataset_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> ApiResult<Json<WarehouseLoad>> {
+) -> ApiResult<(StatusCode, Json<WarehouseLoadJob>)> {
     let environment = environment::find(&state.pool, workspace_id, environment_id)
         .await
         .map_err(internal)?
@@ -321,31 +348,50 @@ pub async fn load_warehouse_dataset(
             "A lake table used by this warehouse dataset no longer exists".to_string(),
         ));
     }
-    let load_id = Uuid::new_v4();
-    let provider = environment.provider_type.clone();
-    let path = tokio::task::spawn_blocking({
-        let tables = tables.clone();
-        move || {
-            repository::build_warehouse(workspace_id, environment_id, load_id, &provider, &tables)
-        }
-    })
+    let job_id = Uuid::new_v4();
+    let workflow_id = format!("warehouse-load-{job_id}");
+    let job = sqlx::query_as::<_, WarehouseLoadJob>("INSERT INTO warehouse_load_jobs (id,workspace_id,environment_id,warehouse_dataset_id,workflow_id) VALUES ($1,$2,$3,$4,$5) RETURNING *")
+        .bind(job_id).bind(workspace_id).bind(environment_id).bind(dataset.id).bind(&workflow_id)
+        .fetch_one(&state.pool).await.map_err(internal)?;
+
+    let wf_input = crate::workflows::warehouse_load::WarehouseMaterializationInput {
+        job_id,
+        workspace_id,
+        environment_id: Some(environment_id),
+        snapshot_id: job_id,
+        provider_type: environment.provider_type.clone(),
+        dataset_id: dataset.id.to_string(),
+        lake_table_names: tables.iter().map(|t| t.name.clone()).collect(),
+    };
+    if let Err(error) = state.temporal.start_warehouse_load(wf_input).await {
+        sqlx::query("UPDATE warehouse_load_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1")
+            .bind(job_id).bind(&error).execute(&state.pool).await.map_err(internal)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start warehouse load: {error}"),
+        ));
+    }
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+pub async fn get_warehouse_load_job(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, environment_id, job_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<WarehouseLoadJob>> {
+    sqlx::query_as::<_, WarehouseLoadJob>(
+        "SELECT * FROM warehouse_load_jobs WHERE id=$1 AND workspace_id=$2 AND environment_id=$3",
+    )
+    .bind(job_id)
+    .bind(workspace_id)
+    .bind(environment_id)
+    .fetch_optional(&state.pool)
     .await
-    .map_err(|e| service(e.to_string()))?
-    .map_err(service)?;
-    let load = sqlx::query_as::<_, WarehouseLoad>("INSERT INTO warehouse_loads (id, warehouse_dataset_id, environment_id, provider_type, file_path) VALUES ($1, $2, $3, $4, $5) RETURNING *")
-        .bind(load_id).bind(dataset.id).bind(environment_id).bind(&environment.provider_type).bind(path.to_string_lossy().to_string()).fetch_one(&state.pool).await.map_err(internal)?;
-    let mut config = environment.config;
-    config["db_path"] = serde_json::json!(load.file_path);
-    config["active_warehouse_dataset_id"] = serde_json::json!(dataset.id);
-    config["active_warehouse_load_id"] = serde_json::json!(load.id);
-    config["active_warehouse_name"] = serde_json::json!(dataset.name);
-    sqlx::query("UPDATE data_environments SET config = $1 WHERE id = $2")
-        .bind(config)
-        .bind(environment_id)
-        .execute(&state.pool)
-        .await
-        .map_err(internal)?;
-    Ok(Json(load))
+    .map_err(internal)?
+    .map(Json)
+    .ok_or((
+        StatusCode::NOT_FOUND,
+        "Warehouse load job not found".to_string(),
+    ))
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {

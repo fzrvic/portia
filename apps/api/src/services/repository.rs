@@ -219,7 +219,7 @@ fn import_duckdb_file(
     let name = sql_name(name)?;
     connection
         .execute_batch(&format!(
-            "CREATE TABLE lake.main.{name} AS SELECT * FROM {function}({});",
+            "CREATE TABLE IF NOT EXISTS lake.main.{name} AS SELECT * FROM {function}({});",
             quote(&path.display().to_string())
         ))
         .map_err(|e| e.to_string())?;
@@ -259,7 +259,7 @@ fn import_sqlite(
         };
         let target_name = sql_name(&target_name)?;
         let source_name_quoted = format!("\"{}\"", source_name.replace('"', "\"\""));
-        connection.execute_batch(&format!("CREATE TABLE lake.main.{target_name} AS SELECT * FROM source.{source_name_quoted};")).map_err(|e| e.to_string())?;
+        connection.execute_batch(&format!("CREATE TABLE IF NOT EXISTS lake.main.{target_name} AS SELECT * FROM source.{source_name_quoted};")).map_err(|e| e.to_string())?;
         imported.push(table_details(connection, &target_name, Some(source_name))?);
     }
     connection
@@ -303,21 +303,19 @@ fn sql_name(name: &str) -> Result<String, String> {
         .ok_or_else(|| "Invalid lake table name".to_string())
 }
 
-pub fn build_warehouse(
+pub fn materialize_warehouse_snapshot(
     workspace_id: Uuid,
-    environment_id: Uuid,
-    snapshot_id: Uuid,
+    table_names: &[String],
     provider: &str,
-    tables: &[LakeTable],
-) -> Result<PathBuf, String> {
-    if tables.is_empty() {
+    target_path: &Path,
+) -> Result<(), String> {
+    if table_names.is_empty() {
         return Err("Select at least one lake table".to_string());
     }
-    let target = warehouse_path(environment_id, snapshot_id, provider)?;
-    if let Some(parent) = target.parent() {
+    if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let temporary = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let temporary = target_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
     attach_lake(&connection, workspace_id)?;
     match provider {
@@ -340,8 +338,8 @@ pub fn build_warehouse(
         }
         _ => return Err("Unsupported environment provider".to_string()),
     }
-    for table in tables {
-        let name = sql_name(&table.name)?;
+    for table_name in table_names {
+        let name = sql_name(table_name)?;
         connection
             .execute_batch(&format!(
                 "CREATE TABLE warehouse.main.{name} AS SELECT * FROM lake.main.{name};"
@@ -349,7 +347,20 @@ pub fn build_warehouse(
             .map_err(|e| e.to_string())?;
     }
     drop(connection);
-    fs::rename(&temporary, &target).map_err(|e| e.to_string())?;
+    fs::rename(&temporary, target_path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn build_warehouse(
+    workspace_id: Uuid,
+    environment_id: Uuid,
+    snapshot_id: Uuid,
+    provider: &str,
+    tables: &[LakeTable],
+) -> Result<PathBuf, String> {
+    let target = warehouse_path(environment_id, snapshot_id, provider)?;
+    let table_names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
+    materialize_warehouse_snapshot(workspace_id, &table_names, provider, &target)?;
     Ok(target)
 }
 

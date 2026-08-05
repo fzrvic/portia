@@ -16,7 +16,26 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dotenvy = "0.15"
 futures-util = "0.3"
+futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 zip = { version = "6.0", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
 duckdb = "~1.10505.0"
+temporalio-client = "=0.5.0"
+temporalio-common = "=0.5.0"
+temporalio-macros = "=0.5.0"
+temporalio-sdk = { version = "=0.5.0", default-features = false }
+temporalio-sdk-core = { version = "=0.5.0", default-features = false }
+temporalio-workflow = "=0.5.0"
+prost-wkt-types = "0.7"
+
+[profile.release.package.temporalio-protos]
+opt-level = 0
+
+[[bin]]
+name = "learnsql-api"
+path = "src/main.rs"
+
+[[bin]]
+name = "learnsql-worker"
+path = "src/bin/worker.rs"

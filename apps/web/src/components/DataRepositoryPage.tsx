@@ -8,6 +8,7 @@ import {
   deleteRawAsset,
   deleteWarehouseDataset,
   fetchKaggleImportJob,
+  waitForLakeImportJob,
   fetchLakeTables,
   fetchRawAssets,
   fetchRawFiles,
@@ -192,9 +193,10 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     await runAction(
       'import-lake',
       async () => {
-        const result = await importLakeFiles(workspace.id, selectedFiles);
+        const job = await importLakeFiles(workspace.id, selectedFiles);
+        const result = await waitForLakeImportJob(workspace.id, job.id);
         await refresh();
-        setMessage(`Imported ${result.length} table${result.length === 1 ? '' : 's'}.`);
+        setMessage(`Imported ${result.created_table_ids.length} table${result.created_table_ids.length === 1 ? '' : 's'}.`);
       },
       'Files imported as tables.'
     );

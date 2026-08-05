@@ -1,0 +1,30 @@
+pub mod activities;
+pub mod kaggle_import;
+pub mod lake_ingestion;
+pub mod query_execution;
+pub mod warehouse_load;
+
+pub const JOB_TASK_QUEUE: &str = "learnsql-jobs";
+
+use std::time::Duration;
+use temporalio_common::protos::temporal::api::common::v1::RetryPolicy;
+use temporalio_sdk::ActivityOptions;
+
+pub fn job_activity_options(heartbeat_seconds: u64, maximum_attempts: i32) -> ActivityOptions {
+    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(30 * 60))
+        .heartbeat_timeout(Duration::from_secs(heartbeat_seconds))
+        .retry_policy(RetryPolicy {
+            initial_interval: Some(prost_wkt_types::Duration {
+                seconds: 2,
+                nanos: 0,
+            }),
+            backoff_coefficient: 2.0,
+            maximum_interval: Some(prost_wkt_types::Duration {
+                seconds: 60,
+                nanos: 0,
+            }),
+            maximum_attempts,
+            non_retryable_error_types: Vec::new(),
+        })
+        .build()
+}

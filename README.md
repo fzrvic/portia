@@ -73,10 +73,10 @@ Set non-default ports or development credentials in `.env` before starting. The 
 
 1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
 2. Use the Data Repository page to place an immutable CSV, JSONL, Parquet, SQLite, or ZIP asset in **Raw**. Select discovered raw files to create DuckLake tables in **Lake**, then save selected lake tables as a reusable **Warehouse dataset** and load it into a DuckDB or SQLite environment.
-3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, executes it against the selected environment, and retains at most 1,000 result rows.
+3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, starts its Temporal workflow, and retains at most 1,000 result rows.
 4. The initiating browser polls the durable job and fetches its completed result. SSE broadcasts editor-job status changes to other clients viewing the workspace.
 
-The backend is the execution authority. Repository assets and warehouse databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. The persistent repository has `raw/`, `lake/`, and `warehouse/` subdirectories. Raw retains an uploaded archive plus extracted files; Lake uses a DuckLake catalog and Parquet data; Warehouse stores reusable dataset manifests and generates an immutable engine-specific `.duckdb` or `.sqlite` file each time one is loaded into an environment. Both engines execute read-only jobs in the API runtime; the browser only submits jobs and displays results. The current scheduler supports one API replica, two concurrent jobs, and a queue of 100. Do not add browser-side database execution or client-authored execution telemetry.
+The backend is the execution authority. Repository assets and warehouse databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. The persistent repository has `raw/`, `lake/`, and `warehouse/` subdirectories. Raw retains an uploaded archive plus extracted files; Lake uses a DuckLake catalog and Parquet data; Warehouse stores reusable dataset manifests and generates an immutable engine-specific `.duckdb` or `.sqlite` file each time one is loaded into an environment. Temporal durably schedules Kaggle imports, Raw-to-Lake imports, warehouse loads, and query executions on the `learnsql-jobs` task queue. The API only validates requests and starts workflows; the worker performs the database and file operations. The browser only submits jobs and displays results. Do not add browser-side database execution or client-authored execution telemetry.
 
 ### DuckLake extensions
 
@@ -86,7 +86,11 @@ The API image downloads the version-matched DuckLake and SQLite DuckDB extension
 
 Kaggle search and download run only in the API container. Set `KAGGLE_API_TOKEN` in an untracked `.env` file for local Compose or inject it with the production secret mechanism; never expose it to the browser or commit it. The current integration is intended for this single-user deployment. It searches the first 10 title matches and accepts direct `.sqlite`, `.sqlite3`, or `.db` files, plus `.zip` archives containing exactly one SQLite file. Kaggle downloads delivered as ZIPs are detected by their contents even when the selected source name is `.sqlite`. Each import requires an in-app license acknowledgement and becomes a raw repository asset; its SQLite tables are validated when the user explicitly imports that raw file into DuckLake.
 
-`KAGGLE_IMPORT_MAX_BYTES` controls the remote download limit and defaults to 1 GiB. Imports are durable background jobs with one concurrent worker. An API restart marks a running or queued Kaggle import as failed and removes its partial file; search again to retry. Imported datasets retain Kaggle source, file, version, and license metadata. Deleting the source still preserves copies already loaded into environments.
+`KAGGLE_IMPORT_MAX_BYTES` controls the remote download limit and defaults to 1 GiB. Imports are durable Temporal workflows with bounded retries and one concurrent Kaggle activity. An API restart does not interrupt an active import; the Temporal worker resumes it. Imported datasets retain Kaggle source, file, version, and license metadata. Deleting the source still preserves copies already loaded into environments.
+
+### Temporal jobs
+
+Compose starts the Temporal server, UI, API, and worker. The API and worker connect through `TEMPORAL_ADDRESS` (default `temporal:7233`) and use the `default` namespace unless `TEMPORAL_NAMESPACE` is set. Lake imports and warehouse loads return `202 Accepted` job resources; poll their `status` until `COMPLETED`, `FAILED`, or `CANCELLED`. Workflow IDs are deterministic (`kaggle-import-<job-id>`, `lake-import-<job-id>`, `warehouse-load-<job-id>`, and `query-execution-<execution-id>`), so a request cannot silently create a second execution for the same persisted job.
 
 ## API documentation
 

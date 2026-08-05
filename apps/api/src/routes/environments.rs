@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::{header::RETRY_AFTER, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
@@ -100,13 +100,31 @@ pub async fn query(
         .submit(workspace_id, &environment, payload.sql_text, purpose)
         .await;
     match job {
-        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
-        Err(SubmitError::QueueFull) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            [(RETRY_AFTER, "1")],
-            "Query queue is full; retry later",
-        )
-            .into_response(),
+        Ok(job) => {
+            let wf_input = crate::workflows::query_execution::QueryExecutionInput {
+                execution_id: job.id,
+                workspace_id,
+                environment_provider: environment.provider_type.clone(),
+                environment_db_path: environment
+                    .config
+                    .get("db_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                sql_text: job.sql_text.clone(),
+                purpose: job.purpose.clone(),
+            };
+            if let Err(error) = state.temporal.start_query_execution(wf_input).await {
+                let _ = sqlx::query("UPDATE query_executions SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
+                    .bind(job.id).bind(&error).execute(&state.pool).await;
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!("Unable to start query workflow: {error}"),
+                )
+                    .into_response();
+            }
+            (StatusCode::ACCEPTED, Json(job)).into_response()
+        }
         Err(SubmitError::Database(error)) => internal_error(error).into_response(),
     }
 }

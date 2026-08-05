@@ -40,12 +40,12 @@ paths:
     get:
       summary: List discovered supported files in a raw asset
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/AssetId'}]
-      responses: {'200': {description: Raw files, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawFile'}}}}}
+      responses: {'200': {description: Raw files, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawFile'}}}}}}
   /workspaces/{workspaceId}/repository/lake/tables:
     get:
       summary: List DuckLake tables and their raw-file lineage
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
-      responses: {'200': {description: Lake tables, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/LakeTable'}}}}}
+      responses: {'200': {description: Lake tables, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/LakeTable'}}}}}}
   /workspaces/{workspaceId}/repository/lake/imports:
     post:
       summary: Create DuckLake tables from selected raw files
@@ -60,7 +60,12 @@ paths:
               properties:
                 raw_file_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
                 table_names: {type: object, additionalProperties: {type: string}}
-      responses: {'200': {description: Created tables, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/LakeTable'}}}}}, '409': {description: Duplicate lake table name}}
+      responses: {'202': {description: Lake import workflow started, content: {application/json: {schema: {$ref: '#/components/schemas/LakeImportJob'}}}}, '409': {description: Duplicate lake table name}, '503': {description: Temporal workflow could not be started}}
+  /workspaces/{workspaceId}/repository/lake/imports/{jobId}:
+    get:
+      summary: Get a Raw-to-Lake import job
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/JobId'}]
+      responses: {'200': {description: Lake import job, content: {application/json: {schema: {$ref: '#/components/schemas/LakeImportJob'}}}}, '404': {description: Job not found}}
   /workspaces/{workspaceId}/repository/lake/tables/{tableId}:
     delete:
       summary: Delete a DuckLake table
@@ -70,7 +75,7 @@ paths:
     get:
       summary: List reusable warehouse datasets
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
-      responses: {'200': {description: Warehouse datasets, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseDataset'}}}}}
+      responses: {'200': {description: Warehouse datasets, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseDataset'}}}}}}
     post:
       summary: Save selected DuckLake tables as a reusable warehouse dataset
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
@@ -95,7 +100,12 @@ paths:
     post:
       summary: Build and activate an engine-specific warehouse file from a reusable dataset
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}, {$ref: '#/components/parameters/DatasetId'}]
-      responses: {'200': {description: Warehouse dataset loaded, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoad'}}}}}
+      responses: {'202': {description: Warehouse load workflow started, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoadJob'}}}}, '503': {description: Temporal workflow could not be started}}
+  /workspaces/{workspaceId}/environments/{environmentId}/warehouse-load-jobs/{jobId}:
+    get:
+      summary: Get a warehouse load job
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}, {$ref: '#/components/parameters/JobId'}]
+      responses: {'200': {description: Warehouse load job, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoadJob'}}}}, '404': {description: Job not found}}
 components:
   parameters:
     WorkspaceId: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -103,6 +113,7 @@ components:
     TableId: {name: tableId, in: path, required: true, schema: {type: string, format: uuid}}
     DatasetId: {name: datasetId, in: path, required: true, schema: {type: string, format: uuid}}
     EnvironmentId: {name: environmentId, in: path, required: true, schema: {type: string, format: uuid}}
+    JobId: {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
   responses:
     RawAssets:
       description: Raw assets
@@ -156,3 +167,36 @@ components:
         provider_type: {type: string, enum: [DUCKDB, SQLITE]}
         file_path: {type: string}
         created_at: {type: string, format: date-time}
+    LakeImportJob:
+      type: object
+      required: [id, workspace_id, workflow_id, raw_file_ids, table_names, created_table_ids, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        workflow_id: {type: string}
+        raw_file_ids: {type: array, items: {type: string, format: uuid}}
+        table_names: {type: object, additionalProperties: {type: string}}
+        created_table_ids: {type: array, items: {type: string, format: uuid}}
+        status: {$ref: '#/components/schemas/BackgroundJobStatus'}
+        error_message: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        completed_at: {type: [string, 'null'], format: date-time}
+    WarehouseLoadJob:
+      type: object
+      required: [id, workspace_id, environment_id, warehouse_dataset_id, workflow_id, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        environment_id: {type: string, format: uuid}
+        warehouse_dataset_id: {type: string, format: uuid}
+        workflow_id: {type: string}
+        status: {$ref: '#/components/schemas/BackgroundJobStatus'}
+        load_id: {type: [string, 'null'], format: uuid}
+        error_message: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        completed_at: {type: [string, 'null'], format: date-time}
+    BackgroundJobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED]
