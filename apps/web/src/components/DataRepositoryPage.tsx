@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { DataEnvironment, DatasetImportJob, KaggleSearchResult, LakeTable, RawAsset, RawFile, WarehouseDataset, Workspace } from '../services/api';
+import type { DataEnvironment, DatasetImportJob, KaggleSearchResult, LakeTable, RawAsset, RawFile, RepositoryDataset, Workspace } from '../services/api';
 import {
   createKaggleImportJob,
-  createWarehouseDataset,
+  createRepositoryDataset,
   deleteLakeTable,
   deleteRawAsset,
-  deleteWarehouseDataset,
+  deleteRepositoryDataset,
+  updateRepositoryDataset,
   fetchKaggleImportJob,
   waitForLakeImportJob,
   fetchLakeTables,
   fetchRawAssets,
   fetchRawFiles,
-  fetchWarehouseDatasets,
+  fetchRepositoryDatasets,
   importLakeFiles,
   searchKaggleDatasets,
   uploadRawAsset,
+  waitForDatasetReconciliationJob,
 } from '../services/api';
 
 import { RepositoryHeader } from './repository/RepositoryHeader';
@@ -35,7 +37,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
   const [assets, setAssets] = useState<RawAsset[]>([]);
   const [files, setFiles] = useState<RawFile[]>([]);
   const [lakeTables, setLakeTables] = useState<LakeTable[]>([]);
-  const [warehouseDatasets, setWarehouseDatasets] = useState<WarehouseDataset[]>([]);
+  const [warehouseDatasets, setWarehouseDatasets] = useState<RepositoryDataset[]>([]);
 
   // Selections
   const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       const [raw, lake, warehouse] = await Promise.all([
         fetchRawAssets(workspace.id),
         fetchLakeTables(workspace.id),
-        fetchWarehouseDatasets(workspace.id),
+        fetchRepositoryDatasets(workspace.id),
       ]);
       setAssets(raw);
       setLakeTables(lake);
@@ -99,15 +101,17 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       .catch((reason) => setError(String(reason)));
   }, [workspace.id, selectedAsset]);
 
-  const runAction = async (actionId: string, work: () => Promise<void>, successMessage: string) => {
+  const runAction = async (actionId: string, work: () => Promise<void>, successMessage: string): Promise<boolean> => {
     setBusy(actionId);
     setError(null);
     setMessage(null);
     try {
       await work();
       setMessage(successMessage);
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -227,10 +231,28 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     await runAction(
       'warehouse-create',
       async () => {
-        await createWarehouseDataset(workspace.id, name, tableIds, description);
+        const job = await createRepositoryDataset(workspace.id, name, tableIds, description);
+        await waitForDatasetReconciliationJob(workspace.id, job.id);
         await refresh();
       },
       `Dataset '${name}' created.`
+    );
+  };
+
+  const handleEditWarehouseDataset = async (
+    datasetId: string,
+    datasetName: string,
+    description: string,
+    tableIds: string[],
+  ): Promise<boolean> => {
+    return runAction(
+      `warehouse-edit-${datasetId}`,
+      async () => {
+        const job = await updateRepositoryDataset(workspace.id, datasetId, tableIds, description);
+        await waitForDatasetReconciliationJob(workspace.id, job.id);
+        await refresh();
+      },
+      `Dataset '${datasetName}' updated.`
     );
   };
 
@@ -244,7 +266,8 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
         await runAction(
           `warehouse-delete-${datasetId}`,
           async () => {
-            await deleteWarehouseDataset(workspace.id, datasetId);
+            const job = await deleteRepositoryDataset(workspace.id, datasetId);
+            await waitForDatasetReconciliationJob(workspace.id, job.id);
             await refresh();
           },
           `Dataset '${datasetName}' deleted.`
@@ -346,7 +369,9 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
               lakeTables={lakeTables}
               activeEnvironment={activeEnvironment}
               busy={busy}
+              error={error}
               onCreateDataset={handleCreateWarehouseDataset}
+              onEditDataset={handleEditWarehouseDataset}
               onDeleteDataset={handleDeleteWarehouseDatasetPrompt}
             />
           </div>
@@ -397,7 +422,9 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             lakeTables={lakeTables}
             activeEnvironment={activeEnvironment}
             busy={busy}
+            error={error}
             onCreateDataset={handleCreateWarehouseDataset}
+            onEditDataset={handleEditWarehouseDataset}
             onDeleteDataset={handleDeleteWarehouseDatasetPrompt}
           />
         )}

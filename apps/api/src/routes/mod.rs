@@ -62,10 +62,6 @@ pub fn router(state: Arc<AppState>) -> Router {
             patch(datasets::update).delete(datasets::delete),
         )
         .route(
-            "/api/workspaces/:id/datasets/:dataset_id/load-into/:environment_id",
-            post(datasets::load_into_environment),
-        )
-        .route(
             "/api/workspaces/:id/repository/raw",
             get(repository::list_raw).post(repository::upload_raw),
         )
@@ -99,7 +95,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/workspaces/:id/repository/datasets/:dataset_id",
-            patch(repository::update_repository_dataset).delete(repository::delete_repository_dataset),
+            patch(repository::update_repository_dataset)
+                .delete(repository::delete_repository_dataset),
         )
         .route(
             "/api/workspaces/:id/repository/dataset-jobs/:job_id",
@@ -112,10 +109,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/workspaces/:id/environments/:env_id/schema",
             get(environments::schema),
-        )
-        .route(
-            "/api/workspaces/:id/environments/:env_id/load-dataset",
-            post(environments::load_dataset),
         )
         .route(
             "/api/workspaces/:id/environments/:env_id/query",

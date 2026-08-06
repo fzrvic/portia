@@ -6,7 +6,6 @@ import { ResultsViewer } from './components/ResultsViewer';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
 import { EnvironmentSelectorModal } from './components/EnvironmentSelectorModal';
-import { DatasetLoadingOverlay } from './components/DatasetLoadingOverlay';
 import { DataRepositoryPage } from './components/DataRepositoryPage';
 import {
   fetchMe,
@@ -19,9 +18,9 @@ import {
   fetchQueryExecution,
   fetchQueryResult,
   cancelQueryJob,
-  fetchWarehouseDatasets,
+  fetchRepositoryDatasets,
 } from './services/api';
-import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema, WarehouseDataset } from './services/api';
+import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, RepositoryDataset, TableSchema } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
 
 const TERMINAL_JOB_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -55,15 +54,14 @@ export function App() {
   const [environments, setEnvironments] = useState<DataEnvironment[]>([]);
   const [activeEnvironment, setActiveEnvironment] = useState<DataEnvironment | null>(null);
   const [isEnvSelectorOpen, setIsEnvSelectorOpen] = useState(false);
-  const [warehouseDatasets, setWarehouseDatasets] = useState<WarehouseDataset[]>([]);
+  const [warehouseDatasets, setWarehouseDatasets] = useState<RepositoryDataset[]>([]);
   const [view, setView] = useState<'workbench' | 'repository'>('workbench');
 
   const [executions, setExecutions] = useState<QueryExecutionRecord[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
-  const [activeDatasetName, setActiveDatasetName] = useState<string>('No dataset loaded');
-  const [isLoadingDataset] = useState(false);
+  const [inspectedDatasetName, setInspectedDatasetName] = useState<string>('None selected');
   const [schemas, setSchemas] = useState<TableSchema[]>([]);
 
   // Editor and execution state
@@ -94,17 +92,10 @@ export function App() {
     });
   }, []);
 
-  const syncActiveDataset = useCallback((environment: DataEnvironment | null, datasets = warehouseDatasets) => {
-    const warehouseId = environment?.config?.active_warehouse_dataset_id;
-    if (typeof warehouseId === 'string') {
-      setActiveDatasetId(warehouseId);
-      const dataset = datasets.find((candidate) => candidate.id === warehouseId);
-      setActiveDatasetName(typeof environment?.config?.active_warehouse_name === 'string' ? environment.config.active_warehouse_name : dataset?.name ?? 'Dataset');
-      return;
-    }
+  const clearDatasetInspection = useCallback(() => {
     setActiveDatasetId('');
-    setActiveDatasetName('No dataset loaded');
-  }, [warehouseDatasets]);
+    setInspectedDatasetName('None selected');
+  }, []);
 
   // Load initial backend state.
   useEffect(() => {
@@ -119,7 +110,7 @@ export function App() {
         const [history, envs, warehouse] = await Promise.all([
           fetchQueryExecutions(defaultWs.id),
           fetchDataEnvironments(defaultWs.id),
-          fetchWarehouseDatasets(defaultWs.id),
+          fetchRepositoryDatasets(defaultWs.id),
         ]);
 
         setExecutions(history);
@@ -127,8 +118,7 @@ export function App() {
         setWarehouseDatasets(warehouse);
         const environment = envs[0] ?? null;
         setActiveEnvironment(environment);
-        syncActiveDataset(environment, warehouse);
-
+        clearDatasetInspection();
       }
     }
     loadBackendData();
@@ -147,7 +137,7 @@ export function App() {
     const [history, envs, warehouse] = await Promise.all([
       fetchQueryExecutions(ws.id),
       fetchDataEnvironments(ws.id),
-      fetchWarehouseDatasets(ws.id),
+      fetchRepositoryDatasets(ws.id),
     ]);
 
     setExecutions(history);
@@ -155,7 +145,7 @@ export function App() {
     setWarehouseDatasets(warehouse);
     const environment = envs[0] ?? null;
     setActiveEnvironment(environment);
-    syncActiveDataset(environment, warehouse);
+    clearDatasetInspection();
   };
 
   const handleCreateWorkspace = async (name: string, desc?: string) => {
@@ -178,7 +168,7 @@ export function App() {
         setWarehouseDatasets([]);
         setSchemas([]);
         setExecutions([]);
-        syncActiveDataset(null, []);
+        clearDatasetInspection();
       }
     }
   };
@@ -191,8 +181,6 @@ export function App() {
   }, [activeEnvironment, activeWorkspace]);
 
   useEffect(() => { refreshSchema(); }, [refreshSchema]);
-
-  const [datasetLoadingMsg] = useState('Reconciling environment databases...');
 
   const handleExecuteQuery = async (queryToRun: string) => {
     if (!activeWorkspace || !activeEnvironment) {
@@ -236,13 +224,15 @@ export function App() {
   const handlePreviewTable = async (tableName: string) => {
     setPreviewTableName(tableName);
     setIsLoadingPreview(true);
-    const escapedTableName = tableName.replaceAll('"', '""');
+    const sqlTableName = activeEnvironment?.provider_type === 'DUCKDB'
+      ? tableName
+      : `"${tableName.replaceAll('"', '""')}"`;
     try {
       if (!activeEnvironment || !activeWorkspace) throw new Error('Select a remote environment first.');
       const job = await submitQueryJob(
         activeWorkspace.id,
         activeEnvironment.id,
-        `SELECT * FROM "${escapedTableName}" LIMIT 25`,
+        `SELECT * FROM ${sqlTableName} LIMIT 25`,
         'PREVIEW'
       );
       const completed = await waitForQueryJob(activeWorkspace.id, job.id, () => {});
@@ -262,7 +252,13 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
-  const handleSelectDataset = async (_dataset: WarehouseDataset) => { /* datasets are inspection-only; environment state never changes */ };
+  const handleSelectDataset = async (dataset: RepositoryDataset) => {
+    // Dataset selection is inspection-only. The schema always comes from the
+    // selected environment's reconciled database; no load or environment swap occurs.
+    setActiveDatasetId(dataset.id);
+    setInspectedDatasetName(dataset.name);
+    await refreshSchema();
+  };
 
   const mainContainerRef = useRef<HTMLDivElement>(null);
 
@@ -307,7 +303,7 @@ export function App() {
     <div className="h-screen w-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden font-sans">
       {/* Top Navbar */}
       <Navbar
-        currentDbName={activeDatasetName}
+        inspectedDatasetName={inspectedDatasetName}
         workspaces={workspaces}
         activeWorkspace={activeWorkspace}
         activeEnvironment={activeEnvironment}
@@ -332,9 +328,9 @@ export function App() {
         {/* Left Sidebar */}
         <Sidebar
           activeDatasetId={activeDatasetId}
-          isLoadingDataset={isLoadingDataset}
           datasets={warehouseDatasets}
           schemas={schemas}
+          providerType={activeEnvironment?.provider_type}
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}
           onInsertQuery={handleInsertQuery}
@@ -399,17 +395,10 @@ export function App() {
         activeEnvironment={activeEnvironment}
         onSelectEnvironment={(env) => {
           setActiveEnvironment(env);
-          syncActiveDataset(env);
         }}
         onClose={() => setIsEnvSelectorOpen(false)}
       />
 
-      {/* Dataset DataLoader Loading Progress Overlay */}
-      <DatasetLoadingOverlay
-        isLoading={isLoadingDataset}
-        datasetName={activeDatasetName}
-        loadingMessage={datasetLoadingMsg}
-      />
     </div>
   );
 }

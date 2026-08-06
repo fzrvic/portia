@@ -100,17 +100,6 @@ pub struct RepositoryDataset {
     pub table_ids: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
 }
-// Kept only so deprecated internal helpers can compile until the next cleanup;
-// no routes or migrations expose this legacy shape.
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct WarehouseDataset { pub id: Uuid, pub workspace_id: Uuid, pub name: String, pub description: Option<String>, pub table_ids: serde_json::Value, pub created_at: DateTime<Utc> }
-#[derive(Debug, Deserialize)]
-pub struct CreateWarehouseDatasetReq { pub name: String, pub description: Option<String>, pub lake_table_ids: Vec<Uuid> }
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct WarehouseLoad { pub id: Uuid, pub warehouse_dataset_id: Uuid, pub environment_id: Uuid, pub provider_type: String, pub file_path: String, pub created_at: DateTime<Utc> }
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct WarehouseLoadJob { pub id: Uuid, pub workspace_id: Uuid, pub environment_id: Uuid, pub warehouse_dataset_id: Uuid, pub workflow_id: String, pub status: String, pub load_id: Option<Uuid>, pub error_message: Option<String>, pub created_at: DateTime<Utc>, pub started_at: Option<DateTime<Utc>>, pub completed_at: Option<DateTime<Utc>> }
-
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeImportReq {
     pub raw_file_ids: Vec<Uuid>,
@@ -125,7 +114,10 @@ pub struct CreateRepositoryDatasetReq {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct UpdateRepositoryDatasetReq { pub description: Option<String>, pub lake_table_ids: Vec<Uuid> }
+pub struct UpdateRepositoryDatasetReq {
+    pub description: Option<String>,
+    pub lake_table_ids: Vec<Uuid>,
+}
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct LakeImportJob {
@@ -279,11 +271,6 @@ pub struct CreateEnvironmentReq {
 pub struct ExecuteQueryReq {
     pub sql_text: String,
     pub purpose: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct LoadDatasetReq {
-    pub dataset_id: String,
 }
 
 #[derive(Debug, Serialize)]

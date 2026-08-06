@@ -90,11 +90,11 @@ Kaggle search and download run only in the API container. Set `KAGGLE_API_TOKEN`
 
 ### Temporal jobs
 
-Compose starts the Temporal server, UI, API, and worker. The API and worker connect through `TEMPORAL_ADDRESS` (default `temporal:7233`) and use the `default` namespace unless `TEMPORAL_NAMESPACE` is set. Lake imports and warehouse loads return `202 Accepted` job resources; poll their `status` until `COMPLETED`, `FAILED`, or `CANCELLED`. Workflow IDs are deterministic (`kaggle-import-<job-id>`, `lake-import-<job-id>`, `warehouse-load-<job-id>`, and `query-execution-<execution-id>`), so a request cannot silently create a second execution for the same persisted job.
+Compose starts the Temporal server, UI, API, and worker. The API and worker connect through `TEMPORAL_ADDRESS` (default `temporal:7233`) and use the `default` namespace unless `TEMPORAL_NAMESPACE` is set. Lake imports and database reconciliations return `202 Accepted` job resources; poll their `status` until `COMPLETED`, `FAILED`, or `CANCELLED`. Workflow IDs are deterministic (`kaggle-import-<job-id>`, `lake-import-<job-id>`, `dataset-reconciliation-<job-id>`, and `query-execution-<execution-id>`), so a request cannot silently create a second execution for the same persisted job.
 
 ## API documentation
 
-The README documents system behavior and how to run it, not a hand-maintained endpoint reference. The versioned [OpenAPI specification](docs/openapi.yaml) covers the raw, lake, and warehouse APIs and can be opened by Swagger UI or another OpenAPI viewer.
+The README documents system behavior and how to run it, not a hand-maintained endpoint reference. The versioned [OpenAPI specification](docs/openapi.yaml) covers the Raw, Lake, Dataset, environment, and query APIs and can be opened by Swagger UI or another OpenAPI viewer.
 
 ## Useful commands
 

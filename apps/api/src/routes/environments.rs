@@ -9,7 +9,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, LoadDatasetReq, TableSchema},
+    models::{CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, TableSchema},
     services::{environment, execution::SubmitError, sql_engine},
     AppState,
 };
@@ -35,22 +35,6 @@ pub async fn create(
         .await
         .map(Json)
         .map_err(service_error)
-}
-
-pub async fn load_dataset(
-    State(state): State<Arc<AppState>>,
-    Path((workspace_id, environment_id)): Path<(Uuid, Uuid)>,
-    Json(payload): Json<LoadDatasetReq>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let environment = find(&state, workspace_id, environment_id).await?;
-    let loaded = environment::load_dataset(&state.pool, environment, payload.dataset_id)
-        .await
-        .map_err(service_error)?;
-    Ok(Json(serde_json::json!({
-        "success": true,
-        "dataset_id": loaded.dataset_id,
-        "db_path": loaded.db_path,
-    })))
 }
 
 pub async fn schema(

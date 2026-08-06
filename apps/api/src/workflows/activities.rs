@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -17,8 +18,8 @@ use crate::{
 };
 
 use super::{
-    kaggle_import::KaggleImportOutput, lake_ingestion::LakeIngestionOutput,
-    dataset_reconciliation::DatasetReconciliationOutput, query_execution::QueryExecutionOutput,
+    dataset_reconciliation::DatasetReconciliationOutput, kaggle_import::KaggleImportOutput,
+    lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
 };
 
 pub struct JobActivities {
@@ -41,6 +42,34 @@ impl JobActivities {
 
 fn activity_error(error: impl ToString) -> ActivityError {
     ActivityError::from(std::io::Error::other(error.to_string()))
+}
+
+fn restore_environment_backups(backups: &[(PathBuf, Option<PathBuf>)]) -> Result<(), String> {
+    let mut first_error = None;
+    for (stable, backup) in backups.iter().rev() {
+        if stable.exists() {
+            if let Err(error) = std::fs::remove_file(stable) {
+                first_error.get_or_insert_with(|| error.to_string());
+                continue;
+            }
+        }
+        if let Some(backup) = backup {
+            if backup.exists() {
+                if let Err(error) = std::fs::rename(backup, stable) {
+                    first_error.get_or_insert_with(|| error.to_string());
+                }
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+fn remove_staged_databases(staged: &[(DataEnvironment, PathBuf)]) {
+    for (_, path) in staged {
+        if path.exists() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 #[activities]
@@ -227,24 +256,195 @@ impl JobActivities {
             .await
             .map_err(|e| e.to_string())?,
         };
-        if job.status == "COMPLETED" { return Ok(DatasetReconciliationOutput { job_id }); }
+        if job.status == "COMPLETED" {
+            return Ok(DatasetReconciliationOutput { job_id });
+        }
+        let mut workspace_lock = self.pool.begin().await.map_err(|e| e.to_string())?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(job.workspace_id.to_string())
+            .execute(&mut *workspace_lock)
+            .await
+            .map_err(|e| e.to_string())?;
         if ctx.is_cancelled() {
             return Err("Dataset reconciliation cancelled".to_string());
         }
         ctx.record_heartbeat(vec![]);
-        let requested_ids: Vec<Uuid> = serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
-        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM repository_datasets d JOIN repository_dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name").bind(job.workspace_id).bind(job.dataset_id).fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
-        if job.operation != "DELETE" { let name = job.requested_name.clone().ok_or("Dataset name is missing")?; let requested: Vec<(String,String)> = sqlx::query_as("SELECT $1, name FROM lake_tables WHERE workspace_id=$2 AND id=ANY($3) ORDER BY name").bind(name).bind(job.workspace_id).bind(&requested_ids).fetch_all(&self.pool).await.map_err(|e| e.to_string())?; if requested.len() != requested_ids.len() || requested.is_empty() { return Err("A selected lake table no longer exists".to_string()); } memberships.extend(requested); }
-        let environments = sqlx::query_as::<_, DataEnvironment>("SELECT * FROM data_environments WHERE workspace_id=$1 ORDER BY id FOR UPDATE").bind(job.workspace_id).fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let requested_ids: Vec<Uuid> =
+            serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
+        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM repository_datasets d JOIN repository_dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name")
+            .bind(job.workspace_id)
+            .bind(job.dataset_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| e.to_string())?;
+        if job.operation != "DELETE" {
+            let name = job
+                .requested_name
+                .clone()
+                .ok_or("Dataset name is missing")?;
+            let requested: Vec<(String, String)> = sqlx::query_as("SELECT $1, name FROM lake_tables WHERE workspace_id=$2 AND id=ANY($3) ORDER BY name")
+                .bind(name)
+                .bind(job.workspace_id)
+                .bind(&requested_ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            if requested.len() != requested_ids.len() || requested.is_empty() {
+                return Err("A selected lake table no longer exists".to_string());
+            }
+            memberships.extend(requested);
+        }
+        let environments = sqlx::query_as::<_, DataEnvironment>(
+            "SELECT * FROM data_environments WHERE workspace_id=$1 ORDER BY id FOR UPDATE",
+        )
+        .bind(job.workspace_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        // A retry can begin after a worker stopped between file cutover and metadata commit.
+        // Restore the job-specific backups before rebuilding the requested state.
+        for environment in &environments {
+            let stable =
+                repository::environment_db_path(environment.id, &environment.provider_type)?;
+            let backup = stable.with_extension(format!("backup.{job_id}"));
+            if backup.exists() {
+                if stable.exists() {
+                    std::fs::remove_file(&stable).map_err(|e| e.to_string())?;
+                }
+                std::fs::rename(backup, stable).map_err(|e| e.to_string())?;
+            }
+        }
+
         let mut staged = Vec::new();
-        for environment in &environments { if ctx.is_cancelled() { return Err("Dataset reconciliation cancelled".to_string()); } ctx.record_heartbeat(vec![]); let provider=environment.provider_type.clone(); let pairs=memberships.clone(); let workspace=job.workspace_id; let environment_id=environment.id; staged.push((environment.clone(), tokio::task::spawn_blocking(move || repository::build_reconciled_database(workspace, environment_id, &provider, &pairs)).await.map_err(|e| e.to_string())??)); }
+        for environment in &environments {
+            if ctx.is_cancelled() {
+                remove_staged_databases(&staged);
+                return Err("Dataset reconciliation cancelled".to_string());
+            }
+            ctx.record_heartbeat(vec![]);
+            let provider = environment.provider_type.clone();
+            let pairs = memberships.clone();
+            let workspace = job.workspace_id;
+            let environment_id = environment.id;
+            let stage = tokio::task::spawn_blocking(move || {
+                repository::build_reconciled_database(workspace, environment_id, &provider, &pairs)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            match stage {
+                Ok(stage) => staged.push((environment.clone(), stage)),
+                Err(error) => {
+                    remove_staged_databases(&staged);
+                    return Err(error);
+                }
+            }
+        }
+
         let mut backups = Vec::new();
-        for (environment, stage) in &staged { let stable=repository::environment_db_path(environment.id, &environment.provider_type)?; let backup=stable.with_extension(format!("backup.{job_id}")); if stable.exists() { std::fs::rename(&stable,&backup).map_err(|e| e.to_string())?; } if let Err(e)=std::fs::rename(stage,&stable) { for (restore, old) in backups { let _=std::fs::rename(old,restore); } return Err(e.to_string()); } backups.push((stable,backup)); }
-        let mut tx=self.pool.begin().await.map_err(|e| e.to_string())?;
-        match job.operation.as_str() { "CREATE" => { sqlx::query("INSERT INTO repository_datasets(id,workspace_id,name,description) VALUES($1,$2,$3,$4)").bind(job.dataset_id).bind(job.workspace_id).bind(job.requested_name.clone()).bind(job.requested_description.clone()).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, "UPDATE" => { sqlx::query("UPDATE repository_datasets SET description=$2 WHERE id=$1").bind(job.dataset_id).bind(job.requested_description.clone()).execute(&mut *tx).await.map_err(|e| e.to_string())?; sqlx::query("DELETE FROM repository_dataset_tables WHERE dataset_id=$1").bind(job.dataset_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, "DELETE" => { sqlx::query("DELETE FROM repository_datasets WHERE id=$1").bind(job.dataset_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, _ => return Err("Invalid reconciliation operation".to_string()) }
-        if job.operation != "DELETE" { for table_id in requested_ids { sqlx::query("INSERT INTO repository_dataset_tables(dataset_id,lake_table_id) VALUES($1,$2)").bind(job.dataset_id).bind(table_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; } }
-        sqlx::query("UPDATE dataset_reconciliation_jobs SET status='COMPLETED',completed_at=NOW(),error_message=NULL WHERE id=$1").bind(job_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; tx.commit().await.map_err(|e| e.to_string())?;
-        for (_, backup) in backups { let _=std::fs::remove_file(backup); }
+        for (environment, stage) in &staged {
+            let stable =
+                repository::environment_db_path(environment.id, &environment.provider_type)?;
+            let backup = stable.with_extension(format!("backup.{job_id}"));
+            let previous = if stable.exists() {
+                if let Err(error) = std::fs::rename(&stable, &backup) {
+                    let restore_error = restore_environment_backups(&backups).err();
+                    remove_staged_databases(&staged);
+                    return Err(match restore_error {
+                        Some(restore_error) => {
+                            format!("{error}; restoring prior databases failed: {restore_error}")
+                        }
+                        None => error.to_string(),
+                    });
+                }
+                Some(backup)
+            } else {
+                None
+            };
+            backups.push((stable.clone(), previous));
+            if let Err(error) = std::fs::rename(stage, &stable) {
+                let restore_error = restore_environment_backups(&backups).err();
+                remove_staged_databases(&staged);
+                return Err(match restore_error {
+                    Some(restore_error) => {
+                        format!("{error}; restoring prior databases failed: {restore_error}")
+                    }
+                    None => error.to_string(),
+                });
+            }
+        }
+
+        let metadata_result: Result<(), String> = async {
+            let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+            match job.operation.as_str() {
+                "CREATE" => {
+                    sqlx::query("INSERT INTO repository_datasets(id,workspace_id,name,description) VALUES($1,$2,$3,$4)")
+                        .bind(job.dataset_id)
+                        .bind(job.workspace_id)
+                        .bind(job.requested_name.clone())
+                        .bind(job.requested_description.clone())
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                "UPDATE" => {
+                    sqlx::query("UPDATE repository_datasets SET description=$2 WHERE id=$1")
+                        .bind(job.dataset_id)
+                        .bind(job.requested_description.clone())
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    sqlx::query("DELETE FROM repository_dataset_tables WHERE dataset_id=$1")
+                        .bind(job.dataset_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                "DELETE" => {
+                    sqlx::query("DELETE FROM repository_datasets WHERE id=$1")
+                        .bind(job.dataset_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                _ => return Err("Invalid reconciliation operation".to_string()),
+            }
+            if job.operation != "DELETE" {
+                for table_id in requested_ids {
+                    sqlx::query("INSERT INTO repository_dataset_tables(dataset_id,lake_table_id) VALUES($1,$2)")
+                        .bind(job.dataset_id)
+                        .bind(table_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            sqlx::query("UPDATE dataset_reconciliation_jobs SET status='COMPLETED',completed_at=NOW(),error_message=NULL WHERE id=$1")
+                .bind(job_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(error) = metadata_result {
+            let restore_error = restore_environment_backups(&backups).err();
+            remove_staged_databases(&staged);
+            return Err(match restore_error {
+                Some(restore_error) => {
+                    format!("{error}; restoring prior databases failed: {restore_error}")
+                }
+                None => error,
+            });
+        }
+        for (_, backup) in backups {
+            if let Some(backup) = backup {
+                let _ = std::fs::remove_file(backup);
+            }
+        }
+        let _ = workspace_lock.rollback().await;
         Ok(DatasetReconciliationOutput { job_id })
     }
 
@@ -356,7 +556,8 @@ async fn notify_query(pool: &PgPool, id: Uuid) {
 async fn fail_job(pool: &PgPool, table: &str, id: Uuid, error: &str) -> Result<(), sqlx::Error> {
     let sql = match table {
         "lake_import_jobs" => "UPDATE lake_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1 AND status <> 'COMPLETED'",
-        _ => "UPDATE warehouse_load_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1 AND status <> 'COMPLETED'",
+        "dataset_reconciliation_jobs" => "UPDATE dataset_reconciliation_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1 AND status <> 'COMPLETED'",
+        _ => return Ok(()),
     };
     sqlx::query(sql)
         .bind(id)

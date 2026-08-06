@@ -5,18 +5,17 @@ import {
   ChevronRight,
   ChevronDown,
   Eye,
-  RefreshCw,
   Search,
   Code2
 } from 'lucide-react';
-import type { TableSchema, WarehouseDataset } from '../services/api';
+import type { DataEnvironment, RepositoryDataset, TableSchema } from '../services/api';
 
 interface SidebarProps {
   activeDatasetId: string;
-  isLoadingDataset: boolean;
-  datasets: WarehouseDataset[];
+  datasets: RepositoryDataset[];
   schemas: TableSchema[];
-  onSelectDataset: (dataset: WarehouseDataset) => Promise<void>;
+  providerType?: DataEnvironment['provider_type'];
+  onSelectDataset: (dataset: RepositoryDataset) => Promise<void>;
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
   onOpenRepository?: () => void;
@@ -24,15 +23,15 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeDatasetId,
-  isLoadingDataset,
   datasets,
   schemas,
-  onSelectDataset: _onSelectDataset,
+  providerType,
+  onSelectDataset,
   onPreviewTable,
   onInsertQuery,
   onOpenRepository,
 }) => {
-  const [activeTab, setActiveTab] = useState<'sources' | 'schema'>('schema');
+  const [activeTab, setActiveTab] = useState<'sources' | 'schema'>('sources');
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -44,7 +43,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return <Database className="w-4 h-4 text-cyan-600 shrink-0" />;
   };
 
-  const filteredSchemas = schemas.filter(
+  const activeDataset = datasets.find((dataset) => dataset.id === activeDatasetId);
+  const datasetNamespace = activeDataset?.name
+    .trim()
+    .replace(/[^A-Za-z0-9_]/g, '_');
+  const datasetSchemas = datasetNamespace
+    ? schemas.filter((schema) =>
+        providerType === 'SQLITE'
+          ? schema.name.startsWith(`${datasetNamespace}__`)
+          : schema.name.startsWith(`${datasetNamespace}.`)
+      )
+    : [];
+  const filteredSchemas = datasetSchemas.filter(
     (s) =>
       s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       s.columns.some((c) => c.name.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -56,18 +66,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex border-b border-slate-200 bg-slate-100 p-1 gap-1">
         <button
           type="button"
-          onClick={() => setActiveTab('schema')}
-          className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition cursor-pointer ${
-            activeTab === 'schema'
-              ? 'bg-white text-cyan-700 border border-slate-300 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-          }`}
-        >
-          <TableIcon className="w-3.5 h-3.5" />
-          Table ({schemas.length})
-        </button>
-        <button
-          type="button"
           onClick={() => setActiveTab('sources')}
           className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'sources'
@@ -77,6 +75,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Database className="w-3.5 h-3.5" />
           Dataset
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('schema')}
+          disabled={!activeDataset}
+          className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition cursor-pointer ${
+            activeTab === 'schema'
+              ? 'bg-white text-cyan-700 border border-slate-300 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 disabled:cursor-not-allowed disabled:opacity-50'
+          }`}
+        >
+          <TableIcon className="w-3.5 h-3.5" />
+          Table ({datasetSchemas.length})
         </button>
       </div>
 
@@ -91,13 +102,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {datasets.map((dataset) => {
                 const isActive = activeDatasetId === dataset.id;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={dataset.id}
+                    onClick={async () => {
+                      await onSelectDataset(dataset);
+                      setActiveTab('schema');
+                    }}
                     className={`p-3 rounded-lg border text-left transition ${
                       isActive
                         ? 'bg-cyan-50/60 border-cyan-400 shadow-xs'
                         : 'bg-white border-slate-200 hover:border-slate-300'
-                    }`}
+                    } w-full cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-500`}
                   >
                     <div className="flex items-center justify-between mb-1">
                       <div className="flex items-center gap-2 min-w-0">
@@ -114,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="font-mono">{dataset.table_ids.length} {dataset.table_ids.length === 1 ? 'Table' : 'Tables'}</span>
                       <span className="text-[11px] text-slate-500">Reconciled database</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
               {datasets.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-500">No datasets are available yet.</p>}
@@ -136,6 +152,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* TAB 2: DATASET SCHEMA TREE */}
       {activeTab === 'schema' && (
         <div className="flex-1 flex flex-col overflow-hidden">
+          <div className="border-b border-slate-200 bg-white px-3 py-2.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Selected dataset</p>
+            <p className="mt-0.5 truncate text-xs font-semibold text-slate-800">{activeDataset?.name}</p>
+          </div>
           {/* Search box */}
           <div className="p-2 border-b border-slate-200 bg-white">
             <div className="relative">
@@ -152,14 +172,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Tables List */}
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {isLoadingDataset ? (
-              <div className="flex flex-col items-center justify-center h-48 text-slate-500 text-xs gap-2">
-                <RefreshCw className="w-5 h-5 text-cyan-500 animate-spin" />
-                <span>Loading remote environment tables...</span>
-              </div>
-            ) : filteredSchemas.length === 0 ? (
+            {filteredSchemas.length === 0 ? (
               <div className="text-center p-6 text-slate-500 text-xs">
-                No tables found in this dataset.
+                {activeDataset ? 'No tables found in this dataset.' : 'Select a dataset first.'}
               </div>
             ) : (
               filteredSchemas.map((table) => {
@@ -182,7 +197,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
                         <TableIcon className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
                         <span className="text-xs font-semibold text-slate-900 truncate">
-                          {table.name}
+                          {providerType === 'SQLITE'
+                            ? table.name.slice(`${datasetNamespace}__`.length)
+                            : table.name.slice(`${datasetNamespace}.`.length)}
                         </span>
                         <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded-full shrink-0 border border-slate-200">
                           {table.rowCount} rows
@@ -201,7 +218,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onInsertQuery(`SELECT * FROM "${table.name}" LIMIT 30;`)}
+                          onClick={() => {
+                            const sqlName = providerType === 'DUCKDB'
+                              ? table.name
+                              : `"${table.name.replaceAll('"', '""')}"`;
+                            onInsertQuery(`SELECT * FROM ${sqlName} LIMIT 30;`);
+                          }}
                           className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-emerald-600 transition cursor-pointer"
                           title="Insert SELECT query into editor"
                         >

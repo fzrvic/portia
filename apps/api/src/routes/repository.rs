@@ -11,10 +11,10 @@ use uuid::Uuid;
 use super::ApiResult;
 use crate::{
     models::{
-        CreateLakeImportReq, CreateRepositoryDatasetReq, UpdateRepositoryDatasetReq, DatasetReconciliationJob, RepositoryDataset, CreateWarehouseDatasetReq, LakeImportJob, LakeTable, RawAsset,
-        RawFile, WarehouseDataset, WarehouseLoad, WarehouseLoadJob,
+        CreateLakeImportReq, CreateRepositoryDatasetReq, DatasetReconciliationJob, LakeImportJob,
+        LakeTable, RawAsset, RawFile, RepositoryDataset, UpdateRepositoryDatasetReq,
     },
-    services::{environment, repository},
+    services::repository,
     AppState,
 };
 
@@ -265,66 +265,159 @@ pub async fn delete_lake(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn list_repository_datasets(State(state): State<Arc<AppState>>, Path(workspace_id): Path<Uuid>) -> ApiResult<Json<Vec<RepositoryDataset>>> { repository::list_repository_datasets(&state.pool, workspace_id).await.map(Json).map_err(internal) }
-async fn start_reconciliation(state: &AppState, workspace_id: Uuid, dataset_id: Uuid, operation: &str, name: Option<String>, description: Option<String>, table_ids: Vec<Uuid>) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> { if operation != "DELETE" && table_ids.is_empty() { return Err((StatusCode::BAD_REQUEST, "Select at least one lake table".to_string())); } if operation != "DELETE" { let found:i64=sqlx::query_scalar("SELECT COUNT(*) FROM lake_tables WHERE workspace_id=$1 AND id=ANY($2)").bind(workspace_id).bind(&table_ids).fetch_one(&state.pool).await.map_err(internal)?; if found!=table_ids.len() as i64{return Err((StatusCode::BAD_REQUEST,"Select valid lake tables".to_string()));} } let id=Uuid::new_v4(); let workflow_id=format!("dataset-reconciliation-{id}"); let job=sqlx::query_as::<_,DatasetReconciliationJob>("INSERT INTO dataset_reconciliation_jobs(id,workspace_id,dataset_id,operation,requested_name,requested_description,requested_table_ids,workflow_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *").bind(id).bind(workspace_id).bind(dataset_id).bind(operation).bind(name).bind(description).bind(serde_json::to_value(table_ids).unwrap()).bind(&workflow_id).fetch_one(&state.pool).await.map_err(internal)?; if let Err(error)=state.temporal.start_dataset_reconciliation(crate::workflows::dataset_reconciliation::DatasetReconciliationInput { job_id:id, workspace_id }).await { sqlx::query("UPDATE dataset_reconciliation_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1").bind(id).bind(&error).execute(&state.pool).await.map_err(internal)?; return Err((StatusCode::SERVICE_UNAVAILABLE,format!("Unable to start dataset reconciliation: {error}"))); } Ok((StatusCode::ACCEPTED,Json(job))) }
-pub async fn create_repository_dataset(State(state): State<Arc<AppState>>, Path(workspace_id): Path<Uuid>, Json(payload): Json<CreateRepositoryDatasetReq>) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> { let name=valid_name(payload.name)?; let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE workspace_id=$1 AND name=$2)").bind(workspace_id).bind(&name).fetch_one(&state.pool).await.map_err(internal)?; if exists{return Err((StatusCode::CONFLICT,"Dataset name already exists".to_string()));} start_reconciliation(&state,workspace_id,Uuid::new_v4(),"CREATE",Some(name),payload.description.filter(|v|!v.trim().is_empty()),payload.lake_table_ids).await }
-pub async fn update_repository_dataset(State(state): State<Arc<AppState>>, Path((workspace_id,dataset_id)): Path<(Uuid,Uuid)>, Json(payload): Json<UpdateRepositoryDatasetReq>) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> { let dataset:RepositoryDataset=sqlx::query_as("SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM repository_datasets d LEFT JOIN repository_dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id").bind(dataset_id).bind(workspace_id).fetch_optional(&state.pool).await.map_err(internal)?.ok_or((StatusCode::NOT_FOUND,"Repository dataset not found".to_string()))?; start_reconciliation(&state,workspace_id,dataset_id,"UPDATE",Some(dataset.name),payload.description.filter(|v|!v.trim().is_empty()),payload.lake_table_ids).await }
-pub async fn delete_repository_dataset(State(state): State<Arc<AppState>>, Path((workspace_id,dataset_id)): Path<(Uuid,Uuid)>) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> { let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE id=$1 AND workspace_id=$2)").bind(dataset_id).bind(workspace_id).fetch_one(&state.pool).await.map_err(internal)?; if !exists{return Err((StatusCode::NOT_FOUND,"Repository dataset not found".to_string()));} start_reconciliation(&state,workspace_id,dataset_id,"DELETE",None,None,vec![]).await }
-pub async fn get_dataset_reconciliation_job(State(state): State<Arc<AppState>>, Path((workspace_id,job_id)): Path<(Uuid,Uuid)>) -> ApiResult<Json<DatasetReconciliationJob>> { sqlx::query_as("SELECT * FROM dataset_reconciliation_jobs WHERE id=$1 AND workspace_id=$2").bind(job_id).bind(workspace_id).fetch_optional(&state.pool).await.map_err(internal)?.map(Json).ok_or((StatusCode::NOT_FOUND,"Dataset reconciliation job not found".to_string())) }
-
-pub async fn list_warehouse_datasets(
+pub async fn list_repository_datasets(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
-) -> ApiResult<Json<Vec<WarehouseDataset>>> {
-    repository::list_warehouse_datasets(&state.pool, workspace_id)
+) -> ApiResult<Json<Vec<RepositoryDataset>>> {
+    repository::list_repository_datasets(&state.pool, workspace_id)
         .await
         .map(Json)
         .map_err(internal)
 }
-
-pub async fn create_warehouse_dataset(
-    State(state): State<Arc<AppState>>,
-    Path(workspace_id): Path<Uuid>,
-    Json(payload): Json<CreateWarehouseDatasetReq>,
-) -> ApiResult<Json<WarehouseDataset>> {
-    let tables = sqlx::query_as::<_, LakeTable>(
-        "SELECT * FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2) ORDER BY name",
-    )
-    .bind(workspace_id)
-    .bind(&payload.lake_table_ids)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal)?;
-    if tables.len() != payload.lake_table_ids.len() || tables.is_empty() {
+async fn start_reconciliation(
+    state: &AppState,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+    operation: &str,
+    name: Option<String>,
+    description: Option<String>,
+    table_ids: Vec<Uuid>,
+) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
+    if operation != "DELETE" && table_ids.is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
-            "Select valid lake tables".to_string(),
+            "Select at least one lake table".to_string(),
         ));
     }
-    let dataset = sqlx::query_as::<_, WarehouseDataset>("INSERT INTO warehouse_datasets (id, workspace_id, name, description, table_ids) VALUES ($1, $2, $3, $4, $5) RETURNING *")
-        .bind(Uuid::new_v4()).bind(workspace_id).bind(valid_name(payload.name)?).bind(payload.description.filter(|value| !value.trim().is_empty())).bind(serde_json::to_value(payload.lake_table_ids).unwrap()).fetch_one(&state.pool).await.map_err(|error| if is_unique(&error) { (StatusCode::CONFLICT, "Warehouse dataset name already exists".to_string()) } else { internal(error) })?;
-    Ok(Json(dataset))
-}
-
-pub async fn delete_warehouse_dataset(
-    State(state): State<Arc<AppState>>,
-    Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
-    let dataset = find_warehouse_dataset(&state, workspace_id, dataset_id).await?;
-    let loads = sqlx::query_as::<_, WarehouseLoad>("SELECT wl.* FROM warehouse_loads wl JOIN warehouse_datasets wd ON wd.id = wl.warehouse_dataset_id WHERE wd.id = $1").bind(dataset.id).fetch_all(&state.pool).await.map_err(internal)?;
-    sqlx::query("UPDATE data_environments SET config = config - 'db_path' - 'active_warehouse_id' - 'active_warehouse_dataset_id' - 'active_warehouse_load_id' - 'active_warehouse_name' WHERE id = ANY($1) AND config->>'active_warehouse_dataset_id' = $2")
-        .bind(loads.iter().map(|load| load.environment_id).collect::<Vec<_>>())
-        .bind(dataset.id.to_string())
-        .execute(&state.pool).await.map_err(internal)?;
-    sqlx::query("DELETE FROM warehouse_datasets WHERE id = $1")
-        .bind(dataset.id)
-        .execute(&state.pool)
+    if operation != "DELETE" {
+        let found: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM lake_tables WHERE workspace_id=$1 AND id=ANY($2)",
+        )
+        .bind(workspace_id)
+        .bind(&table_ids)
+        .fetch_one(&state.pool)
         .await
         .map_err(internal)?;
-    for load in loads {
-        let _ = tokio::fs::remove_file(load.file_path).await;
+        if found != table_ids.len() as i64 {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Select valid lake tables".to_string(),
+            ));
+        }
     }
-    Ok(StatusCode::NO_CONTENT)
+    let id = Uuid::new_v4();
+    let workflow_id = format!("dataset-reconciliation-{id}");
+    let job=sqlx::query_as::<_,DatasetReconciliationJob>("INSERT INTO dataset_reconciliation_jobs(id,workspace_id,dataset_id,operation,requested_name,requested_description,requested_table_ids,workflow_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *").bind(id).bind(workspace_id).bind(dataset_id).bind(operation).bind(name).bind(description).bind(serde_json::to_value(table_ids).unwrap()).bind(&workflow_id).fetch_one(&state.pool).await.map_err(internal)?;
+    if let Err(error) = state
+        .temporal
+        .start_dataset_reconciliation(
+            crate::workflows::dataset_reconciliation::DatasetReconciliationInput {
+                job_id: id,
+                workspace_id,
+            },
+        )
+        .await
+    {
+        sqlx::query("UPDATE dataset_reconciliation_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1").bind(id).bind(&error).execute(&state.pool).await.map_err(internal)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start dataset reconciliation: {error}"),
+        ));
+    }
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+pub async fn create_repository_dataset(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(payload): Json<CreateRepositoryDatasetReq>,
+) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
+    let name = valid_name(payload.name)?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE workspace_id=$1 AND name=$2)",
+    )
+    .bind(workspace_id)
+    .bind(&name)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+    if exists {
+        return Err((
+            StatusCode::CONFLICT,
+            "Dataset name already exists".to_string(),
+        ));
+    }
+    start_reconciliation(
+        &state,
+        workspace_id,
+        Uuid::new_v4(),
+        "CREATE",
+        Some(name),
+        payload.description.filter(|v| !v.trim().is_empty()),
+        payload.lake_table_ids,
+    )
+    .await
+}
+pub async fn update_repository_dataset(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<UpdateRepositoryDatasetReq>,
+) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
+    let dataset:RepositoryDataset=sqlx::query_as("SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM repository_datasets d LEFT JOIN repository_dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id").bind(dataset_id).bind(workspace_id).fetch_optional(&state.pool).await.map_err(internal)?.ok_or((StatusCode::NOT_FOUND,"Repository dataset not found".to_string()))?;
+    start_reconciliation(
+        &state,
+        workspace_id,
+        dataset_id,
+        "UPDATE",
+        Some(dataset.name),
+        payload.description.filter(|v| !v.trim().is_empty()),
+        payload.lake_table_ids,
+    )
+    .await
+}
+pub async fn delete_repository_dataset(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE id=$1 AND workspace_id=$2)",
+    )
+    .bind(dataset_id)
+    .bind(workspace_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+    if !exists {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "Repository dataset not found".to_string(),
+        ));
+    }
+    start_reconciliation(
+        &state,
+        workspace_id,
+        dataset_id,
+        "DELETE",
+        None,
+        None,
+        vec![],
+    )
+    .await
+}
+pub async fn get_dataset_reconciliation_job(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<DatasetReconciliationJob>> {
+    sqlx::query_as("SELECT * FROM dataset_reconciliation_jobs WHERE id=$1 AND workspace_id=$2")
+        .bind(job_id)
+        .bind(workspace_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal)?
+        .map(Json)
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Dataset reconciliation job not found".to_string(),
+        ))
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {
@@ -344,22 +437,6 @@ async fn find_lake(state: &AppState, workspace_id: Uuid, table_id: Uuid) -> ApiR
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Lake table not found".to_string()))
-}
-async fn find_warehouse_dataset(
-    state: &AppState,
-    workspace_id: Uuid,
-    dataset_id: Uuid,
-) -> ApiResult<WarehouseDataset> {
-    sqlx::query_as("SELECT * FROM warehouse_datasets WHERE id = $1 AND workspace_id = $2")
-        .bind(dataset_id)
-        .bind(workspace_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(internal)?
-        .ok_or((
-            StatusCode::NOT_FOUND,
-            "Warehouse dataset not found".to_string(),
-        ))
 }
 fn valid_name(value: String) -> Result<String, (StatusCode, String)> {
     let value = value.trim().to_string();
@@ -381,10 +458,4 @@ fn service(error: String) -> (StatusCode, String) {
 }
 fn internal(error: sqlx::Error) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}
-fn is_unique(error: &sqlx::Error) -> bool {
-    error
-        .as_database_error()
-        .and_then(|e| e.code())
-        .is_some_and(|c| c == "23505")
 }

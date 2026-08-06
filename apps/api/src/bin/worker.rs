@@ -18,9 +18,9 @@ mod storage;
 mod workflows;
 
 use workflows::{
-    activities::JobActivities, kaggle_import::KaggleImportWorkflow,
-    lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow,
-    dataset_reconciliation::DatasetReconciliationWorkflow, JOB_TASK_QUEUE,
+    activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
+    kaggle_import::KaggleImportWorkflow, lake_ingestion::LakeIngestionWorkflow,
+    query_execution::QueryExecutionWorkflow, JOB_TASK_QUEUE,
 };
 
 #[tokio::main]

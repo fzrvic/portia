@@ -13,28 +13,32 @@ fn open_read_only(db_path: &str) -> Result<::duckdb::Connection, String> {
 pub(super) fn schema(db_path: &str) -> Result<Vec<TableSchema>, String> {
     let connection = open_read_only(db_path)?;
     let mut statement = connection
-        .prepare("SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema', 'pg_catalog') ORDER BY table_name")
+        .prepare("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema', 'pg_catalog') ORDER BY table_schema, table_name")
         .map_err(|error| error.to_string())?;
     let table_names = statement
-        .query_map([], |row| row.get::<_, String>(0))
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
 
     table_names
         .into_iter()
-        .map(|table| {
+        .map(|(schema, table)| {
+            let qualified = format!("{}.{}", quote_identifier(&schema), quote_identifier(&table));
             let row_count = connection
                 .query_row(
-                    &format!("SELECT COUNT(*) FROM {}", quote_identifier(&table)),
+                    &format!("SELECT COUNT(*) FROM {qualified}"),
                     [],
                     |row| row.get(0),
                 )
                 .map_err(|error| error.to_string())?;
             let escaped_table = table.replace('\'', "''");
+            let escaped_schema = schema.replace('\'', "''");
             let mut columns = connection
                 .prepare(&format!(
-                    "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '{escaped_table}' ORDER BY ordinal_position"
+                    "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = '{escaped_schema}' AND table_name = '{escaped_table}' ORDER BY ordinal_position"
                 ))
                 .map_err(|error| error.to_string())?;
             let columns = columns
@@ -49,7 +53,7 @@ pub(super) fn schema(db_path: &str) -> Result<Vec<TableSchema>, String> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| error.to_string())?;
             Ok(TableSchema {
-                name: table,
+                name: format!("{schema}.{table}"),
                 row_count,
                 columns,
             })

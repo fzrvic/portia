@@ -1,12 +1,12 @@
 import { ArrowLeft, Layers3, Database, HardDrive, Server, Sparkles, RefreshCw, Layers, Cpu } from 'lucide-react';
-import type { DataEnvironment, LakeTable, RawAsset, WarehouseDataset, Workspace } from '../../services/api';
+import type { DataEnvironment, LakeTable, RawAsset, RepositoryDataset, Workspace } from '../../services/api';
 
 interface RepositoryHeaderProps {
   workspace: Workspace;
   activeEnvironment: DataEnvironment | null;
   rawAssets: RawAsset[];
   lakeTables: LakeTable[];
-  warehouseDatasets: WarehouseDataset[];
+  warehouseDatasets: RepositoryDataset[];
   activeTab: 'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse';
   onTabChange: (tab: 'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse') => void;
   onBack: () => void;

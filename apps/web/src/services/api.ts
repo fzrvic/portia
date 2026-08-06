@@ -89,15 +89,6 @@ export interface RepositoryDataset {
   created_at: string;
 }
 
-export interface WarehouseLoad {
-  id: string;
-  warehouse_dataset_id: string;
-  environment_id: string;
-  provider_type: 'DUCKDB' | 'SQLITE';
-  file_path: string;
-  created_at: string;
-}
-
 export type BackgroundJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 
 export interface LakeImportJob {
@@ -114,21 +105,7 @@ export interface LakeImportJob {
   completed_at?: string;
 }
 
-export interface WarehouseLoadJob {
-  id: string;
-  workspace_id: string;
-  environment_id: string;
-  warehouse_dataset_id: string;
-  workflow_id: string;
-  status: BackgroundJobStatus;
-  load_id?: string;
-  error_message?: string;
-  created_at: string;
-  started_at?: string;
-  completed_at?: string;
-}
 export interface DatasetReconciliationJob { id: string; workspace_id: string; dataset_id: string; operation: 'CREATE' | 'UPDATE' | 'DELETE'; workflow_id: string; status: BackgroundJobStatus; error_message?: string; created_at: string; started_at?: string; completed_at?: string; }
-export type WarehouseDataset = RepositoryDataset;
 
 export interface KaggleFile {
   name: string;
@@ -325,13 +302,13 @@ export async function deleteLakeTable(workspaceId: string, tableId: string): Pro
   if (!res.ok) throw new Error(await res.text());
 }
 
-export async function fetchWarehouseDatasets(workspaceId: string): Promise<WarehouseDataset[]> {
+export async function fetchRepositoryDatasets(workspaceId: string): Promise<RepositoryDataset[]> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
-export async function createWarehouseDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<DatasetReconciliationJob> {
+export async function createRepositoryDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<DatasetReconciliationJob> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, description: description || null, lake_table_ids: lakeTableIds }),
@@ -340,13 +317,28 @@ export async function createWarehouseDataset(workspaceId: string, name: string, 
   return res.json();
 }
 
-export async function deleteWarehouseDataset(workspaceId: string, datasetId: string): Promise<DatasetReconciliationJob> {
+export async function updateRepositoryDataset(
+  workspaceId: string,
+  datasetId: string,
+  lakeTableIds: string[],
+  description?: string,
+): Promise<DatasetReconciliationJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets/${datasetId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description: description || null, lake_table_ids: lakeTableIds }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteRepositoryDataset(workspaceId: string, datasetId: string): Promise<DatasetReconciliationJob> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets/${datasetId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
-export async function fetchWarehouseLoadJob(workspaceId: string, _environmentId: string, jobId: string): Promise<DatasetReconciliationJob> {
+export async function fetchDatasetReconciliationJob(workspaceId: string, jobId: string): Promise<DatasetReconciliationJob> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/dataset-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
@@ -365,8 +357,8 @@ async function waitForBackgroundJob<T extends { status: BackgroundJobStatus; err
 export const waitForLakeImportJob = (workspaceId: string, jobId: string) =>
   waitForBackgroundJob(() => fetchLakeImportJob(workspaceId, jobId));
 
-export const waitForWarehouseLoadJob = (workspaceId: string, environmentId: string, jobId: string) =>
-  waitForBackgroundJob(() => fetchWarehouseLoadJob(workspaceId, environmentId, jobId));
+export const waitForDatasetReconciliationJob = (workspaceId: string, jobId: string) =>
+  waitForBackgroundJob(() => fetchDatasetReconciliationJob(workspaceId, jobId));
 
 export async function importBundledDataset(
   workspaceId: string,
@@ -467,19 +459,6 @@ export async function deleteDataset(workspaceId: string, datasetId: string): Pro
   if (!res.ok) throw new Error(await res.text());
 }
 
-export async function loadManagedDataset(
-  workspaceId: string,
-  datasetId: string,
-  environmentId: string
-): Promise<{ success: boolean; dataset_id: string; dataset_name: string; db_path: string }> {
-  const res = await fetch(
-    `${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}/load-into/${environmentId}`,
-    { method: 'POST' }
-  );
-  if (!res.ok) throw new Error(await res.text());
-  return await res.json();
-}
-
 export async function fetchEnvironmentSchema(
   workspaceId: string,
   envId: string
@@ -570,25 +549,6 @@ export async function downloadDatasetFile(datasetId: string): Promise<ArrayBuffe
     return await res.arrayBuffer();
   } catch (err) {
     console.warn(`Failed to download dataset '${datasetId}':`, err);
-    return null;
-  }
-}
-
-export async function loadDatasetIntoEnvironment(
-  workspaceId: string,
-  envId: string,
-  datasetId: string
-): Promise<{ success: boolean; dataset_id: string; db_path: string } | null> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${envId}/load-dataset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataset_id: datasetId }),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (err) {
-    console.error(`Failed to load dataset '${datasetId}' into environment:`, err);
     return null;
   }
 }

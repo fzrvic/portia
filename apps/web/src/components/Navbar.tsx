@@ -4,7 +4,7 @@ import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
 
 interface NavbarProps {
-  currentDbName: string;
+  inspectedDatasetName: string;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
   activeEnvironment: DataEnvironment | null;
@@ -18,7 +18,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
-  currentDbName,
+  inspectedDatasetName,
   workspaces,
   activeWorkspace,
   activeEnvironment,
@@ -59,13 +59,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
       </div>
 
-      {/* CENTER: Active Dataset Badge */}
+      {/* CENTER: Dataset inspection badge */}
       <div className="flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-100 rounded-lg border border-slate-300 text-xs">
-          <span className="text-slate-500">Dataset:</span>
+          <span className="text-slate-500">Inspecting:</span>
           <span className="font-medium text-cyan-700 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5" />
-            {currentDbName || 'None Selected'}
+            {inspectedDatasetName}
           </span>
         </div>
       </div>

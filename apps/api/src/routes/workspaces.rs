@@ -77,7 +77,7 @@ pub async fn delete(
     for environment_id in files.environment_ids {
         let _ = tokio::fs::remove_dir_all(format!("./data/env_storage/{environment_id}")).await;
         let _ = tokio::fs::remove_dir_all(format!(
-            "./data/env_storage/repository/warehouse/{environment_id}"
+            "./data/env_storage/repository/environments/{environment_id}"
         ))
         .await;
     }

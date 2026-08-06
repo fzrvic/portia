@@ -14,7 +14,7 @@ use crate::{
         CreateDatasetReq, CreateKaggleImportReq, Dataset, DatasetImportJob, ImportDatasetReq,
         KaggleSearchResult, UpdateDatasetReq,
     },
-    services::{dataset_repository, environment},
+    services::dataset_repository,
     AppState,
 };
 
@@ -348,30 +348,6 @@ pub async fn delete(
         .await
         .map_err(service_error)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-pub async fn load_into_environment(
-    State(state): State<Arc<AppState>>,
-    Path((workspace_id, dataset_id, environment_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let dataset = find(&state, workspace_id, dataset_id).await?;
-    let source_path = dataset_repository::source_path(&dataset).map_err(service_error)?;
-    let environment = environment::find(&state.pool, workspace_id, environment_id)
-        .await
-        .map_err(internal_error)?
-        .ok_or((
-            StatusCode::NOT_FOUND,
-            "Data Environment not found".to_string(),
-        ))?;
-    let loaded = environment::load_managed_dataset(&state.pool, environment, &dataset, source_path)
-        .await
-        .map_err(service_error)?;
-    Ok(Json(serde_json::json!({
-        "success": true,
-        "dataset_id": loaded.dataset_id,
-        "dataset_name": dataset.name,
-        "db_path": loaded.db_path,
-    })))
 }
 
 pub async fn download(Path(dataset_id): Path<String>) -> ApiResult<impl IntoResponse> {

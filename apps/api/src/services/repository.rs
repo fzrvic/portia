@@ -7,7 +7,7 @@ use duckdb::Connection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{LakeTable, RawAsset, RawFile, RepositoryDataset, WarehouseDataset};
+use crate::models::{LakeTable, RawAsset, RawFile, RepositoryDataset};
 
 pub const MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 const ROOT: &str = "./data/env_storage/repository";
@@ -41,8 +41,6 @@ pub fn environment_db_path(environment_id: Uuid, provider: &str) -> Result<PathB
         .join(environment_id.to_string())
         .join(format!("database.{ext}")))
 }
-pub fn warehouse_path(environment_id: Uuid, snapshot_id: Uuid, provider: &str) -> Result<PathBuf, String> { let ext=match provider { "DUCKDB"=>"duckdb", "SQLITE"=>"sqlite", _=>return Err("Unsupported environment provider".to_string()) }; Ok(PathBuf::from(ROOT).join("warehouse").join(environment_id.to_string()).join(format!("{snapshot_id}.{ext}"))) }
-
 pub fn safe_name(name: &str) -> Result<&str, String> {
     (!name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..")
         .then_some(name)
@@ -94,7 +92,6 @@ pub async fn list_repository_datasets(
     .fetch_all(pool)
     .await
 }
-pub async fn list_warehouse_datasets(pool: &PgPool, workspace_id: Uuid) -> Result<Vec<WarehouseDataset>, sqlx::Error> { sqlx::query_as("SELECT * FROM warehouse_datasets WHERE workspace_id=$1 ORDER BY created_at DESC").bind(workspace_id).fetch_all(pool).await }
 pub fn discover_raw_files(asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String> {
     let root = raw_dir(asset_id).join("files");
     let mut found = Vec::new();
@@ -301,13 +298,27 @@ fn sql_name(name: &str) -> Result<String, String> {
 
 pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
     let path = environment_db_path(environment_id, provider)?;
-    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-    if !path.exists() { match provider { "DUCKDB" => { Connection::open(&path).map_err(|e| e.to_string())?; }, "SQLITE" => { rusqlite::Connection::open(&path).map_err(|e| e.to_string())?; }, _ => return Err("Unsupported environment provider".to_string()) }; }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if !path.exists() {
+        match provider {
+            "DUCKDB" => {
+                Connection::open(&path).map_err(|e| e.to_string())?;
+            }
+            "SQLITE" => {
+                rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
+            }
+            _ => return Err("Unsupported environment provider".to_string()),
+        };
+    }
     Ok(path.to_string_lossy().to_string())
 }
 pub fn remove_legacy_warehouse_files() -> Result<(), String> {
     let path = PathBuf::from(ROOT).join("warehouse");
-    if path.exists() { fs::remove_dir_all(path).map_err(|e| e.to_string())?; }
+    if path.exists() {
+        fs::remove_dir_all(path).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -355,7 +366,9 @@ pub fn build_reconciled_database(
             }
             _ => unreachable!(),
         };
-        connection.execute_batch(&destination).map_err(|e| e.to_string())?;
+        connection
+            .execute_batch(&destination)
+            .map_err(|e| e.to_string())?;
     }
     drop(connection);
     Ok(temporary)
