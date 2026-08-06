@@ -7,7 +7,9 @@ use duckdb::Connection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{LakeTable, RawAsset, RawFile, RepositoryDataset};
+use crate::models::{
+    DatasetReconciliationJob, LakeImportJob, LakeTable, RawAsset, RawFile, RepositoryDataset,
+};
 
 pub const MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 const ROOT: &str = "./data/env_storage/repository";
@@ -443,15 +445,542 @@ pub fn build_reconciled_database(
     Ok(temporary)
 }
 
+pub async fn create_raw_asset(
+    pool: &PgPool,
+    id: Uuid,
+    workspace_id: Uuid,
+    name: String,
+    description: Option<String>,
+    original_path: String,
+    files: Vec<(String, String, i64)>,
+) -> Result<RawAsset, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let asset = sqlx::query_as::<_, RawAsset>(
+        "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'UPLOAD', $5, '{}'::jsonb) RETURNING *"
+    )
+    .bind(id)
+    .bind(workspace_id)
+    .bind(name)
+    .bind(description)
+    .bind(original_path)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    for (relative_path, format, size_bytes) in files {
+        sqlx::query(
+            "INSERT INTO raw_files (raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4)"
+        )
+        .bind(id)
+        .bind(relative_path)
+        .bind(format)
+        .bind(size_bytes)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(asset)
+}
+
+pub async fn delete_raw_asset(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    asset_id: Uuid,
+) -> Result<Result<(), String>, sqlx::Error> {
+    let referenced_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM lake_tables lt JOIN raw_files rf ON rf.id = lt.raw_file_id WHERE rf.raw_asset_id = $1"
+    )
+    .bind(asset_id)
+    .fetch_one(pool)
+    .await?;
+
+    if referenced_count > 0 {
+        return Ok(Err("Cannot delete asset because its files are still in the data lake".to_string()));
+    }
+
+    sqlx::query("DELETE FROM raw_assets WHERE id = $1")
+        .bind(asset_id)
+        .execute(pool)
+        .await?;
+
+    Ok(Ok(()))
+}
+
+pub async fn get_raw_files_by_ids(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    file_ids: &[Uuid],
+) -> Result<Vec<RawFile>, sqlx::Error> {
+    sqlx::query_as::<_, RawFile>(
+        "SELECT rf.* FROM raw_files rf JOIN raw_assets ra ON ra.id = rf.raw_asset_id WHERE ra.workspace_id = $1 AND rf.id = ANY($2)"
+    )
+    .bind(workspace_id)
+    .bind(file_ids)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn create_lake_import_job(
+    pool: &PgPool,
+    id: Uuid,
+    workspace_id: Uuid,
+    workflow_id: String,
+    raw_file_ids: Vec<Uuid>,
+    table_names: Vec<String>,
+) -> Result<LakeImportJob, sqlx::Error> {
+    sqlx::query_as::<_, LakeImportJob>(
+        "INSERT INTO lake_import_jobs (id, workspace_id, workflow_id, raw_file_ids, table_names) VALUES ($1, $2, $3, $4, $5) RETURNING *"
+    )
+    .bind(id)
+    .bind(workspace_id)
+    .bind(workflow_id)
+    .bind(&raw_file_ids)
+    .bind(&table_names)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn fail_lake_import_job(
+    pool: &PgPool,
+    id: Uuid,
+    error: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE lake_import_jobs SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1"
+    )
+    .bind(id)
+    .bind(error)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn get_lake_import_job(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    job_id: Uuid,
+) -> Result<Option<LakeImportJob>, sqlx::Error> {
+    sqlx::query_as::<_, LakeImportJob>(
+        "SELECT * FROM lake_import_jobs WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(job_id)
+    .bind(workspace_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn delete_lake_table(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    table_id: Uuid,
+) -> Result<Result<(), String>, sqlx::Error> {
+    let referenced: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM repository_dataset_tables dt JOIN repository_datasets d ON d.id = dt.dataset_id WHERE d.workspace_id = $1 AND dt.lake_table_id = $2)"
+    )
+    .bind(workspace_id)
+    .bind(table_id)
+    .fetch_one(pool)
+    .await?;
+
+    if referenced {
+        return Ok(Err("Table cannot be deleted because it is part of a repository dataset".to_string()));
+    }
+
+    sqlx::query("DELETE FROM lake_tables WHERE id = $1")
+        .bind(table_id)
+        .execute(pool)
+        .await?;
+
+    Ok(Ok(()))
+}
+
+pub async fn create_repository_dataset(
+    pool: &PgPool,
+    id: Uuid,
+    workspace_id: Uuid,
+    name: String,
+    description: Option<String>,
+    table_ids: Vec<Uuid>,
+) -> Result<Result<RepositoryDataset, String>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let name_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE workspace_id = $1 AND name = $2)"
+    )
+    .bind(workspace_id)
+    .bind(&name)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if name_exists {
+        return Ok(Err("Dataset name already exists in this workspace".to_string()));
+    }
+
+    let dataset = sqlx::query_as::<_, RepositoryDataset>(
+        "INSERT INTO repository_datasets (id, workspace_id, name, description) VALUES ($1, $2, $3, $4) RETURNING *"
+    )
+    .bind(id)
+    .bind(workspace_id)
+    .bind(&name)
+    .bind(description)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    for table_id in &table_ids {
+        sqlx::query(
+            "INSERT INTO repository_dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)"
+        )
+        .bind(id)
+        .bind(table_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+
+    let mut dataset_with_tables = dataset;
+    dataset_with_tables.table_ids = table_ids;
+    Ok(Ok(dataset_with_tables))
+}
+
+pub async fn update_repository_dataset(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+    name: String,
+    description: Option<String>,
+    table_ids: Vec<Uuid>,
+) -> Result<Result<RepositoryDataset, String>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let name_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE workspace_id = $1 AND name = $2 AND id != $3)"
+    )
+    .bind(workspace_id)
+    .bind(&name)
+    .bind(dataset_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if name_exists {
+        return Ok(Err("Dataset name already exists in this workspace".to_string()));
+    }
+
+    let dataset = sqlx::query_as::<_, RepositoryDataset>(
+        "UPDATE repository_datasets SET name = $3, description = $4 WHERE id = $1 AND workspace_id = $2 RETURNING *"
+    )
+    .bind(dataset_id)
+    .bind(workspace_id)
+    .bind(&name)
+    .bind(description)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(mut dataset) = dataset else {
+        return Ok(Err("Repository dataset not found".to_string()));
+    };
+
+    sqlx::query("DELETE FROM repository_dataset_tables WHERE dataset_id = $1")
+        .bind(dataset_id)
+        .execute(&mut *tx)
+        .await?;
+
+    for table_id in &table_ids {
+        sqlx::query(
+            "INSERT INTO repository_dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)"
+        )
+        .bind(dataset_id)
+        .bind(table_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+    dataset.table_ids = table_ids;
+    Ok(Ok(dataset))
+}
+
+pub async fn delete_repository_dataset(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+) -> Result<Option<RepositoryDataset>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let table_ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT lake_table_id FROM repository_dataset_tables WHERE dataset_id = $1"
+    )
+    .bind(dataset_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let dataset = sqlx::query_as::<_, RepositoryDataset>(
+        "DELETE FROM repository_datasets WHERE id = $1 AND workspace_id = $2 RETURNING *"
+    )
+    .bind(dataset_id)
+    .bind(workspace_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(mut dataset) = dataset else {
+        return Ok(None);
+    };
+
+    tx.commit().await?;
+    dataset.table_ids = table_ids;
+    Ok(Some(dataset))
+}
+
+pub async fn get_dataset_reconciliation_job(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    job_id: Uuid,
+) -> Result<Option<DatasetReconciliationJob>, sqlx::Error> {
+    sqlx::query_as::<_, DatasetReconciliationJob>(
+        "SELECT * FROM dataset_reconciliation_jobs WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(job_id)
+    .bind(workspace_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn find_raw_asset(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    asset_id: Uuid,
+) -> Result<Option<RawAsset>, sqlx::Error> {
+    sqlx::query_as::<_, RawAsset>(
+        "SELECT * FROM raw_assets WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(asset_id)
+    .bind(workspace_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn find_lake_table(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    table_id: Uuid,
+) -> Result<Option<LakeTable>, sqlx::Error> {
+    sqlx::query_as::<_, LakeTable>(
+        "SELECT * FROM lake_tables WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(table_id)
+    .bind(workspace_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub fn validate_repository_dataset_name(name: &str) -> Result<String, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        Err("Repository dataset name is required".to_string())
+    } else if name.len() > 255 {
+        Err("Repository dataset name must be 255 characters or shorter".to_string())
+    } else {
+        Ok(name)
+    }
+}
+
+pub async fn get_completed_query_execution_info(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    execution_id: Uuid,
+) -> Result<Option<(String, String, String, Option<Uuid>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT sql_text,status,purpose,environment_id FROM query_executions WHERE id = $1 AND workspace_id = $2"
+    )
+    .bind(execution_id)
+    .bind(workspace_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn find_repository_dataset_with_tables(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+) -> Result<Option<RepositoryDataset>, sqlx::Error> {
+    sqlx::query_as("SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM repository_datasets d LEFT JOIN repository_dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id")
+        .bind(dataset_id)
+        .bind(workspace_id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn lake_table_name_exists(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM lake_tables WHERE workspace_id = $1 AND name = $2)")
+        .bind(workspace_id)
+        .bind(name)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn repository_dataset_name_exists(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM repository_datasets WHERE workspace_id = $1 AND name = $2)")
+        .bind(workspace_id)
+        .bind(name)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn create_lake_table_from_query_parquet(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    asset_id: Uuid,
+    file_id: Uuid,
+    table_name: String,
+    parquet_path_str: String,
+    execution_id: Uuid,
+    file_size: i64,
+    source_table_name: Option<String>,
+    row_count: i64,
+    schema_json: serde_json::Value,
+) -> Result<LakeTable, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'QUERY', $5, $6)"
+    )
+    .bind(asset_id)
+    .bind(workspace_id)
+    .bind(&table_name)
+    .bind(Some("Created from a completed SQL query"))
+    .bind(&parquet_path_str)
+    .bind(serde_json::json!({"execution_id": execution_id}))
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, 'PARQUET', $4)"
+    )
+    .bind(file_id)
+    .bind(asset_id)
+    .bind(format!("{table_name}.parquet"))
+    .bind(file_size)
+    .execute(&mut *transaction)
+    .await?;
+
+    let lake_table = sqlx::query_as::<_, LakeTable>(
+        "INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *"
+    )
+    .bind(workspace_id)
+    .bind(file_id)
+    .bind(source_table_name)
+    .bind(table_name)
+    .bind(row_count)
+    .bind(schema_json)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(lake_table)
+}
+
+pub async fn verify_lake_tables_exist(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    table_ids: &[Uuid],
+) -> Result<bool, sqlx::Error> {
+    if table_ids.is_empty() {
+        return Ok(true);
+    }
+    let found: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)"
+    )
+    .bind(workspace_id)
+    .bind(table_ids)
+    .fetch_one(pool)
+    .await?;
+    Ok(found == table_ids.len() as i64)
+}
+
+pub async fn create_reconciliation_job(
+    pool: &PgPool,
+    id: Uuid,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+    operation: &str,
+    name: Option<String>,
+    description: Option<String>,
+    table_ids: Vec<Uuid>,
+    workflow_id: String,
+) -> Result<DatasetReconciliationJob, sqlx::Error> {
+    sqlx::query_as::<_, DatasetReconciliationJob>(
+        "INSERT INTO dataset_reconciliation_jobs(id,workspace_id,dataset_id,operation,requested_name,requested_description,requested_table_ids,workflow_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *"
+    )
+    .bind(id)
+    .bind(workspace_id)
+    .bind(dataset_id)
+    .bind(operation)
+    .bind(name)
+    .bind(description)
+    .bind(serde_json::to_value(table_ids).unwrap())
+    .bind(workflow_id)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn fail_reconciliation_job(
+    pool: &PgPool,
+    id: Uuid,
+    error: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE dataset_reconciliation_jobs SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1"
+    )
+    .bind(id)
+    .bind(error)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn cleanup_query_table(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    asset_id: Uuid,
+    table_name: &str,
+) -> Result<(), sqlx::Error> {
+    let _ = sqlx::query("DELETE FROM lake_tables WHERE workspace_id=$1 AND name=$2")
+        .bind(workspace_id)
+        .bind(table_name)
+        .execute(pool)
+        .await?;
+    let _ = sqlx::query("DELETE FROM raw_assets WHERE id=$1")
+        .bind(asset_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+
 #[cfg(test)]
 mod tests {
-    use super::{export_query_to_parquet, format_for, safe_name};
+    use super::{
+        export_query_to_parquet, format_for, safe_name, validate_repository_dataset_name,
+    };
     use std::path::Path;
     #[test]
     fn scopes_names_and_formats() {
         assert!(safe_name("../bad").is_err());
         assert_eq!(format_for(Path::new("rows.JSONL")), Some("JSONL"));
         assert_eq!(format_for(Path::new("rows.txt")), None);
+    }
+
+    #[test]
+    fn validates_repository_dataset_name_inputs() {
+        assert!(validate_repository_dataset_name("").is_err());
+        assert!(validate_repository_dataset_name(&"a".repeat(256)).is_err());
+        assert_eq!(
+            validate_repository_dataset_name(" marketing_campaign ").unwrap(),
+            "marketing_campaign"
+        );
     }
 
     #[test]

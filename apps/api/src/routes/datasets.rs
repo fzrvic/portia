@@ -15,7 +15,7 @@ use crate::{
         CreateDatasetReq, CreateKaggleImportReq, Dataset, DatasetImportJob, ImportDatasetReq,
         KaggleSearchResult, UpdateDatasetReq,
     },
-    services::dataset_repository,
+    services::{dataset as dataset_service, dataset_repository},
     AppState,
 };
 
@@ -64,14 +64,10 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<Dataset>>> {
-    sqlx::query_as::<_, Dataset>(
-        "SELECT * FROM datasets WHERE workspace_id = $1 ORDER BY created_at DESC",
-    )
-    .bind(workspace_id)
-    .fetch_all(&state.pool)
-    .await
-    .map(Json)
-    .map_err(internal_error)
+    dataset_service::list(&state.pool, workspace_id)
+        .await
+        .map(Json)
+        .map_err(internal_error)
 }
 
 pub async fn create(
@@ -79,20 +75,10 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateDatasetReq>,
 ) -> ApiResult<Json<Dataset>> {
-    sqlx::query_as::<_, Dataset>(
-        "INSERT INTO datasets (workspace_id, storage_id, name, description, source_type, uri_or_path, table_count) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
-    )
-    .bind(workspace_id)
-    .bind(payload.storage_id)
-    .bind(payload.name)
-    .bind(payload.description)
-    .bind(payload.source_type)
-    .bind(payload.uri_or_path)
-    .bind(payload.table_count.unwrap_or(0))
-    .fetch_one(&state.pool)
-    .await
-    .map(Json)
-    .map_err(internal_error)
+    dataset_service::create(&state.pool, workspace_id, payload)
+        .await
+        .map(Json)
+        .map_err(internal_error)
 }
 
 pub async fn import(
@@ -106,14 +92,9 @@ pub async fn import(
         "Bundled dataset template not found".to_string(),
     ))?;
     let source = format!("builtin:{}", payload.template_id);
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM datasets WHERE workspace_id = $1 AND uri_or_path = $2)",
-    )
-    .bind(workspace_id)
-    .bind(&source)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal_error)?;
+    let exists = dataset_service::exists_by_uri(&state.pool, workspace_id, &source)
+        .await
+        .map_err(internal_error)?;
     if exists {
         return Err((
             StatusCode::CONFLICT,
@@ -254,7 +235,7 @@ pub async fn upload(
 
 #[derive(serde::Deserialize)]
 pub struct KaggleSearchQuery {
-    title: String,
+    query: String,
 }
 
 pub async fn search_kaggle(
@@ -264,14 +245,19 @@ pub async fn search_kaggle(
 ) -> ApiResult<Json<Vec<KaggleSearchResult>>> {
     if !state.kaggle_imports.configured() {
         return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Kaggle import is not configured. Set KAGGLE_API_TOKEN on the API container."
-                .to_string(),
+            StatusCode::NOT_IMPLEMENTED,
+            "Kaggle search is not configured".to_string(),
+        ));
+    }
+    let query_text = query.query.trim();
+    if query_text.len() < 2 {
+        return Err(bad_request(
+            "Search query must be at least two characters".to_string(),
         ));
     }
     state
         .kaggle_imports
-        .search(&query.title)
+        .search(query_text)
         .await
         .map(Json)
         .map_err(kaggle_error)
@@ -282,16 +268,15 @@ pub async fn create_kaggle_import(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateKaggleImportReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetImportJob>)> {
+    if !state.kaggle_imports.configured() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Kaggle search is not configured".to_string(),
+        ));
+    }
     if !payload.terms_acknowledged {
         return Err(bad_request(
             "Confirm that you have reviewed the Kaggle source and license before importing"
-                .to_string(),
-        ));
-    }
-    if !state.kaggle_imports.configured() {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Kaggle import is not configured. Set KAGGLE_API_TOKEN on the API container."
                 .to_string(),
         ));
     }
@@ -325,8 +310,9 @@ pub async fn create_kaggle_import(
         max_bytes: job.max_bytes as u64,
     };
     if let Err(error) = state.temporal.start_kaggle_import(input).await {
-        sqlx::query("UPDATE dataset_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
-            .bind(job.id).bind(&error).execute(&state.pool).await.map_err(internal_error)?;
+        state.kaggle_imports.fail(job.id, &error.to_string())
+            .await
+            .map_err(internal_error)?;
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start Kaggle import: {error}"),
@@ -359,31 +345,22 @@ pub async fn update(
     Json(payload): Json<UpdateDatasetReq>,
 ) -> ApiResult<Json<Dataset>> {
     let name = validate_name(payload.name)?;
-    sqlx::query_as::<_, Dataset>(
-        "UPDATE datasets SET name = $3, description = $4 WHERE id = $1 AND workspace_id = $2 RETURNING *",
-    )
-    .bind(dataset_id)
-    .bind(workspace_id)
-    .bind(name)
-    .bind(payload.description)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(internal_error)?
-    .map(Json)
-    .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))
+    dataset_service::update(&state.pool, workspace_id, dataset_id, name, payload.description)
+        .await
+        .map_err(internal_error)?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))
 }
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    let dataset = find(&state, workspace_id, dataset_id).await?;
-    sqlx::query("DELETE FROM datasets WHERE id = $1 AND workspace_id = $2")
-        .bind(dataset_id)
-        .bind(workspace_id)
-        .execute(&state.pool)
+    let dataset = dataset_service::delete(&state.pool, workspace_id, dataset_id)
         .await
-        .map_err(internal_error)?;
+        .map_err(internal_error)?
+        .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?;
+
     dataset_repository::remove_upload(&dataset)
         .await
         .map_err(service_error)?;
@@ -423,51 +400,15 @@ async fn insert_dataset(
     uri_or_path: String,
     table_count: i32,
 ) -> Result<Dataset, (StatusCode, String)> {
-    let storage_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM storages WHERE workspace_id = $1 AND storage_type = 'BACKEND_FILE' ORDER BY created_at LIMIT 1",
-    )
-    .bind(workspace_id)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(internal_error)?
-    .ok_or((
-        StatusCode::CONFLICT,
-        "Workspace has no backend data repository".to_string(),
-    ))?;
-    sqlx::query_as::<_, Dataset>(
-        "INSERT INTO datasets (id, workspace_id, storage_id, name, description, source_type, uri_or_path, table_count) VALUES ($1, $2, $3, $4, $5, 'SQLITE', $6, $7) RETURNING *",
-    )
-    .bind(dataset_id)
-    .bind(workspace_id)
-    .bind(storage_id)
-    .bind(name)
-    .bind(description)
-    .bind(uri_or_path)
-    .bind(table_count)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal_error)
-}
-
-async fn find(state: &AppState, workspace_id: Uuid, dataset_id: Uuid) -> ApiResult<Dataset> {
-    sqlx::query_as::<_, Dataset>("SELECT * FROM datasets WHERE id = $1 AND workspace_id = $2")
-        .bind(dataset_id)
-        .bind(workspace_id)
-        .fetch_optional(&state.pool)
+    dataset_service::insert(&state.pool, workspace_id, dataset_id, name, description, uri_or_path, table_count)
         .await
         .map_err(internal_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))
+        .ok_or((
+            StatusCode::CONFLICT,
+            "Workspace has no backend data repository".to_string(),
+        ))
 }
 
 fn validate_name(name: String) -> Result<String, ApiError> {
-    let name = name.trim().to_string();
-    if name.is_empty() {
-        Err(bad_request("Dataset name is required".to_string()))
-    } else if name.len() > 255 {
-        Err(bad_request(
-            "Dataset name must be 255 characters or shorter".to_string(),
-        ))
-    } else {
-        Ok(name)
-    }
+    dataset_service::validate_name(&name).map_err(bad_request)
 }

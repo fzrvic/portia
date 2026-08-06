@@ -111,6 +111,15 @@ impl KaggleImportManager {
         .await
     }
 
+    pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE dataset_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
+            .bind(job_id)
+            .bind(error)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn recover(&self) -> Result<usize, sqlx::Error> {
         Ok(0)
     }
