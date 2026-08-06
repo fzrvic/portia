@@ -11,6 +11,7 @@ import {
   Search,
   FileUp,
   CloudDownload,
+  FolderOpen as InspectIcon,
 } from 'lucide-react';
 import type { RawAsset, RawFile } from '../../services/api';
 
@@ -23,8 +24,8 @@ interface RawExplorerTreeProps {
   onSelectAsset: (assetId: string) => void;
   onDeleteAsset: (assetId: string, name: string) => void;
   onToggleFile: (fileId: string) => void;
-  subTab: 'upload' | 'kaggle';
-  onSubTabChange: (tab: 'upload' | 'kaggle') => void;
+  subTab: 'upload' | 'kaggle' | 'inspect';
+  onSubTabChange: (tab: 'upload' | 'kaggle' | 'inspect') => void;
 }
 
 export function RawExplorerTree({
@@ -45,6 +46,11 @@ export function RawExplorerTree({
   const toggleAssetCollapse = (assetId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setCollapsedAssets((prev) => ({ ...prev, [assetId]: !prev[assetId] }));
+  };
+
+  const handleAssetClick = (assetId: string) => {
+    onSelectAsset(assetId);
+    onSubTabChange('inspect');
   };
 
   const filteredAssets = assets.filter((asset) => {
@@ -72,14 +78,16 @@ export function RawExplorerTree({
     }
   };
 
+  const isImportFocusMode = subTab === 'upload' || subTab === 'kaggle';
+
   return (
     <div className="flex flex-col h-full space-y-3">
-      {/* Explorer Action Sub-tabs */}
-      <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1">
+      {/* Explorer Action Mode Buttons */}
+      <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1 gap-0.5">
         <button
           type="button"
           onClick={() => onSubTabChange('upload')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
             subTab === 'upload' ? 'bg-cyan-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -89,12 +97,22 @@ export function RawExplorerTree({
         <button
           type="button"
           onClick={() => onSubTabChange('kaggle')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
             subTab === 'kaggle' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <CloudDownload className="h-3.5 w-3.5" />
           Kaggle
+        </button>
+        <button
+          type="button"
+          onClick={() => onSubTabChange('inspect')}
+          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+            subTab === 'inspect' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <InspectIcon className="h-3.5 w-3.5" />
+          Files
         </button>
       </div>
 
@@ -128,10 +146,10 @@ export function RawExplorerTree({
             <div key={asset.id} className="space-y-0.5">
               {/* Parent Asset Folder Item */}
               <div
-                onClick={() => onSelectAsset(asset.id)}
+                onClick={() => handleAssetClick(asset.id)}
                 className={`group flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  isSelected
-                    ? 'bg-cyan-100/70 text-cyan-950 font-semibold ring-1 ring-cyan-300'
+                  isSelected && subTab === 'inspect'
+                    ? 'bg-cyan-100/80 text-cyan-950 font-semibold ring-1 ring-cyan-300'
                     : 'text-slate-700 hover:bg-slate-200/60 hover:text-slate-900'
                 }`}
               >
@@ -175,8 +193,8 @@ export function RawExplorerTree({
                 </div>
               </div>
 
-              {/* Child Files under Asset Folder */}
-              {!isCollapsed && isSelected && isSelectedAssetFiles.length > 0 && (
+              {/* Child Files under Asset Folder (Hidden during Upload & Kaggle import focus modes) */}
+              {!isImportFocusMode && !isCollapsed && isSelected && isSelectedAssetFiles.length > 0 && (
                 <div className="pl-5 space-y-0.5 border-l-2 border-slate-200 ml-3 py-1">
                   {isSelectedAssetFiles.map((file) => {
                     const isFileChecked = selectedFiles.includes(file.id);
@@ -197,7 +215,7 @@ export function RawExplorerTree({
                         <input
                           type="checkbox"
                           checked={isFileChecked}
-                          onChange={() => {}} // handled by parent div onClick
+                          onChange={() => {}}
                           className="h-3.5 w-3.5 rounded accent-cyan-600 focus:ring-cyan-400 cursor-pointer shrink-0"
                         />
                       </div>

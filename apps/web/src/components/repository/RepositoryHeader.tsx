@@ -1,4 +1,4 @@
-import { ArrowLeft, Layers3, Database, HardDrive, Server, Sparkles, RefreshCw, Layers, Cpu } from 'lucide-react';
+import { ArrowLeft, Layers3, Database, HardDrive, Server, RefreshCw, Layers } from 'lucide-react';
 import type { DataEnvironment, LakeTable, RawAsset, RepositoryDataset, Workspace } from '../../services/api';
 
 interface RepositoryHeaderProps {
@@ -7,8 +7,8 @@ interface RepositoryHeaderProps {
   rawAssets: RawAsset[];
   lakeTables: LakeTable[];
   warehouseDatasets: RepositoryDataset[];
-  activeTab: 'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse';
-  onTabChange: (tab: 'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse') => void;
+  activeTab: 'raw' | 'lake' | 'warehouse';
+  onTabChange: (tab: 'raw' | 'lake' | 'warehouse') => void;
   onBack: () => void;
   onRefresh: () => void;
   isRefreshing?: boolean;
@@ -140,67 +140,43 @@ export function RepositoryHeader({
         </div>
       </div>
 
-      {/* Interactive Pipeline Navigation Bar */}
-      <nav className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3" aria-label="Repository navigation">
-        <button
-          type="button"
-          onClick={() => onTabChange('all')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'all'
-              ? 'bg-cyan-100 text-cyan-800 border border-cyan-300'
-              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5 text-cyan-600" />
-          All
-        </button>
+      {/* Streamlined 3-Tab Interactive Navigation Bar */}
+      <nav className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3" aria-label="Repository navigation">
         <button
           type="button"
           onClick={() => onTabChange('raw')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
             activeTab === 'raw'
-              ? 'bg-cyan-100 text-cyan-800 border border-cyan-300'
+              ? 'bg-cyan-100 text-cyan-800 border border-cyan-300 shadow-xs'
               : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
           }`}
         >
-          <HardDrive className="h-3.5 w-3.5 text-cyan-600" />
-          1. Raw Files ({rawAssets.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => onTabChange('kaggle')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'kaggle'
-              ? 'bg-violet-100 text-violet-800 border border-violet-300'
-              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-          }`}
-        >
-          <Cpu className="h-3.5 w-3.5 text-violet-600" />
-          Kaggle
+          <HardDrive className="h-4 w-4 text-cyan-600" />
+          Import Files ({rawAssets.length})
         </button>
         <button
           type="button"
           onClick={() => onTabChange('lake')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
             activeTab === 'lake'
-              ? 'bg-violet-100 text-violet-800 border border-violet-300'
+              ? 'bg-violet-100 text-violet-800 border border-violet-300 shadow-xs'
               : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
           }`}
         >
-          <Layers className="h-3.5 w-3.5 text-violet-600" />
-          2. Tables ({lakeTables.length})
+          <Layers className="h-4 w-4 text-violet-600" />
+          Explore Tables ({lakeTables.length})
         </button>
         <button
           type="button"
           onClick={() => onTabChange('warehouse')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
             activeTab === 'warehouse'
-              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs'
               : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
           }`}
         >
-          <Database className="h-3.5 w-3.5 text-emerald-600" />
-          3. Datasets ({warehouseDatasets.length})
+          <Database className="h-4 w-4 text-emerald-600" />
+          Explore Datasets ({warehouseDatasets.length})
         </button>
       </nav>
     </div>

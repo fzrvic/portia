@@ -37,8 +37,8 @@ interface RawIngestionSectionProps {
   }) => Promise<DatasetImportJob>;
   onKaggleGetJob: (jobId: string) => Promise<DatasetImportJob>;
   onKaggleCompleted: () => Promise<void>;
-  activeSubTab?: 'upload' | 'kaggle';
-  onSubTabChange?: (tab: 'upload' | 'kaggle') => void;
+  activeSubTab?: 'upload' | 'kaggle' | 'inspect';
+  onSubTabChange?: (tab: 'upload' | 'kaggle' | 'inspect') => void;
 }
 
 const formatBytes = (value: number) =>
@@ -65,9 +65,9 @@ export function RawIngestionSection({
   activeSubTab = 'upload',
   onSubTabChange,
 }: RawIngestionSectionProps) {
-  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle'>('upload');
+  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle' | 'inspect'>('upload');
   const subTab = onSubTabChange ? activeSubTab : internalSubTab;
-  const setSubTab = (tab: 'upload' | 'kaggle') => {
+  const setSubTab = (tab: 'upload' | 'kaggle' | 'inspect') => {
     if (onSubTabChange) onSubTabChange(tab);
     else setInternalSubTab(tab);
   };
@@ -103,6 +103,8 @@ export function RawIngestionSection({
     setFile(null);
     setName('');
     setDescription('');
+    // Switch to inspect mode to show uploaded asset
+    setSubTab('inspect');
   };
 
   const selectedAsset = useMemo(
@@ -121,9 +123,9 @@ export function RawIngestionSection({
             1
           </span>
           <div>
-            <h2 className="text-base font-bold text-slate-900">Raw Files Explorer</h2>
+            <h2 className="text-base font-bold text-slate-900">Import & Explore Raw Files</h2>
             <p className="text-xs text-slate-500">
-              Browse raw file assets for <strong className="text-slate-700 font-mono">{workspace.name}</strong>, inspect extracted files, and configure Parquet Lake imports.
+              Upload local datasets, import from Kaggle, or inspect extracted raw files for <strong className="text-slate-700 font-mono">{workspace.name}</strong>.
             </p>
           </div>
         </div>
@@ -151,10 +153,10 @@ export function RawIngestionSection({
         <main className="flex-1 border border-slate-200 rounded-xl bg-white p-5 flex flex-col justify-between space-y-6">
           {/* Sub-tab 1: Upload Form View */}
           {subTab === 'upload' && (
-            <div className="space-y-5">
+            <div className="space-y-5 my-auto">
               <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
                 <FileUp className="h-4 w-4 text-cyan-600" />
-                <h3 className="text-sm font-semibold text-slate-900">Upload Raw Asset</h3>
+                <h3 className="text-sm font-semibold text-slate-900">Upload Local File Asset</h3>
               </div>
 
               <form onSubmit={handleSubmitUpload} className="space-y-4">
@@ -165,7 +167,7 @@ export function RawIngestionSection({
                   }}
                   onDragLeave={() => setIsDragging(false)}
                   onDrop={handleFileDrop}
-                  className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 transition text-center ${
+                  className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 transition text-center ${
                     isDragging
                       ? 'border-cyan-500 bg-cyan-50 text-cyan-800'
                       : file
@@ -254,12 +256,15 @@ export function RawIngestionSection({
               onSearch={onKaggleSearch}
               onStart={onKaggleStartJob}
               onGetJob={onKaggleGetJob}
-              onCompleted={onKaggleCompleted}
+              onCompleted={async () => {
+                await onKaggleCompleted();
+                setSubTab('inspect');
+              }}
             />
           )}
 
-          {/* Selected Asset Details & Extracted File Preview Pane */}
-          {selectedAsset ? (
+          {/* Sub-tab 3: Selected Asset Details & Extracted File Preview Pane */}
+          {subTab === 'inspect' && selectedAsset ? (
             <div className="space-y-4 pt-2">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-3">
@@ -356,7 +361,7 @@ export function RawIngestionSection({
                 </div>
               </div>
             </div>
-          ) : (
+          ) : subTab === 'inspect' ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center bg-slate-50/50 my-auto">
               <HardDrive className="mx-auto h-8 w-8 text-slate-400" />
               <p className="mt-2 text-xs font-semibold text-slate-700">No Asset Selected</p>
@@ -364,27 +369,29 @@ export function RawIngestionSection({
                 Select a file folder from the Directory Tree on the left to inspect files and import.
               </p>
             </div>
-          )}
+          ) : null}
 
-          {/* Sticky Bottom Import Action Bar */}
-          <div className="flex items-center justify-between border-t border-slate-200 pt-4 mt-auto">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-cyan-600" />
-              <span className="text-xs text-slate-700 font-mono">
-                {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} selected for Lake import
-              </span>
+          {/* Sticky Bottom Import Action Bar (Only visible in inspect mode) */}
+          {subTab === 'inspect' && (
+            <div className="flex items-center justify-between border-t border-slate-200 pt-4 mt-auto">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-cyan-600" />
+                <span className="text-xs text-slate-700 font-mono">
+                  {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} selected for Lake import
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={selectedFiles.length === 0 || busy === 'lake'}
+                onClick={() => onImportToLake(tableCustomNames)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                {busy === 'lake' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
+                Import Selected to Lake
+              </button>
             </div>
-
-            <button
-              type="button"
-              disabled={selectedFiles.length === 0 || busy === 'lake'}
-              onClick={() => onImportToLake(tableCustomNames)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50 cursor-pointer shadow-xs"
-            >
-              {busy === 'lake' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-              Import Selected to Lake
-            </button>
-          </div>
+          )}
         </main>
       </div>
     </section>

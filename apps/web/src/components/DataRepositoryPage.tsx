@@ -25,7 +25,6 @@ import { RawIngestionSection } from './repository/RawIngestionSection';
 import { LakeStagingSection } from './repository/LakeStagingSection';
 import { WarehouseDatasetSection } from './repository/WarehouseDatasetSection';
 import { ConfirmDialog } from './repository/ConfirmDialog';
-import { KaggleImportPanel } from './KaggleImportPanel';
 
 interface Props {
   workspace: Workspace;
@@ -44,7 +43,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<'all' | 'raw' | 'kaggle' | 'lake' | 'warehouse'>('all');
+  const [activeTab, setActiveTab] = useState<'raw' | 'lake' | 'warehouse'>('raw');
 
   // UI Modals & Popups
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -329,54 +328,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
         )}
 
         {/* Pipeline Tab Content */}
-        {activeTab === 'all' && (
-          <div className="space-y-8">
-            <KaggleImportPanel
-              onSearch={handleKaggleSearch}
-              onStart={handleKaggleStartJob}
-              onGetJob={handleKaggleGetJob}
-              onCompleted={handleKaggleCompleted}
-            />
-
-            <RawIngestionSection
-              workspace={workspace}
-              assets={assets}
-              selectedAssetId={selectedAsset}
-              files={files}
-              selectedFiles={selectedFiles}
-              busy={busy}
-              onSelectAsset={setSelectedAsset}
-              onUpload={handleUploadRawAsset}
-              onDeleteAsset={handleDeleteRawAssetPrompt}
-              onToggleFile={handleToggleFile}
-              onSelectAllFiles={handleSelectAllFiles}
-              onDeselectAllFiles={handleDeselectAllFiles}
-              onImportToLake={handleImportToLake}
-              onKaggleSearch={handleKaggleSearch}
-              onKaggleStartJob={handleKaggleStartJob}
-              onKaggleGetJob={handleKaggleGetJob}
-              onKaggleCompleted={handleKaggleCompleted}
-            />
-
-            <LakeStagingSection
-              lakeTables={lakeTables}
-              busy={busy}
-              onDeleteTable={handleDeleteLakeTablePrompt}
-            />
-
-            <WarehouseDatasetSection
-              warehouseDatasets={warehouseDatasets}
-              lakeTables={lakeTables}
-              activeEnvironment={activeEnvironment}
-              busy={busy}
-              error={error}
-              onCreateDataset={handleCreateWarehouseDataset}
-              onEditDataset={handleEditWarehouseDataset}
-              onDeleteDataset={handleDeleteWarehouseDatasetPrompt}
-            />
-          </div>
-        )}
-
         {activeTab === 'raw' && (
           <RawIngestionSection
             workspace={workspace}
@@ -396,15 +347,6 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             onKaggleStartJob={handleKaggleStartJob}
             onKaggleGetJob={handleKaggleGetJob}
             onKaggleCompleted={handleKaggleCompleted}
-          />
-        )}
-
-        {activeTab === 'kaggle' && (
-          <KaggleImportPanel
-            onSearch={handleKaggleSearch}
-            onStart={handleKaggleStartJob}
-            onGetJob={handleKaggleGetJob}
-            onCompleted={handleKaggleCompleted}
           />
         )}
 
