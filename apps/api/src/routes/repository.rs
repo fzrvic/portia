@@ -3,12 +3,13 @@ use std::sync::Arc;
 use axum::{
     extract::{Multipart, Path, State},
     http::StatusCode,
-    Json,
+    routing::{get, post},
+    Json, Router,
 };
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::ApiResult;
+use super::{bad, internal, io, service, ApiResult};
 use crate::{
     models::{
         CreateLakeImportReq, CreateRepositoryDatasetReq, DatasetReconciliationJob, LakeImportJob,
@@ -17,6 +18,55 @@ use crate::{
     services::repository,
     AppState,
 };
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/workspaces/:id/repository/raw",
+            get(list_raw).post(upload_raw),
+        )
+        .route(
+            "/api/workspaces/:id/repository/raw/:asset_id",
+            axum::routing::delete(delete_raw),
+        )
+        .route(
+            "/api/workspaces/:id/repository/raw/:asset_id/files",
+            get(raw_files),
+        )
+        .route(
+            "/api/workspaces/:id/repository/lake/tables",
+            get(list_lake),
+        )
+        .route(
+            "/api/workspaces/:id/repository/lake/imports",
+            post(import_lake),
+        )
+        .route(
+            "/api/workspaces/:id/repository/lake/create-from-query",
+            post(create_table_from_query),
+        )
+        .route(
+            "/api/workspaces/:id/repository/lake/imports/:job_id",
+            get(get_lake_import),
+        )
+        .route(
+            "/api/workspaces/:id/repository/lake/tables/:table_id",
+            axum::routing::delete(delete_lake),
+        )
+        .route(
+            "/api/workspaces/:id/repository/datasets",
+            get(list_repository_datasets).post(create_repository_dataset),
+        )
+        .route(
+            "/api/workspaces/:id/repository/datasets/:dataset_id",
+            axum::routing::patch(update_repository_dataset)
+                .delete(delete_repository_dataset),
+        )
+        .route(
+            "/api/workspaces/:id/repository/dataset-jobs/:job_id",
+            get(get_dataset_reconciliation_job),
+        )
+}
 
 pub async fn list_raw(
     State(state): State<Arc<AppState>>,
@@ -654,24 +704,9 @@ async fn find_lake(state: &AppState, workspace_id: Uuid, table_id: Uuid) -> ApiR
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Lake table not found".to_string()))
 }
-fn valid_name(value: String) -> Result<String, (StatusCode, String)> {
+fn valid_name(value: String) -> Result<String, super::ApiError> {
     let value = value.trim().to_string();
     (!value.is_empty() && value.len() <= 255)
         .then_some(value)
-        .ok_or((
-            StatusCode::BAD_REQUEST,
-            "Name is required and must be 255 characters or shorter".to_string(),
-        ))
-}
-fn bad(error: impl std::fmt::Display) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, error.to_string())
-}
-fn io(error: std::io::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}
-fn service(error: String) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, error)
-}
-fn internal(error: sqlx::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+        .ok_or(bad("Name is required and must be 255 characters or shorter"))
 }

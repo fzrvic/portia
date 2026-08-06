@@ -4,7 +4,8 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
+    routing::{get, post},
+    Json, Router,
 };
 use uuid::Uuid;
 
@@ -14,7 +15,23 @@ use crate::{
     AppState,
 };
 
-use super::ApiResult;
+use super::{internal_error, service_error, ApiResult};
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/workspaces/:id/environments",
+            get(list).post(create),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/schema",
+            get(schema),
+        )
+        .route(
+            "/api/workspaces/:id/environments/:env_id/query",
+            post(query),
+        )
+}
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
@@ -127,18 +144,3 @@ async fn find(
         ))
 }
 
-fn internal_error(error: sqlx::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}
-
-fn service_error(error: String) -> (StatusCode, String) {
-    let status = if error.starts_with("Unsupported")
-        || error.starts_with("Invalid")
-        || error.contains("must be a JSON object")
-    {
-        StatusCode::BAD_REQUEST
-    } else {
-        StatusCode::INTERNAL_SERVER_ERROR
-    };
-    (status, error)
-}

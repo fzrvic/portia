@@ -7,7 +7,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
     },
-    Json,
+    Json, Router,
 };
 use futures_util::stream;
 use uuid::Uuid;
@@ -18,7 +18,28 @@ use crate::{
     AppState,
 };
 
-use super::ApiResult;
+use super::{internal_error, ApiResult};
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/workspaces/:id/executions", axum::routing::get(list))
+        .route(
+            "/api/workspaces/:id/executions/events",
+            axum::routing::get(events),
+        )
+        .route(
+            "/api/workspaces/:id/executions/:job_id",
+            axum::routing::get(get),
+        )
+        .route(
+            "/api/workspaces/:id/executions/:job_id/result",
+            axum::routing::get(result),
+        )
+        .route(
+            "/api/workspaces/:id/executions/:job_id/cancel",
+            axum::routing::post(cancel),
+        )
+}
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
@@ -129,6 +150,3 @@ pub async fn events(
     )
 }
 
-fn internal_error(error: sqlx::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}

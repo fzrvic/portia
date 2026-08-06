@@ -1,140 +1,30 @@
+mod error;
 mod datasets;
 mod environments;
 mod executions;
 mod repository;
 mod workspaces;
 
+pub use error::{ApiError, ApiResult};
+pub use error::{
+    bad, bad_request, internal, internal_error, internal_error_string, io, kaggle_error, service,
+    service_error,
+};
+
 use std::sync::Arc;
 
-use axum::{
-    extract::DefaultBodyLimit,
-    routing::{get, patch, post},
-    Router,
-};
+use axum::{extract::DefaultBodyLimit, Router};
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::AppState;
 
-pub type ApiError = (axum::http::StatusCode, String);
-pub type ApiResult<T> = Result<T, ApiError>;
-
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/api/auth/me", get(workspaces::get_me))
-        .route(
-            "/api/datasets/:dataset_id/download",
-            get(datasets::download),
-        )
-        .route(
-            "/api/workspaces",
-            get(workspaces::list).post(workspaces::create),
-        )
-        .route(
-            "/api/workspaces/:id",
-            get(workspaces::details).delete(workspaces::delete),
-        )
-        .route(
-            "/api/workspaces/:id/datasets",
-            get(datasets::list).post(datasets::create),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/import",
-            post(datasets::import),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/upload",
-            post(datasets::upload),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/kaggle/search",
-            get(datasets::search_kaggle),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/kaggle/import-jobs",
-            post(datasets::create_kaggle_import),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/kaggle/import-jobs/:job_id",
-            get(datasets::get_kaggle_import),
-        )
-        .route(
-            "/api/workspaces/:id/datasets/:dataset_id",
-            patch(datasets::update).delete(datasets::delete),
-        )
-        .route(
-            "/api/workspaces/:id/repository/raw",
-            get(repository::list_raw).post(repository::upload_raw),
-        )
-        .route(
-            "/api/workspaces/:id/repository/raw/:asset_id",
-            axum::routing::delete(repository::delete_raw),
-        )
-        .route(
-            "/api/workspaces/:id/repository/raw/:asset_id/files",
-            get(repository::raw_files),
-        )
-        .route(
-            "/api/workspaces/:id/repository/lake/tables",
-            get(repository::list_lake),
-        )
-        .route(
-            "/api/workspaces/:id/repository/lake/imports",
-            post(repository::import_lake),
-        )
-        .route(
-            "/api/workspaces/:id/repository/lake/create-from-query",
-            post(repository::create_table_from_query),
-        )
-        .route(
-            "/api/workspaces/:id/repository/lake/imports/:job_id",
-            get(repository::get_lake_import),
-        )
-        .route(
-            "/api/workspaces/:id/repository/lake/tables/:table_id",
-            axum::routing::delete(repository::delete_lake),
-        )
-        .route(
-            "/api/workspaces/:id/repository/datasets",
-            get(repository::list_repository_datasets).post(repository::create_repository_dataset),
-        )
-        .route(
-            "/api/workspaces/:id/repository/datasets/:dataset_id",
-            patch(repository::update_repository_dataset)
-                .delete(repository::delete_repository_dataset),
-        )
-        .route(
-            "/api/workspaces/:id/repository/dataset-jobs/:job_id",
-            get(repository::get_dataset_reconciliation_job),
-        )
-        .route(
-            "/api/workspaces/:id/environments",
-            get(environments::list).post(environments::create),
-        )
-        .route(
-            "/api/workspaces/:id/environments/:env_id/schema",
-            get(environments::schema),
-        )
-        .route(
-            "/api/workspaces/:id/environments/:env_id/query",
-            post(environments::query),
-        )
-        .route("/api/workspaces/:id/executions", get(executions::list))
-        .route(
-            "/api/workspaces/:id/executions/events",
-            get(executions::events),
-        )
-        .route(
-            "/api/workspaces/:id/executions/:job_id",
-            get(executions::get),
-        )
-        .route(
-            "/api/workspaces/:id/executions/:job_id/result",
-            get(executions::result),
-        )
-        .route(
-            "/api/workspaces/:id/executions/:job_id/cancel",
-            post(executions::cancel),
-        )
+        .merge(workspaces::router())
+        .merge(datasets::router())
+        .merge(repository::router())
+        .merge(environments::router())
+        .merge(executions::router())
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)

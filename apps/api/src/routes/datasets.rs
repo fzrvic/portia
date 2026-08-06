@@ -4,7 +4,8 @@ use axum::{
     extract::{Multipart, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
-    Json,
+    routing::{get, post},
+    Json, Router,
 };
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
@@ -18,7 +19,46 @@ use crate::{
     AppState,
 };
 
-use super::ApiResult;
+use super::{
+    bad_request, internal_error, internal_error_string, kaggle_error, service_error, ApiError,
+    ApiResult,
+};
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/datasets/:dataset_id/download",
+            get(download),
+        )
+        .route(
+            "/api/workspaces/:id/datasets",
+            get(list).post(create),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/import",
+            post(import),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/upload",
+            post(upload),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/kaggle/search",
+            get(search_kaggle),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/kaggle/import-jobs",
+            post(create_kaggle_import),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/kaggle/import-jobs/:job_id",
+            get(get_kaggle_import),
+        )
+        .route(
+            "/api/workspaces/:id/datasets/:dataset_id",
+            axum::routing::patch(update).delete(delete),
+        )
+}
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
@@ -419,7 +459,7 @@ async fn find(state: &AppState, workspace_id: Uuid, dataset_id: Uuid) -> ApiResu
         .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))
 }
 
-fn validate_name(name: String) -> Result<String, (StatusCode, String)> {
+fn validate_name(name: String) -> Result<String, ApiError> {
     let name = name.trim().to_string();
     if name.is_empty() {
         Err(bad_request("Dataset name is required".to_string()))
@@ -430,44 +470,4 @@ fn validate_name(name: String) -> Result<String, (StatusCode, String)> {
     } else {
         Ok(name)
     }
-}
-
-fn bad_request(error: String) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, error)
-}
-
-fn service_error(error: String) -> (StatusCode, String) {
-    if error.contains("not found") {
-        (StatusCode::NOT_FOUND, error)
-    } else if error.contains("Unsupported")
-        || error.contains("valid")
-        || error.contains("integrity")
-    {
-        (StatusCode::BAD_REQUEST, error)
-    } else {
-        (StatusCode::INTERNAL_SERVER_ERROR, error)
-    }
-}
-
-fn kaggle_error(error: String) -> (StatusCode, String) {
-    if error.contains("already in the repository") {
-        (StatusCode::CONFLICT, error)
-    } else if error.contains("not configured") {
-        (StatusCode::SERVICE_UNAVAILABLE, error)
-    } else if error.contains("Invalid")
-        || error.contains("Selected SQLite")
-        || error.contains("at least two characters")
-    {
-        bad_request(error)
-    } else {
-        (StatusCode::BAD_GATEWAY, error)
-    }
-}
-
-fn internal_error(error: sqlx::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-}
-
-fn internal_error_string(error: String) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error)
 }

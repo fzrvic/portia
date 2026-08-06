@@ -3,7 +3,8 @@ use std::sync::Arc;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    Json,
+    routing::get,
+    Json, Router,
 };
 use uuid::Uuid;
 
@@ -13,7 +14,20 @@ use crate::{
     AppState,
 };
 
-use super::ApiResult;
+use super::{internal_error, ApiResult};
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/auth/me", get(get_me))
+        .route(
+            "/api/workspaces",
+            get(list).post(create),
+        )
+        .route(
+            "/api/workspaces/:id",
+            get(details).delete(delete),
+        )
+}
 
 pub async fn get_me(State(state): State<Arc<AppState>>) -> ApiResult<Json<serde_json::Value>> {
     let user = workspace::default_user(&state.pool)
@@ -82,8 +96,4 @@ pub async fn delete(
         .await;
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-fn internal_error(error: sqlx::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
 }
