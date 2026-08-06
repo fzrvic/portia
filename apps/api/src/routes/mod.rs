@@ -82,6 +82,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(repository::import_lake),
         )
         .route(
+            "/api/workspaces/:id/repository/lake/create-from-query",
+            post(repository::create_table_from_query),
+        )
+        .route(
             "/api/workspaces/:id/repository/lake/imports/:job_id",
             get(repository::get_lake_import),
         )

@@ -166,6 +166,71 @@ pub fn unpack_or_copy(asset_id: Uuid, original: &Path) -> Result<(), String> {
 fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
+
+pub fn export_query_to_parquet(
+    provider: &str,
+    db_path: &Path,
+    sql: &str,
+    parquet_path: &Path,
+) -> Result<(), String> {
+    if !db_path.is_file() {
+        return Err(format!(
+            "Environment database file not found: {}",
+            db_path.display()
+        ));
+    }
+    if let Some(parent) = parquet_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+
+    let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    match provider {
+        "DUCKDB" => connection
+            .execute_batch(&format!(
+                "ATTACH {} AS selected_environment (READ_ONLY);",
+                quote(&db_path.display().to_string())
+            ))
+            .map_err(|e| e.to_string())?,
+        "SQLITE" => {
+            connection
+                .execute_batch("LOAD sqlite;")
+                .map_err(|e| format!("SQLite extension is unavailable: {e}"))?;
+            connection
+                .execute_batch(&format!(
+                    "ATTACH {} AS selected_environment (TYPE SQLITE, READ_ONLY);",
+                    quote(&db_path.display().to_string())
+                ))
+                .map_err(|e| e.to_string())?;
+        }
+        _ => return Err(format!("Unsupported environment provider: {provider}")),
+    }
+    connection
+        .execute_batch("USE selected_environment;")
+        .map_err(|e| e.to_string())?;
+
+    let sql = sql.trim().trim_end_matches(';').trim();
+    if sql.is_empty() {
+        return Err("The completed query has no SQL text".to_string());
+    }
+    connection
+        .execute_batch(&format!(
+            "COPY ({sql}) TO {} (FORMAT PARQUET);",
+            quote(&parquet_path.display().to_string())
+        ))
+        .map_err(|e| format!("Unable to export this query as a table: {e}"))
+}
+
+pub fn drop_lake_table(workspace_id: Uuid, name: &str) -> Result<(), String> {
+    let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    attach_lake(&connection, workspace_id)?;
+    connection
+        .execute_batch(&format!(
+            "DROP TABLE IF EXISTS lake.main.\"{}\";",
+            name.replace('"', "\"\"")
+        ))
+        .map_err(|e| e.to_string())
+}
+
 pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), String> {
     let catalog = lake_catalog(workspace_id);
     let data = lake_data(workspace_id);
@@ -296,6 +361,10 @@ fn sql_name(name: &str) -> Result<String, String> {
         .ok_or_else(|| "Invalid lake table name".to_string())
 }
 
+pub fn normalized_lake_table_name(name: &str) -> Result<String, String> {
+    sql_name(name).map(|name| name.trim_matches('"').to_string())
+}
+
 pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
     let path = environment_db_path(environment_id, provider)?;
     if let Some(parent) = path.parent() {
@@ -376,12 +445,76 @@ pub fn build_reconciled_database(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_for, safe_name};
+    use super::{export_query_to_parquet, format_for, safe_name};
     use std::path::Path;
     #[test]
     fn scopes_names_and_formats() {
         assert!(safe_name("../bad").is_err());
         assert_eq!(format_for(Path::new("rows.JSONL")), Some("JSONL"));
         assert_eq!(format_for(Path::new("rows.txt")), None);
+    }
+
+    #[test]
+    fn exports_queries_from_duckdb_and_sqlite_environments() {
+        let directory =
+            std::env::temp_dir().join(format!("learnsql-query-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+
+        let duckdb_path = directory.join("source.duckdb");
+        let duckdb = duckdb::Connection::open(&duckdb_path).unwrap();
+        duckdb
+            .execute_batch(
+                "CREATE SCHEMA diabetes; CREATE TABLE diabetes.indicators AS SELECT 1 AS id, 'yes' AS label;",
+            )
+            .unwrap();
+        drop(duckdb);
+        let duckdb_parquet = directory.join("duckdb.parquet");
+        export_query_to_parquet(
+            "DUCKDB",
+            &duckdb_path,
+            "SELECT * FROM diabetes.indicators;",
+            &duckdb_parquet,
+        )
+        .unwrap();
+
+        let sqlite_path = directory.join("source.sqlite");
+        let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
+        sqlite
+            .execute_batch("CREATE TABLE diabetes__indicators AS SELECT 2 AS id, 'no' AS label;")
+            .unwrap();
+        drop(sqlite);
+        let sqlite_parquet = directory.join("sqlite.parquet");
+        export_query_to_parquet(
+            "SQLITE",
+            &sqlite_path,
+            "SELECT * FROM \"diabetes__indicators\";",
+            &sqlite_parquet,
+        )
+        .unwrap();
+
+        let check = duckdb::Connection::open_in_memory().unwrap();
+        let duckdb_id: i64 = check
+            .query_row(
+                &format!(
+                    "SELECT id FROM read_parquet('{}')",
+                    duckdb_parquet.display()
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let sqlite_id: i64 = check
+            .query_row(
+                &format!(
+                    "SELECT id FROM read_parquet('{}')",
+                    sqlite_parquet.display()
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!((duckdb_id, sqlite_id), (1, 2));
+
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

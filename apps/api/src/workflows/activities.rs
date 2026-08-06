@@ -289,7 +289,7 @@ impl JobActivities {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|e| e.to_string())?;
-            if requested.len() != requested_ids.len() || requested.is_empty() {
+            if requested.len() != requested_ids.len() {
                 return Err("A selected lake table no longer exists".to_string());
             }
             memberships.extend(requested);

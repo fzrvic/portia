@@ -14,8 +14,10 @@ import {
   XCircle,
   Code2,
   X,
+  Layers,
+  LoaderCircle,
 } from 'lucide-react';
-import type { QueryResult } from '../services/api';
+import type { QueryResult, RepositoryDataset } from '../services/api';
 
 interface ResultsViewerProps {
   result: QueryResult | null;
@@ -27,6 +29,10 @@ interface ResultsViewerProps {
   isLoadingPreview?: boolean;
   onClosePreview?: () => void;
   onInsertQuery?: (query: string) => void;
+  sourceExecutionId?: string;
+  datasets?: RepositoryDataset[];
+  activeDatasetId?: string;
+  onCreateTableFromQuery?: (tableName: string, targetDatasetId: string, executionId: string) => Promise<void>;
 }
 
 export const ResultsViewer: React.FC<ResultsViewerProps> = ({
@@ -38,12 +44,23 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({
   isLoadingPreview,
   onClosePreview,
   onInsertQuery,
+  sourceExecutionId,
+  datasets = [],
+  activeDatasetId = '',
+  onCreateTableFromQuery,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 25;
+
+  // Save table modal state
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [tableNameInput, setTableNameInput] = useState('');
+  const [selectedTargetDatasetId, setSelectedTargetDatasetId] = useState('');
+  const [isSavingTable, setIsSavingTable] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // If preview mode is active, use sample preview data; otherwise use standard query result
   const activeResult = previewTableName ? previewSampleData : result;
@@ -266,6 +283,24 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({
             />
           </div>
 
+          {/* Save Query Result as Lake Table */}
+          {!isPreviewMode && onCreateTableFromQuery && sourceExecutionId && (
+            <button
+              type="button"
+              onClick={() => {
+                setTableNameInput(`query_table_${Date.now().toString().slice(-4)}`);
+                setSelectedTargetDatasetId(activeDatasetId || (datasets[0]?.id || ''));
+                setSaveError(null);
+                setIsSaveModalOpen(true);
+              }}
+              className="px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white rounded border border-violet-500/40 transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer shadow-xs"
+              title="Save this query result as a new Parquet Lake table and reconcile into active dataset"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Save as Lake Table</span>
+            </button>
+          )}
+
           {/* Export CSV */}
           <button
             type="button"
@@ -290,6 +325,106 @@ export const ResultsViewer: React.FC<ResultsViewerProps> = ({
           )}
         </div>
       </div>
+
+      {/* Modal Dialog: Save Query Result as Lake Table */}
+      {isSaveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!tableNameInput.trim() || !onCreateTableFromQuery || !sourceExecutionId) return;
+              setIsSavingTable(true);
+              setSaveError(null);
+              try {
+                await onCreateTableFromQuery(tableNameInput.trim(), selectedTargetDatasetId, sourceExecutionId);
+                setIsSaveModalOpen(false);
+              } catch (err: unknown) {
+                console.error('Failed to save query as lake table:', err);
+                setSaveError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setIsSavingTable(false);
+              }
+            }}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-300 bg-white p-5 shadow-2xl space-y-4 text-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                <Layers className="h-4 w-4 text-violet-600" />
+                <span>Save SQL Query as Lake Table</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {saveError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span className="font-mono">{saveError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
+                  Table Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={tableNameInput}
+                  onChange={(e) => setTableNameInput(e.target.value)}
+                  placeholder="e.g. sales_summary_q3"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
+                  Target Warehouse Dataset
+                </label>
+                <select
+                  value={selectedTargetDatasetId}
+                  onChange={(e) => setSelectedTargetDatasetId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                >
+                  <option value="">None (DuckLake table only)</option>
+                  {datasets.map((ds) => (
+                    <option key={ds.id} value={ds.id}>
+                      {ds.name} ({ds.table_ids.length} tables)
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Table is added to Parquet Lake, appended to dataset, and reconciled to environment files.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!tableNameInput.trim() || isSavingTable}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                {isSavingTable && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+                {isSavingTable ? 'Saving & Reconciling…' : 'Create & Reconcile'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Main Table Grid View */}
       <div className="flex-1 overflow-auto bg-white">

@@ -19,6 +19,9 @@ import {
   fetchQueryResult,
   cancelQueryJob,
   fetchRepositoryDatasets,
+  createRepositoryDataset,
+  waitForDatasetReconciliationJob,
+  createLakeTableFromQuery,
 } from './services/api';
 import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, RepositoryDataset, TableSchema } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
@@ -68,6 +71,7 @@ export function App() {
   const [sqlCode, setSqlCode] = useState<string>('');
 
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
+  const [queryResultExecutionId, setQueryResultExecutionId] = useState<string | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeJob, setActiveJob] = useState<{ workspaceId: string; jobId: string } | null>(null);
 
@@ -133,6 +137,8 @@ export function App() {
   }, [activeWorkspace, upsertExecution]);
 
   const handleSelectWorkspace = async (ws: Workspace) => {
+    setQueryResult(null);
+    setQueryResultExecutionId(null);
     setActiveWorkspace(ws);
     const [history, envs, warehouse] = await Promise.all([
       fetchQueryExecutions(ws.id),
@@ -189,6 +195,7 @@ export function App() {
     }
     setIsExecuting(true);
     setQueryResult(null);
+    setQueryResultExecutionId(null);
     try {
       const job = await submitQueryJob(
         activeWorkspace.id,
@@ -201,6 +208,7 @@ export function App() {
       const completed = await waitForQueryJob(activeWorkspace.id, job.id, upsertExecution);
       if (completed.status === 'COMPLETED') {
         setQueryResult(await fetchQueryResult(activeWorkspace.id, job.id));
+        setQueryResultExecutionId(job.id);
       } else {
         setQueryResult(queryError(completed.error_message || `Query ${completed.status.toLowerCase()}`));
       }
@@ -225,7 +233,7 @@ export function App() {
     setPreviewTableName(tableName);
     setIsLoadingPreview(true);
     const sqlTableName = activeEnvironment?.provider_type === 'DUCKDB'
-      ? tableName
+      ? tableName.split('.').map((p) => `"${p.replaceAll('"', '""')}"`).join('.')
       : `"${tableName.replaceAll('"', '""')}"`;
     try {
       if (!activeEnvironment || !activeWorkspace) throw new Error('Select a remote environment first.');
@@ -257,6 +265,31 @@ export function App() {
     // selected environment's reconciled database; no load or environment swap occurs.
     setActiveDatasetId(dataset.id);
     setInspectedDatasetName(dataset.name);
+    await refreshSchema();
+  };
+
+  const handleCreateEmptyDataset = async (name: string, description: string) => {
+    if (!activeWorkspace) return;
+    const job = await createRepositoryDataset(activeWorkspace.id, name, [], description);
+    await waitForDatasetReconciliationJob(activeWorkspace.id, job.id);
+    const datasets = await fetchRepositoryDatasets(activeWorkspace.id);
+    setWarehouseDatasets(datasets);
+    const created = datasets.find((d) => d.name === name);
+    if (created) {
+      setActiveDatasetId(created.id);
+      setInspectedDatasetName(created.name);
+    }
+    await refreshSchema();
+  };
+
+  const handleCreateTableFromQuery = async (tableName: string, targetDatasetId: string, executionId: string) => {
+    if (!activeWorkspace) return;
+    const res = await createLakeTableFromQuery(activeWorkspace.id, tableName, executionId, targetDatasetId || undefined);
+    if (res.reconciliation_job) {
+      await waitForDatasetReconciliationJob(activeWorkspace.id, res.reconciliation_job.id);
+    }
+    const datasets = await fetchRepositoryDatasets(activeWorkspace.id);
+    setWarehouseDatasets(datasets);
     await refreshSchema();
   };
 
@@ -335,6 +368,7 @@ export function App() {
           onPreviewTable={handlePreviewTable}
           onInsertQuery={handleInsertQuery}
           onOpenRepository={() => setView('repository')}
+          onCreateEmptyDataset={handleCreateEmptyDataset}
         />
 
         {/* Center/Right Area: Split Editor & Results */}
@@ -371,6 +405,10 @@ export function App() {
               isLoadingPreview={isLoadingPreview}
               onClosePreview={() => setPreviewTableName(null)}
               onInsertQuery={handleInsertQuery}
+              sourceExecutionId={queryResultExecutionId || undefined}
+              datasets={warehouseDatasets}
+              activeDatasetId={activeDatasetId}
+              onCreateTableFromQuery={handleCreateTableFromQuery}
             />
           </div>
         </main>
@@ -395,6 +433,8 @@ export function App() {
         activeEnvironment={activeEnvironment}
         onSelectEnvironment={(env) => {
           setActiveEnvironment(env);
+          setQueryResult(null);
+          setQueryResultExecutionId(null);
         }}
         onClose={() => setIsEnvSelectorOpen(false)}
       />

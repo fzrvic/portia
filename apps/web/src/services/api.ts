@@ -563,3 +563,23 @@ export async function fetchQueryExecutions(workspaceId: string): Promise<QueryEx
     return [];
   }
 }
+
+export interface CreateLakeTableFromQueryRes {
+  lake_table: LakeTable;
+  reconciliation_job?: DatasetReconciliationJob;
+}
+
+export async function createLakeTableFromQuery(
+  workspaceId: string,
+  name: string,
+  executionId: string,
+  datasetId?: string
+): Promise<CreateLakeTableFromQueryRes> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/create-from-query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, execution_id: executionId, dataset_id: datasetId }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}

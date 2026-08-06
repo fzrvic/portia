@@ -244,19 +244,10 @@ pub async fn delete_lake(
         ));
     }
     let path_name = table.name.clone();
-    tokio::task::spawn_blocking(move || {
-        let connection = duckdb::Connection::open_in_memory().map_err(|e| e.to_string())?;
-        repository::attach_lake(&connection, workspace_id)?;
-        connection
-            .execute_batch(&format!(
-                "DROP TABLE lake.main.\"{}\"",
-                path_name.replace('"', "\"\"")
-            ))
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| service(e.to_string()))?
-    .map_err(service)?;
+    tokio::task::spawn_blocking(move || repository::drop_lake_table(workspace_id, &path_name))
+        .await
+        .map_err(|e| service(e.to_string()))?
+        .map_err(service)?;
     sqlx::query("DELETE FROM lake_tables WHERE id = $1")
         .bind(table_id)
         .execute(&state.pool)
@@ -283,13 +274,7 @@ async fn start_reconciliation(
     description: Option<String>,
     table_ids: Vec<Uuid>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    if operation != "DELETE" && table_ids.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "Select at least one lake table".to_string(),
-        ));
-    }
-    if operation != "DELETE" {
+    if operation != "DELETE" && !table_ids.is_empty() {
         let found: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM lake_tables WHERE workspace_id=$1 AND id=ANY($2)",
         )
@@ -418,6 +403,237 @@ pub async fn get_dataset_reconciliation_job(
             StatusCode::NOT_FOUND,
             "Dataset reconciliation job not found".to_string(),
         ))
+}
+
+pub async fn create_table_from_query(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(payload): Json<crate::models::CreateLakeTableFromQueryReq>,
+) -> ApiResult<Json<crate::models::CreateLakeTableFromQueryRes>> {
+    let requested_name = valid_name(payload.name)?;
+    let table_name = repository::normalized_lake_table_name(&requested_name).map_err(service)?;
+
+    let execution: Option<(String, String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT sql_text,status,purpose,environment_id FROM query_executions WHERE id=$1 AND workspace_id=$2",
+    )
+    .bind(payload.execution_id)
+    .bind(workspace_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal)?;
+    let (sql_query, status, purpose, environment_id) = execution.ok_or((
+        StatusCode::NOT_FOUND,
+        "Completed query execution not found".to_string(),
+    ))?;
+    if status != "COMPLETED" || purpose != "EDITOR" {
+        return Err((
+            StatusCode::CONFLICT,
+            "Only a completed editor query can be saved as a table".to_string(),
+        ));
+    }
+    let environment_id = environment_id.ok_or((
+        StatusCode::CONFLICT,
+        "The completed query has no data environment".to_string(),
+    ))?;
+    let environment = crate::services::environment::find(&state.pool, workspace_id, environment_id)
+        .await
+        .map_err(internal)?
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "The query data environment no longer exists".to_string(),
+        ))?;
+    let db_path = environment
+        .config
+        .get("db_path")
+        .and_then(|value| value.as_str())
+        .ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Environment database path is not configured".to_string(),
+        ))?
+        .to_string();
+
+    let target_dataset = if let Some(dataset_id) = payload.dataset_id {
+        Some(
+            sqlx::query_as::<_, RepositoryDataset>(
+                "SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM repository_datasets d LEFT JOIN repository_dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id",
+            )
+            .bind(dataset_id)
+            .bind(workspace_id)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal)?
+            .ok_or((StatusCode::NOT_FOUND, "Repository dataset not found".to_string()))?,
+        )
+    } else {
+        None
+    };
+
+    let name_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM lake_tables WHERE workspace_id = $1 AND name = $2)",
+    )
+    .bind(workspace_id)
+    .bind(&table_name)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    if name_exists {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("Lake table '{table_name}' already exists"),
+        ));
+    }
+
+    let asset_id = Uuid::new_v4();
+    let file_id = Uuid::new_v4();
+    let raw_dir = repository::raw_dir(asset_id);
+    let parquet_filename = format!("{table_name}.parquet");
+    repository::safe_name(&parquet_filename).map_err(service)?;
+    let parquet_path = raw_dir.join("files").join(&parquet_filename);
+    let parquet_path_str = parquet_path.to_string_lossy().to_string();
+    let export_provider = environment.provider_type.clone();
+    let export_db_path = std::path::PathBuf::from(db_path);
+    let export_sql = sql_query.clone();
+    let export_path = parquet_path.clone();
+    let export_result = tokio::task::spawn_blocking(move || {
+        repository::export_query_to_parquet(
+            &export_provider,
+            &export_db_path,
+            &export_sql,
+            &export_path,
+        )
+    })
+    .await
+    .map_err(|e| service(e.to_string()))?;
+    if let Err(error) = export_result {
+        let _ = tokio::fs::remove_dir_all(&raw_dir).await;
+        return Err(service(error));
+    }
+
+    let metadata = match tokio::fs::metadata(&parquet_path).await {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            let _ = tokio::fs::remove_dir_all(&raw_dir).await;
+            return Err(io(error));
+        }
+    };
+    let file_size = metadata.len() as i64;
+    let creation: ApiResult<LakeTable> = async {
+        let mut transaction = state.pool.begin().await.map_err(internal)?;
+        sqlx::query_as::<_, RawAsset>(
+            "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'QUERY', $5, $6) RETURNING *",
+        )
+        .bind(asset_id)
+        .bind(workspace_id)
+        .bind(&table_name)
+        .bind(Some("Created from a completed SQL query".to_string()))
+        .bind(&parquet_path_str)
+        .bind(serde_json::json!({"execution_id": payload.execution_id}))
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal)?;
+
+        let raw_file = sqlx::query_as::<_, RawFile>(
+            "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, 'PARQUET', $4) RETURNING *",
+        )
+        .bind(file_id)
+        .bind(asset_id)
+        .bind(&parquet_filename)
+        .bind(file_size)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal)?;
+
+        let file_for_import = raw_file.clone();
+        let import_name = table_name.clone();
+        let imported = tokio::task::spawn_blocking(move || {
+            repository::import_file(workspace_id, &file_for_import, &import_name)
+        })
+        .await
+        .map_err(|e| service(e.to_string()))?
+        .map_err(service)?;
+        let (name, row_count, schema_json, source_table_name) = imported
+            .into_iter()
+            .next()
+            .ok_or_else(|| service("Failed to generate lake table from query parquet file".to_string()))?;
+
+        let lake_table = sqlx::query_as::<_, LakeTable>(
+            "INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *",
+        )
+        .bind(workspace_id)
+        .bind(raw_file.id)
+        .bind(source_table_name)
+        .bind(name)
+        .bind(row_count)
+        .bind(schema_json)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal)?;
+        transaction.commit().await.map_err(internal)?;
+        Ok(lake_table)
+    }
+    .await;
+    let lake_table = match creation {
+        Ok(lake_table) => lake_table,
+        Err(error) => {
+            cleanup_created_query_table(&state, workspace_id, asset_id, &table_name, &raw_dir)
+                .await;
+            return Err(error);
+        }
+    };
+
+    let reconciliation_job = if let Some(mut dataset) = target_dataset {
+        dataset.table_ids.push(lake_table.id);
+        match start_reconciliation(
+            &state,
+            workspace_id,
+            dataset.id,
+            "UPDATE",
+            Some(dataset.name),
+            dataset.description,
+            dataset.table_ids,
+        )
+        .await
+        {
+            Ok((_, job)) => Some(job.0),
+            Err(error) => {
+                cleanup_created_query_table(&state, workspace_id, asset_id, &table_name, &raw_dir)
+                    .await;
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+
+    Ok(Json(crate::models::CreateLakeTableFromQueryRes {
+        lake_table,
+        reconciliation_job,
+    }))
+}
+
+async fn cleanup_created_query_table(
+    state: &AppState,
+    workspace_id: Uuid,
+    asset_id: Uuid,
+    table_name: &str,
+    raw_dir: &std::path::Path,
+) {
+    let cleanup_name = table_name.to_string();
+    let _ = tokio::task::spawn_blocking(move || {
+        repository::drop_lake_table(workspace_id, &cleanup_name)
+    })
+    .await;
+    let _ = sqlx::query("DELETE FROM lake_tables WHERE workspace_id=$1 AND name=$2")
+        .bind(workspace_id)
+        .bind(table_name)
+        .execute(&state.pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM raw_assets WHERE id=$1")
+        .bind(asset_id)
+        .execute(&state.pool)
+        .await;
+    let _ = tokio::fs::remove_dir_all(raw_dir).await;
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {

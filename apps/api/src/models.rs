@@ -101,6 +101,19 @@ pub struct RepositoryDataset {
     pub created_at: DateTime<Utc>,
 }
 #[derive(Debug, Deserialize)]
+pub struct CreateLakeTableFromQueryReq {
+    pub name: String,
+    pub execution_id: Uuid,
+    pub dataset_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateLakeTableFromQueryRes {
+    pub lake_table: LakeTable,
+    pub reconciliation_job: Option<DatasetReconciliationJob>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CreateLakeImportReq {
     pub raw_file_ids: Vec<Uuid>,
     pub table_names: std::collections::HashMap<Uuid, String>,

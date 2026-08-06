@@ -19,6 +19,7 @@ interface SidebarProps {
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
   onOpenRepository?: () => void;
+  onCreateEmptyDataset?: (name: string, description: string) => Promise<void>;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -30,13 +31,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onPreviewTable,
   onInsertQuery,
   onOpenRepository,
+  onCreateEmptyDataset,
 }) => {
   const [activeTab, setActiveTab] = useState<'sources' | 'schema'>('sources');
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
   const [searchTerm, setSearchTerm] = useState('');
 
+  // Create empty dataset modal state
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [datasetName, setDatasetName] = useState('');
+  const [datasetDesc, setDatasetDesc] = useState('');
+  const [isSubmittingDataset, setIsSubmittingDataset] = useState(false);
+
   const toggleTableExpand = (tableName: string) => {
     setExpandedTables((prev) => ({ ...prev, [tableName]: !prev[tableName] }));
+  };
+
+  const handleCreateDatasetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!datasetName.trim() || !onCreateEmptyDataset) return;
+    setIsSubmittingDataset(true);
+    try {
+      await onCreateEmptyDataset(datasetName.trim(), datasetDesc.trim());
+      setDatasetName('');
+      setDatasetDesc('');
+      setIsCreateModalOpen(false);
+    } finally {
+      setIsSubmittingDataset(false);
+    }
   };
 
   const getDatasetIcon = () => {
@@ -95,9 +117,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {activeTab === 'sources' && (
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-              Datasets
-            </h3>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Datasets
+              </h3>
+              {onCreateEmptyDataset && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="text-xs font-semibold text-cyan-700 hover:text-cyan-800 hover:underline cursor-pointer flex items-center gap-1"
+                >
+                  + New Dataset
+                </button>
+              )}
+            </div>
             <div className="space-y-2">
               {datasets.map((dataset) => {
                 const isActive = activeDatasetId === dataset.id;
@@ -146,6 +179,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             )}
           </div>
+
+          {/* Modal Dialog: Create Empty Dataset */}
+          {isCreateModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+              <form
+                onSubmit={handleCreateDatasetSubmit}
+                className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-300 bg-white p-5 shadow-2xl space-y-4 text-slate-900"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                    <Database className="h-4 w-4 text-cyan-600" />
+                    <span>Create New Dataset</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(false)}
+                    className="text-slate-400 hover:text-slate-700 text-xs"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
+                      Dataset Name <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={datasetName}
+                      onChange={(e) => setDatasetName(e.target.value)}
+                      placeholder="e.g. Sales Analytics Scratchpad"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
+                      Description (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={datasetDesc}
+                      onChange={(e) => setDatasetDesc(e.target.value)}
+                      placeholder="e.g. Query tables and scratch data for sales analysis"
+                      className="w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!datasetName.trim() || isSubmittingDataset}
+                    className="rounded-lg bg-cyan-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 cursor-pointer shadow-xs"
+                  >
+                    {isSubmittingDataset ? 'Creating…' : 'Create Dataset'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -220,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           type="button"
                           onClick={() => {
                             const sqlName = providerType === 'DUCKDB'
-                              ? table.name
+                              ? table.name.split('.').map((p) => `"${p.replaceAll('"', '""')}"`).join('.')
                               : `"${table.name.replaceAll('"', '""')}"`;
                             onInsertQuery(`SELECT * FROM ${sqlName} LIMIT 30;`);
                           }}
