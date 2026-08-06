@@ -143,12 +143,12 @@ mod tests {
             .unwrap();
         drop(duckdb);
 
-        for (provider, path) in [
-            (Provider::Sqlite, &sqlite_path),
-            (Provider::DuckDb, &duckdb_path),
+        for (provider, path, expected_table_name) in [
+            (Provider::Sqlite, &sqlite_path, "items"),
+            (Provider::DuckDb, &duckdb_path, "main.items"),
         ] {
             let path = path.to_string_lossy();
-            assert_eq!(schema_sync(provider, &path).unwrap()[0].name, "items");
+            assert_eq!(schema_sync(provider, &path).unwrap()[0].name, expected_table_name);
             assert!(
                 query_sync(provider, &path, "CREATE TABLE blocked (id INTEGER)", |_| {}).is_err()
             );

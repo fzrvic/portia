@@ -480,7 +480,7 @@ mod tests {
         let sqlite_path = directory.join("source.sqlite");
         let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
         sqlite
-            .execute_batch("CREATE TABLE diabetes__indicators AS SELECT 2 AS id, 'no' AS label;")
+            .execute_batch("CREATE TABLE diabetes__indicators (id INTEGER, label TEXT); INSERT INTO diabetes__indicators VALUES (2, 'no');")
             .unwrap();
         drop(sqlite);
         let sqlite_parquet = directory.join("sqlite.parquet");
