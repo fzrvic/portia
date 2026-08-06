@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Database, LoaderCircle, Trash2, CheckCircle2, AlertCircle, Plus, Layers, X } from 'lucide-react';
+import { Database, LoaderCircle, Trash2, Plus, Layers, X } from 'lucide-react';
 import type { DataEnvironment, LakeTable, WarehouseDataset } from '../../services/api';
 import { TableSelectionModal } from './TableSelectionModal';
 
@@ -15,7 +15,7 @@ interface WarehouseDatasetSectionProps {
 export function WarehouseDatasetSection({
   warehouseDatasets,
   lakeTables,
-  activeEnvironment,
+  activeEnvironment: _activeEnvironment,
   busy,
   onCreateDataset,
   onDeleteDataset,
@@ -41,7 +41,6 @@ export function WarehouseDatasetSection({
   };
 
   // Check if a dataset is currently loaded into the active environment
-  const activeLoadedDatasetId = activeEnvironment?.config?.active_warehouse_dataset_id;
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-6 text-slate-900">
@@ -54,7 +53,7 @@ export function WarehouseDatasetSection({
           <div>
             <h2 className="text-base font-bold text-slate-900">Datasets</h2>
             <p className="text-xs text-slate-500">
-              Select tables to create a reusable dataset, then load it in the Workbench.
+              Select tables to create a reusable dataset. It is reconciled into every environment.
             </p>
           </div>
         </div>
@@ -164,16 +163,9 @@ export function WarehouseDatasetSection({
           </span>
         </div>
 
-        {!activeEnvironment && (
-          <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
-            <span>Select a remote environment in the navbar before loading a dataset.</span>
-          </div>
-        )}
-
         <div className="grid gap-4 sm:grid-cols-2">
           {warehouseDatasets.map((dataset) => {
-            const isLoadedInActive = activeLoadedDatasetId === dataset.id;
+            const isLoadedInActive = false;
             return (
               <article
                 key={dataset.id}
@@ -197,11 +189,6 @@ export function WarehouseDatasetSection({
                       </div>
                     </div>
 
-                    {isLoadedInActive && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Loaded
-                      </span>
-                    )}
                   </div>
 
                   <p className="mt-3 text-xs text-slate-500 line-clamp-2">

@@ -11,15 +11,14 @@ use uuid::Uuid;
 
 use crate::{
     models::{
-        DataEnvironment, LakeImportJob, LakeTable, QueryResult, RawFile, WarehouseDataset,
-        WarehouseLoadJob,
+        DataEnvironment, DatasetReconciliationJob, LakeImportJob, LakeTable, QueryResult, RawFile,
     },
     services::{kaggle, repository, sql_engine},
 };
 
 use super::{
     kaggle_import::KaggleImportOutput, lake_ingestion::LakeIngestionOutput,
-    query_execution::QueryExecutionOutput, warehouse_load::WarehouseMaterializationOutput,
+    dataset_reconciliation::DatasetReconciliationOutput, query_execution::QueryExecutionOutput,
 };
 
 pub struct JobActivities {
@@ -95,20 +94,20 @@ impl JobActivities {
     }
 
     #[activity]
-    pub async fn run_warehouse_load(
+    pub async fn run_dataset_reconciliation(
         self: Arc<Self>,
         ctx: ActivityContext,
         job_id: Uuid,
-    ) -> Result<WarehouseMaterializationOutput, ActivityError> {
+    ) -> Result<DatasetReconciliationOutput, ActivityError> {
         let _permit = self
             .repository_slots
             .acquire()
             .await
             .map_err(activity_error)?;
-        match self.run_warehouse_load_inner(&ctx, job_id).await {
+        match self.run_dataset_reconciliation_inner(&ctx, job_id).await {
             Ok(output) => Ok(output),
             Err(error) => {
-                let _ = fail_job(&self.pool, "warehouse_load_jobs", job_id, &error).await;
+                let _ = fail_job(&self.pool, "dataset_reconciliation_jobs", job_id, &error).await;
                 Err(activity_error(error))
             }
         }
@@ -210,99 +209,43 @@ impl JobActivities {
         })
     }
 
-    async fn run_warehouse_load_inner(
+    async fn run_dataset_reconciliation_inner(
         &self,
         ctx: &ActivityContext,
         job_id: Uuid,
-    ) -> Result<WarehouseMaterializationOutput, String> {
-        let job = sqlx::query_as::<_, WarehouseLoadJob>(
-            "UPDATE warehouse_load_jobs SET status='RUNNING', started_at=COALESCE(started_at,NOW()), error_message=NULL WHERE id=$1 AND status <> 'COMPLETED' RETURNING *",
+    ) -> Result<DatasetReconciliationOutput, String> {
+        let job = sqlx::query_as::<_, DatasetReconciliationJob>(
+            "UPDATE dataset_reconciliation_jobs SET status='RUNNING', started_at=COALESCE(started_at,NOW()), error_message=NULL WHERE id=$1 AND status <> 'COMPLETED' RETURNING *",
         ).bind(job_id).fetch_optional(&self.pool).await.map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
-            None => sqlx::query_as::<_, WarehouseLoadJob>(
-                "SELECT * FROM warehouse_load_jobs WHERE id=$1",
+            None => sqlx::query_as::<_, DatasetReconciliationJob>(
+                "SELECT * FROM dataset_reconciliation_jobs WHERE id=$1",
             )
             .bind(job_id)
             .fetch_one(&self.pool)
             .await
             .map_err(|e| e.to_string())?,
         };
-        if job.status == "COMPLETED" {
-            let path: String =
-                sqlx::query_scalar("SELECT file_path FROM warehouse_loads WHERE id=$1")
-                    .bind(job.load_id.unwrap_or(job_id))
-                    .fetch_one(&self.pool)
-                    .await
-                    .map_err(|e| e.to_string())?;
-            return Ok(WarehouseMaterializationOutput {
-                snapshot_path: path.clone(),
-                env_db_path: Some(path),
-            });
-        }
+        if job.status == "COMPLETED" { return Ok(DatasetReconciliationOutput { job_id }); }
         if ctx.is_cancelled() {
-            return Err("Warehouse load cancelled".to_string());
+            return Err("Dataset reconciliation cancelled".to_string());
         }
         ctx.record_heartbeat(vec![]);
-        let environment = sqlx::query_as::<_, DataEnvironment>(
-            "SELECT * FROM data_environments WHERE id=$1 AND workspace_id=$2",
-        )
-        .bind(job.environment_id)
-        .bind(job.workspace_id)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        let dataset = sqlx::query_as::<_, WarehouseDataset>(
-            "SELECT * FROM warehouse_datasets WHERE id=$1 AND workspace_id=$2",
-        )
-        .bind(job.warehouse_dataset_id)
-        .bind(job.workspace_id)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        let table_ids: Vec<Uuid> =
-            serde_json::from_value(dataset.table_ids.clone()).map_err(|e| e.to_string())?;
-        let tables = sqlx::query_as::<_, LakeTable>(
-            "SELECT * FROM lake_tables WHERE workspace_id=$1 AND id=ANY($2) ORDER BY name",
-        )
-        .bind(job.workspace_id)
-        .bind(&table_ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        if tables.len() != table_ids.len() {
-            return Err("A lake table used by this warehouse dataset no longer exists".to_string());
-        }
-        let provider = environment.provider_type.clone();
-        let workspace_id = job.workspace_id;
-        let environment_id = job.environment_id;
-        let path = tokio::task::spawn_blocking(move || {
-            repository::build_warehouse(workspace_id, environment_id, job_id, &provider, &tables)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        let path_string = path.to_string_lossy().to_string();
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-        sqlx::query("INSERT INTO warehouse_loads (id,warehouse_dataset_id,environment_id,provider_type,file_path) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET file_path=EXCLUDED.file_path")
-            .bind(job_id).bind(dataset.id).bind(environment.id).bind(&environment.provider_type).bind(&path_string).execute(&mut *tx).await.map_err(|e| e.to_string())?;
-        let mut config = environment.config;
-        config["db_path"] = serde_json::json!(path_string);
-        config["active_warehouse_dataset_id"] = serde_json::json!(dataset.id);
-        config["active_warehouse_load_id"] = serde_json::json!(job_id);
-        config["active_warehouse_name"] = serde_json::json!(dataset.name);
-        sqlx::query("UPDATE data_environments SET config=$1 WHERE id=$2")
-            .bind(config)
-            .bind(environment.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::query("UPDATE warehouse_load_jobs SET status='COMPLETED', load_id=$2, completed_at=NOW(), error_message=NULL WHERE id=$1")
-            .bind(job_id).bind(job_id).execute(&mut *tx).await.map_err(|e| e.to_string())?;
-        tx.commit().await.map_err(|e| e.to_string())?;
-        Ok(WarehouseMaterializationOutput {
-            snapshot_path: path_string.clone(),
-            env_db_path: Some(path_string),
-        })
+        let requested_ids: Vec<Uuid> = serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
+        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM repository_datasets d JOIN repository_dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name").bind(job.workspace_id).bind(job.dataset_id).fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        if job.operation != "DELETE" { let name = job.requested_name.clone().ok_or("Dataset name is missing")?; let requested: Vec<(String,String)> = sqlx::query_as("SELECT $1, name FROM lake_tables WHERE workspace_id=$2 AND id=ANY($3) ORDER BY name").bind(name).bind(job.workspace_id).bind(&requested_ids).fetch_all(&self.pool).await.map_err(|e| e.to_string())?; if requested.len() != requested_ids.len() || requested.is_empty() { return Err("A selected lake table no longer exists".to_string()); } memberships.extend(requested); }
+        let environments = sqlx::query_as::<_, DataEnvironment>("SELECT * FROM data_environments WHERE workspace_id=$1 ORDER BY id FOR UPDATE").bind(job.workspace_id).fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let mut staged = Vec::new();
+        for environment in &environments { if ctx.is_cancelled() { return Err("Dataset reconciliation cancelled".to_string()); } ctx.record_heartbeat(vec![]); let provider=environment.provider_type.clone(); let pairs=memberships.clone(); let workspace=job.workspace_id; let environment_id=environment.id; staged.push((environment.clone(), tokio::task::spawn_blocking(move || repository::build_reconciled_database(workspace, environment_id, &provider, &pairs)).await.map_err(|e| e.to_string())??)); }
+        let mut backups = Vec::new();
+        for (environment, stage) in &staged { let stable=repository::environment_db_path(environment.id, &environment.provider_type)?; let backup=stable.with_extension(format!("backup.{job_id}")); if stable.exists() { std::fs::rename(&stable,&backup).map_err(|e| e.to_string())?; } if let Err(e)=std::fs::rename(stage,&stable) { for (restore, old) in backups { let _=std::fs::rename(old,restore); } return Err(e.to_string()); } backups.push((stable,backup)); }
+        let mut tx=self.pool.begin().await.map_err(|e| e.to_string())?;
+        match job.operation.as_str() { "CREATE" => { sqlx::query("INSERT INTO repository_datasets(id,workspace_id,name,description) VALUES($1,$2,$3,$4)").bind(job.dataset_id).bind(job.workspace_id).bind(job.requested_name.clone()).bind(job.requested_description.clone()).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, "UPDATE" => { sqlx::query("UPDATE repository_datasets SET description=$2 WHERE id=$1").bind(job.dataset_id).bind(job.requested_description.clone()).execute(&mut *tx).await.map_err(|e| e.to_string())?; sqlx::query("DELETE FROM repository_dataset_tables WHERE dataset_id=$1").bind(job.dataset_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, "DELETE" => { sqlx::query("DELETE FROM repository_datasets WHERE id=$1").bind(job.dataset_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; }, _ => return Err("Invalid reconciliation operation".to_string()) }
+        if job.operation != "DELETE" { for table_id in requested_ids { sqlx::query("INSERT INTO repository_dataset_tables(dataset_id,lake_table_id) VALUES($1,$2)").bind(job.dataset_id).bind(table_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; } }
+        sqlx::query("UPDATE dataset_reconciliation_jobs SET status='COMPLETED',completed_at=NOW(),error_message=NULL WHERE id=$1").bind(job_id).execute(&mut *tx).await.map_err(|e| e.to_string())?; tx.commit().await.map_err(|e| e.to_string())?;
+        for (_, backup) in backups { let _=std::fs::remove_file(backup); }
+        Ok(DatasetReconciliationOutput { job_id })
     }
 
     async fn run_query_inner(

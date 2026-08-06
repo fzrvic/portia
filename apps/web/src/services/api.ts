@@ -80,7 +80,7 @@ export interface LakeTable {
   created_at: string;
 }
 
-export interface WarehouseDataset {
+export interface RepositoryDataset {
   id: string;
   workspace_id: string;
   name: string;
@@ -127,6 +127,8 @@ export interface WarehouseLoadJob {
   started_at?: string;
   completed_at?: string;
 }
+export interface DatasetReconciliationJob { id: string; workspace_id: string; dataset_id: string; operation: 'CREATE' | 'UPDATE' | 'DELETE'; workflow_id: string; status: BackgroundJobStatus; error_message?: string; created_at: string; started_at?: string; completed_at?: string; }
+export type WarehouseDataset = RepositoryDataset;
 
 export interface KaggleFile {
   name: string;
@@ -324,13 +326,13 @@ export async function deleteLakeTable(workspaceId: string, tableId: string): Pro
 }
 
 export async function fetchWarehouseDatasets(workspaceId: string): Promise<WarehouseDataset[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
-export async function createWarehouseDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<WarehouseDataset> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets`, {
+export async function createWarehouseDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<DatasetReconciliationJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, description: description || null, lake_table_ids: lakeTableIds }),
   });
@@ -338,19 +340,14 @@ export async function createWarehouseDataset(workspaceId: string, name: string, 
   return res.json();
 }
 
-export async function deleteWarehouseDataset(workspaceId: string, datasetId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/warehouse/datasets/${datasetId}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(await res.text());
-}
-
-export async function loadWarehouseDataset(workspaceId: string, environmentId: string, datasetId: string): Promise<WarehouseLoadJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouse-datasets/${datasetId}/load`, { method: 'POST' });
+export async function deleteWarehouseDataset(workspaceId: string, datasetId: string): Promise<DatasetReconciliationJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets/${datasetId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
-export async function fetchWarehouseLoadJob(workspaceId: string, environmentId: string, jobId: string): Promise<WarehouseLoadJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/environments/${environmentId}/warehouse-load-jobs/${jobId}`);
+export async function fetchWarehouseLoadJob(workspaceId: string, _environmentId: string, jobId: string): Promise<DatasetReconciliationJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/dataset-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }

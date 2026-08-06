@@ -20,7 +20,7 @@ mod workflows;
 use workflows::{
     activities::JobActivities, kaggle_import::KaggleImportWorkflow,
     lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow,
-    warehouse_load::WarehouseMaterializationWorkflow, JOB_TASK_QUEUE,
+    dataset_reconciliation::DatasetReconciliationWorkflow, JOB_TASK_QUEUE,
 };
 
 #[tokio::main]
@@ -62,7 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = WorkerOptions::new(JOB_TASK_QUEUE)
         .register_workflow::<KaggleImportWorkflow>()?
         .register_workflow::<LakeIngestionWorkflow>()?
-        .register_workflow::<WarehouseMaterializationWorkflow>()?
+        .register_workflow::<DatasetReconciliationWorkflow>()?
         .register_workflow::<QueryExecutionWorkflow>()?
         .register_activities(JobActivities::new(pool))
         .build();

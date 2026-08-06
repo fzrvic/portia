@@ -7,7 +7,7 @@ use duckdb::Connection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{LakeTable, RawAsset, RawFile, WarehouseDataset};
+use crate::models::{LakeTable, RawAsset, RawFile, RepositoryDataset, WarehouseDataset};
 
 pub const MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 const ROOT: &str = "./data/env_storage/repository";
@@ -30,21 +30,18 @@ pub fn lake_data(workspace_id: Uuid) -> PathBuf {
         .join(workspace_id.to_string())
         .join("data")
 }
-pub fn warehouse_path(
-    environment_id: Uuid,
-    snapshot_id: Uuid,
-    provider: &str,
-) -> Result<PathBuf, String> {
+pub fn environment_db_path(environment_id: Uuid, provider: &str) -> Result<PathBuf, String> {
     let ext = match provider {
         "DUCKDB" => "duckdb",
         "SQLITE" => "sqlite",
         _ => return Err("Unsupported environment provider".to_string()),
     };
     Ok(PathBuf::from(ROOT)
-        .join("warehouse")
+        .join("environments")
         .join(environment_id.to_string())
-        .join(format!("{snapshot_id}.{ext}")))
+        .join(format!("database.{ext}")))
 }
+pub fn warehouse_path(environment_id: Uuid, snapshot_id: Uuid, provider: &str) -> Result<PathBuf, String> { let ext=match provider { "DUCKDB"=>"duckdb", "SQLITE"=>"sqlite", _=>return Err("Unsupported environment provider".to_string()) }; Ok(PathBuf::from(ROOT).join("warehouse").join(environment_id.to_string()).join(format!("{snapshot_id}.{ext}"))) }
 
 pub fn safe_name(name: &str) -> Result<&str, String> {
     (!name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..")
@@ -88,17 +85,16 @@ pub async fn list_lake_tables(
         .fetch_all(pool)
         .await
 }
-pub async fn list_warehouse_datasets(
+pub async fn list_repository_datasets(
     pool: &PgPool,
     workspace_id: Uuid,
-) -> Result<Vec<WarehouseDataset>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT * FROM warehouse_datasets WHERE workspace_id = $1 ORDER BY created_at DESC",
-    )
+) -> Result<Vec<RepositoryDataset>, sqlx::Error> {
+    sqlx::query_as("SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id ORDER BY lt.name) FILTER (WHERE dt.lake_table_id IS NOT NULL), ARRAY[]::uuid[]) AS table_ids,d.created_at FROM repository_datasets d LEFT JOIN repository_dataset_tables dt ON dt.dataset_id=d.id LEFT JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 GROUP BY d.id ORDER BY d.created_at DESC")
     .bind(workspace_id)
     .fetch_all(pool)
     .await
 }
+pub async fn list_warehouse_datasets(pool: &PgPool, workspace_id: Uuid) -> Result<Vec<WarehouseDataset>, sqlx::Error> { sqlx::query_as("SELECT * FROM warehouse_datasets WHERE workspace_id=$1 ORDER BY created_at DESC").bind(workspace_id).fetch_all(pool).await }
 pub fn discover_raw_files(asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String> {
     let root = raw_dir(asset_id).join("files");
     let mut found = Vec::new();
@@ -303,25 +299,35 @@ fn sql_name(name: &str) -> Result<String, String> {
         .ok_or_else(|| "Invalid lake table name".to_string())
 }
 
-pub fn materialize_warehouse_snapshot(
+pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
+    let path = environment_db_path(environment_id, provider)?;
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    if !path.exists() { match provider { "DUCKDB" => { Connection::open(&path).map_err(|e| e.to_string())?; }, "SQLITE" => { rusqlite::Connection::open(&path).map_err(|e| e.to_string())?; }, _ => return Err("Unsupported environment provider".to_string()) }; }
+    Ok(path.to_string_lossy().to_string())
+}
+pub fn remove_legacy_warehouse_files() -> Result<(), String> {
+    let path = PathBuf::from(ROOT).join("warehouse");
+    if path.exists() { fs::remove_dir_all(path).map_err(|e| e.to_string())?; }
+    Ok(())
+}
+
+pub fn build_reconciled_database(
     workspace_id: Uuid,
-    table_names: &[String],
+    environment_id: Uuid,
     provider: &str,
-    target_path: &Path,
-) -> Result<(), String> {
-    if table_names.is_empty() {
-        return Err("Select at least one lake table".to_string());
-    }
+    memberships: &[(String, String)],
+) -> Result<PathBuf, String> {
+    let target_path = environment_db_path(environment_id, provider)?;
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let temporary = target_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let temporary = target_path.with_extension(format!("{}.staged", uuid::Uuid::new_v4()));
     let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
     attach_lake(&connection, workspace_id)?;
     match provider {
         "DUCKDB" => connection
             .execute_batch(&format!(
-                "ATTACH {} AS warehouse;",
+                "ATTACH {} AS target;",
                 quote(&temporary.display().to_string())
             ))
             .map_err(|e| e.to_string())?,
@@ -331,37 +337,28 @@ pub fn materialize_warehouse_snapshot(
                 .map_err(|e| format!("SQLite extension is unavailable: {e}"))?;
             connection
                 .execute_batch(&format!(
-                    "ATTACH {} AS warehouse (TYPE SQLITE);",
+                    "ATTACH {} AS target (TYPE SQLITE);",
                     quote(&temporary.display().to_string())
                 ))
                 .map_err(|e| e.to_string())?;
         }
         _ => return Err("Unsupported environment provider".to_string()),
     }
-    for table_name in table_names {
-        let name = sql_name(table_name)?;
-        connection
-            .execute_batch(&format!(
-                "CREATE TABLE warehouse.main.{name} AS SELECT * FROM lake.main.{name};"
-            ))
-            .map_err(|e| e.to_string())?;
+    for (dataset, table) in memberships {
+        let dataset = sql_name(dataset)?;
+        let table = sql_name(table)?;
+        let destination = match provider {
+            "DUCKDB" => format!("CREATE SCHEMA IF NOT EXISTS target.{dataset}; CREATE TABLE target.{dataset}.{table} AS SELECT * FROM lake.main.{table};"),
+            "SQLITE" => {
+                let flat = sql_name(&format!("{}__{}", dataset.trim_matches('"'), table.trim_matches('"')))?;
+                format!("CREATE TABLE target.main.{flat} AS SELECT * FROM lake.main.{table};")
+            }
+            _ => unreachable!(),
+        };
+        connection.execute_batch(&destination).map_err(|e| e.to_string())?;
     }
     drop(connection);
-    fs::rename(&temporary, target_path).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-pub fn build_warehouse(
-    workspace_id: Uuid,
-    environment_id: Uuid,
-    snapshot_id: Uuid,
-    provider: &str,
-    tables: &[LakeTable],
-) -> Result<PathBuf, String> {
-    let target = warehouse_path(environment_id, snapshot_id, provider)?;
-    let table_names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
-    materialize_warehouse_snapshot(workspace_id, &table_names, provider, &target)?;
-    Ok(target)
+    Ok(temporary)
 }
 
 #[cfg(test)]

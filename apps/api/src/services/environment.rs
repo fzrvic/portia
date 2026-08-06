@@ -56,7 +56,20 @@ pub async fn create(
     .fetch_one(pool)
     .await
     .map_err(|error| error.to_string())?;
-    Ok(environment)
+    let provider = environment.provider_type.clone();
+    let id = environment.id;
+    let db_path = tokio::task::spawn_blocking(move || crate::services::repository::provision_empty_environment(id, &provider))
+        .await.map_err(|e| e.to_string())??;
+    let mut config = environment.config.clone();
+    config["db_path"] = serde_json::json!(db_path);
+    sqlx::query("UPDATE data_environments SET config=$1 WHERE id=$2").bind(&config).bind(environment.id).execute(pool).await.map_err(|e| e.to_string())?;
+    Ok(DataEnvironment { config, ..environment })
+}
+
+pub async fn provision_stable_databases(pool: &PgPool) -> Result<(), String> {
+    let environments = sqlx::query_as::<_, DataEnvironment>("SELECT * FROM data_environments").fetch_all(pool).await.map_err(|e| e.to_string())?;
+    for environment in environments { let provider=environment.provider_type.clone(); let id=environment.id; let path=tokio::task::spawn_blocking(move || crate::services::repository::provision_empty_environment(id,&provider)).await.map_err(|e| e.to_string())??; let mut config=environment.config; config["db_path"]=serde_json::json!(path); sqlx::query("UPDATE data_environments SET config=$1 WHERE id=$2").bind(config).bind(id).execute(pool).await.map_err(|e| e.to_string())?; }
+    Ok(())
 }
 
 pub async fn load_dataset(

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: LearnSQL Data Repository API
   version: 2.0.0
-  description: Remote-only raw, DuckLake, and warehouse data processing APIs.
+  description: Remote-only raw, DuckLake, and continuously reconciled environment database APIs.
 servers:
   - url: /api
 paths:
@@ -71,13 +71,13 @@ paths:
       summary: Delete a DuckLake table
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/TableId'}]
       responses: {'204': {description: Deleted}}
-  /workspaces/{workspaceId}/repository/warehouse/datasets:
+  /workspaces/{workspaceId}/repository/datasets:
     get:
-      summary: List reusable warehouse datasets
+      summary: List committed, query-ready repository datasets
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
-      responses: {'200': {description: Warehouse datasets, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WarehouseDataset'}}}}}}
+      responses: {'200': {description: Repository datasets, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RepositoryDataset'}}}}}}
     post:
-      summary: Save selected DuckLake tables as a reusable warehouse dataset
+      summary: Request dataset creation and reconciliation into every environment database
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
       requestBody:
         required: true
@@ -90,22 +90,31 @@ paths:
                 name: {type: string}
                 description: {type: string}
                 lake_table_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
-      responses: {'200': {description: Warehouse dataset created, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseDataset'}}}}, '409': {description: Duplicate warehouse dataset name}}
-  /workspaces/{workspaceId}/repository/warehouse/datasets/{datasetId}:
-    delete:
-      summary: Delete a warehouse dataset and its generated environment files
+      responses: {'202': {description: Dataset reconciliation started, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetReconciliationJob'}}}}, '409': {description: Duplicate dataset name}}
+  /workspaces/{workspaceId}/repository/datasets/{datasetId}:
+    patch:
+      summary: Request dataset table-membership reconciliation
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/DatasetId'}]
-      responses: {'204': {description: Deleted}}
-  /workspaces/{workspaceId}/environments/{environmentId}/warehouse-datasets/{datasetId}/load:
-    post:
-      summary: Build and activate an engine-specific warehouse file from a reusable dataset
-      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}, {$ref: '#/components/parameters/DatasetId'}]
-      responses: {'202': {description: Warehouse load workflow started, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoadJob'}}}}, '503': {description: Temporal workflow could not be started}}
-  /workspaces/{workspaceId}/environments/{environmentId}/warehouse-load-jobs/{jobId}:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lake_table_ids]
+              properties:
+                description: {type: [string, 'null']}
+                lake_table_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+      responses: {'202': {description: Dataset reconciliation started, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetReconciliationJob'}}}}, '404': {description: Dataset not found}}
+    delete:
+      summary: Request dataset deletion and database reconciliation
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/DatasetId'}]
+      responses: {'202': {description: Dataset reconciliation started}}
+  /workspaces/{workspaceId}/repository/dataset-jobs/{jobId}:
     get:
-      summary: Get a warehouse load job
-      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/EnvironmentId'}, {$ref: '#/components/parameters/JobId'}]
-      responses: {'200': {description: Warehouse load job, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseLoadJob'}}}}, '404': {description: Job not found}}
+      summary: Get a dataset reconciliation job
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/JobId'}]
+      responses: {'200': {description: Dataset reconciliation job, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetReconciliationJob'}}}}, '404': {description: Job not found}}
 components:
   parameters:
     WorkspaceId: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -149,23 +158,15 @@ components:
         row_count: {type: integer, format: int64}
         schema_json: {type: array, items: {type: object}}
         status: {type: string, enum: [READY]}
-    WarehouseDataset:
+    RepositoryDataset:
       type: object
+      required: [id, workspace_id, name, table_ids, created_at]
       properties:
         id: {type: string, format: uuid}
         workspace_id: {type: string, format: uuid}
         name: {type: string}
         description: {type: string}
         table_ids: {type: array, items: {type: string, format: uuid}}
-        created_at: {type: string, format: date-time}
-    WarehouseLoad:
-      type: object
-      properties:
-        id: {type: string, format: uuid}
-        warehouse_dataset_id: {type: string, format: uuid}
-        environment_id: {type: string, format: uuid}
-        provider_type: {type: string, enum: [DUCKDB, SQLITE]}
-        file_path: {type: string}
         created_at: {type: string, format: date-time}
     LakeImportJob:
       type: object
@@ -182,17 +183,19 @@ components:
         created_at: {type: string, format: date-time}
         started_at: {type: [string, 'null'], format: date-time}
         completed_at: {type: [string, 'null'], format: date-time}
-    WarehouseLoadJob:
+    DatasetReconciliationJob:
       type: object
-      required: [id, workspace_id, environment_id, warehouse_dataset_id, workflow_id, status, created_at]
+      required: [id, workspace_id, dataset_id, operation, requested_table_ids, workflow_id, status, created_at]
       properties:
         id: {type: string, format: uuid}
         workspace_id: {type: string, format: uuid}
-        environment_id: {type: string, format: uuid}
-        warehouse_dataset_id: {type: string, format: uuid}
+        dataset_id: {type: string, format: uuid}
+        operation: {type: string, enum: [CREATE, UPDATE, DELETE]}
+        requested_name: {type: [string, 'null']}
+        requested_description: {type: [string, 'null']}
+        requested_table_ids: {type: array, items: {type: string, format: uuid}}
         workflow_id: {type: string}
         status: {$ref: '#/components/schemas/BackgroundJobStatus'}
-        load_id: {type: [string, 'null'], format: uuid}
         error_message: {type: [string, 'null']}
         created_at: {type: string, format: date-time}
         started_at: {type: [string, 'null'], format: date-time}

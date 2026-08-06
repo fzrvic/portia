@@ -94,20 +94,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             axum::routing::delete(repository::delete_lake),
         )
         .route(
-            "/api/workspaces/:id/repository/warehouse/datasets",
-            get(repository::list_warehouse_datasets).post(repository::create_warehouse_dataset),
+            "/api/workspaces/:id/repository/datasets",
+            get(repository::list_repository_datasets).post(repository::create_repository_dataset),
         )
         .route(
-            "/api/workspaces/:id/repository/warehouse/datasets/:dataset_id",
-            axum::routing::delete(repository::delete_warehouse_dataset),
+            "/api/workspaces/:id/repository/datasets/:dataset_id",
+            patch(repository::update_repository_dataset).delete(repository::delete_repository_dataset),
         )
         .route(
-            "/api/workspaces/:id/environments/:env_id/warehouse-datasets/:dataset_id/load",
-            post(repository::load_warehouse_dataset),
-        )
-        .route(
-            "/api/workspaces/:id/environments/:env_id/warehouse-load-jobs/:job_id",
-            get(repository::get_warehouse_load_job),
+            "/api/workspaces/:id/repository/dataset-jobs/:job_id",
+            get(repository::get_dataset_reconciliation_job),
         )
         .route(
             "/api/workspaces/:id/environments",

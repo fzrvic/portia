@@ -10,7 +10,7 @@ use crate::workflows::{
     kaggle_import::{KaggleImportInput, KaggleImportWorkflow},
     lake_ingestion::{LakeIngestionInput, LakeIngestionWorkflow},
     query_execution::{QueryExecutionInput, QueryExecutionWorkflow},
-    warehouse_load::{WarehouseMaterializationInput, WarehouseMaterializationWorkflow},
+    dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
     JOB_TASK_QUEUE,
 };
 
@@ -66,14 +66,14 @@ impl TemporalClient {
         Ok(workflow_id)
     }
 
-    pub async fn start_warehouse_load(
+    pub async fn start_dataset_reconciliation(
         &self,
-        input: WarehouseMaterializationInput,
+        input: DatasetReconciliationInput,
     ) -> Result<String, String> {
-        let workflow_id = format!("warehouse-load-{}", input.job_id);
+        let workflow_id = format!("dataset-reconciliation-{}", input.job_id);
         self.client
             .start_workflow(
-                WarehouseMaterializationWorkflow::run,
+                DatasetReconciliationWorkflow::run,
                 input,
                 Self::options(workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
             )

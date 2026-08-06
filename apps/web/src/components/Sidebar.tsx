@@ -27,7 +27,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isLoadingDataset,
   datasets,
   schemas,
-  onSelectDataset,
+  onSelectDataset: _onSelectDataset,
   onPreviewTable,
   onInsertQuery,
   onOpenRepository,
@@ -104,11 +104,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {getDatasetIcon()}
                         <span className="text-sm font-semibold text-slate-900 truncate">{dataset.name}</span>
                       </div>
-                      {isActive && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700 border border-cyan-300 shrink-0">
-                          LOADED
-                        </span>
-                      )}
                     </div>
                     {dataset.description && (
                       <p className="text-xs text-slate-600 leading-relaxed mb-2.5 line-clamp-2">
@@ -117,26 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     )}
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-200">
                       <span className="font-mono">{dataset.table_ids.length} {dataset.table_ids.length === 1 ? 'Table' : 'Tables'}</span>
-                      <button
-                        type="button"
-                        disabled={isLoadingDataset || isActive}
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          try {
-                            await onSelectDataset(dataset);
-                            setActiveTab('schema');
-                          } catch {
-                            // Handled in parent
-                          }
-                        }}
-                        className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          isActive
-                            ? 'bg-cyan-100 text-cyan-800 border border-cyan-300 cursor-default'
-                            : 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-xs'
-                        }`}
-                      >
-                        {isActive ? 'Loaded' : 'Load'}
-                      </button>
+                      <span className="text-[11px] text-slate-500">Reconciled database</span>
                     </div>
                   </div>
                 );

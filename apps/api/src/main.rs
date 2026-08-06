@@ -46,6 +46,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
+    services::repository::remove_legacy_warehouse_files()?;
+    services::environment::provision_stable_databases(&pool).await?;
     let removed = services::environment::reconcile_legacy_environments(&pool).await?;
     if removed > 0 {
         println!("♻️ Replaced {removed} legacy browser-local environment(s)");

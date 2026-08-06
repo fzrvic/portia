@@ -20,8 +20,6 @@ import {
   fetchQueryResult,
   cancelQueryJob,
   fetchWarehouseDatasets,
-  loadWarehouseDataset,
-  waitForWarehouseLoadJob,
 } from './services/api';
 import type { Workspace, QueryExecutionRecord, DataEnvironment, QueryResult, TableSchema, WarehouseDataset } from './services/api';
 import { subscribeToExecutionEvents } from './services/executionEvents';
@@ -65,7 +63,7 @@ export function App() {
 
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
   const [activeDatasetName, setActiveDatasetName] = useState<string>('No dataset loaded');
-  const [isLoadingDataset, setIsLoadingDataset] = useState(false);
+  const [isLoadingDataset] = useState(false);
   const [schemas, setSchemas] = useState<TableSchema[]>([]);
 
   // Editor and execution state
@@ -194,7 +192,7 @@ export function App() {
 
   useEffect(() => { refreshSchema(); }, [refreshSchema]);
 
-  const [datasetLoadingMsg, setDatasetLoadingMsg] = useState('DataLoader: Loading dataset into Data Repository...');
+  const [datasetLoadingMsg] = useState('Reconciling environment databases...');
 
   const handleExecuteQuery = async (queryToRun: string) => {
     if (!activeWorkspace || !activeEnvironment) {
@@ -264,35 +262,7 @@ export function App() {
     setSqlCode((prev) => (prev.trim() ? `${prev}\n\n${query}` : query));
   };
 
-  const handleWarehouseLoaded = async () => {
-    if (!activeEnvironment || !activeWorkspace) return;
-    const refreshed = await fetchDataEnvironments(activeWorkspace.id);
-    const updatedEnvironment = refreshed.find((environment) => environment.id === activeEnvironment.id) ?? activeEnvironment;
-    setActiveEnvironment(updatedEnvironment);
-    setEnvironments(refreshed);
-    syncActiveDataset(updatedEnvironment);
-    setSchemas(await fetchEnvironmentSchema(activeWorkspace.id, activeEnvironment.id));
-  };
-
-  const handleSelectDataset = async (dataset: WarehouseDataset) => {
-    const previousDataset = { id: activeDatasetId, name: activeDatasetName };
-    setIsLoadingDataset(true);
-    setActiveDatasetName(dataset.name);
-    setDatasetLoadingMsg(`DataLoader: Loading '${dataset.name}' into the selected backend environment...`);
-    try {
-      if (!activeWorkspace || !activeEnvironment) throw new Error('Select a remote environment first.');
-      const job = await loadWarehouseDataset(activeWorkspace.id, activeEnvironment.id, dataset.id);
-      await waitForWarehouseLoadJob(activeWorkspace.id, activeEnvironment.id, job.id);
-      await handleWarehouseLoaded();
-    } catch (error) {
-      setActiveDatasetId(previousDataset.id);
-      setActiveDatasetName(previousDataset.name);
-      setQueryResult(queryError(error));
-      throw error;
-    } finally {
-      setIsLoadingDataset(false);
-    }
-  };
+  const handleSelectDataset = async (_dataset: WarehouseDataset) => { /* datasets are inspection-only; environment state never changes */ };
 
   const mainContainerRef = useRef<HTMLDivElement>(null);
 
