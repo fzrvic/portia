@@ -46,7 +46,7 @@ pub async fn start_reconciliation(
     }
     let id = Uuid::new_v4();
     let workflow_id = format!("dataset-reconciliation-{id}");
-    let job = repository::create_reconciliation_job(
+    let job = crate::services::job::create_reconciliation_job(
         &state.pool,
         id,
         workspace_id,
@@ -70,7 +70,7 @@ pub async fn start_reconciliation(
         )
         .await
     {
-        repository::fail_reconciliation_job(&state.pool, id, &error.to_string())
+        crate::services::job::fail_reconciliation_job(&state.pool, id, &error.to_string())
             .await
             .map_err(internal)?;
         return Err((

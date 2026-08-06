@@ -90,7 +90,7 @@ pub async fn import_lake(
     let workflow_id = format!("lake-import-{job_id}");
 
     let table_names_list = table_names.values().cloned().collect::<Vec<_>>();
-    let job = repository::create_lake_import_job(
+    let job = crate::services::job::create_lake_import_job(
         &state.pool,
         job_id,
         workspace_id,
@@ -106,7 +106,7 @@ pub async fn import_lake(
         workspace_id,
     };
     if let Err(error) = state.temporal.start_lake_ingestion(input).await {
-        repository::fail_lake_import_job(&state.pool, job_id, &error.to_string())
+        crate::services::job::fail_lake_import_job(&state.pool, job_id, &error.to_string())
             .await
             .map_err(internal)?;
         return Err((
@@ -121,7 +121,7 @@ pub async fn get_lake_import(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<LakeImportJob>> {
-    repository::get_lake_import_job(&state.pool, workspace_id, job_id)
+    crate::services::job::get_lake_import_job(&state.pool, workspace_id, job_id)
         .await
         .map_err(internal)?
         .map(Json)

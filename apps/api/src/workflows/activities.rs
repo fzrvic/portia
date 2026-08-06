@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     models::{
-        DataEnvironment, DatasetReconciliationJob, LakeImportJob, LakeTable, QueryResult, RawFile,
+        DataEnvironment, LakeTable, QueryResult,
     },
     services::{kaggle, repository, sql_engine},
 };
@@ -167,18 +167,16 @@ impl JobActivities {
         ctx: &ActivityContext,
         job_id: Uuid,
     ) -> Result<LakeIngestionOutput, String> {
-        let job = sqlx::query_as::<_, LakeImportJob>(
-            "UPDATE lake_import_jobs SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), error_message = NULL WHERE id = $1 AND status <> 'COMPLETED' RETURNING *",
-        )
-        .bind(job_id).fetch_optional(&self.pool).await.map_err(|e| e.to_string())?;
+        let job = crate::services::job::start_lake_import_job(&self.pool, job_id)
+            .await
+            .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
             None => {
-                sqlx::query_as::<_, LakeImportJob>("SELECT * FROM lake_import_jobs WHERE id = $1")
-                    .bind(job_id)
-                    .fetch_one(&self.pool)
+                crate::services::job::find_lake_import_job_by_id(&self.pool, job_id)
                     .await
                     .map_err(|e| e.to_string())?
+                    .ok_or_else(|| "Lake import job not found".to_string())?
             }
         };
         if job.status == "COMPLETED" {
@@ -194,9 +192,9 @@ impl JobActivities {
             serde_json::from_value(job.raw_file_ids).map_err(|e| e.to_string())?;
         let names: HashMap<Uuid, String> =
             serde_json::from_value(job.table_names).map_err(|e| e.to_string())?;
-        let files = sqlx::query_as::<_, RawFile>(
-            "SELECT rf.* FROM raw_files rf JOIN raw_assets ra ON ra.id = rf.raw_asset_id WHERE ra.workspace_id = $1 AND rf.id = ANY($2)",
-        ).bind(job.workspace_id).bind(&raw_file_ids).fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let files = repository::get_raw_files_by_ids(&self.pool, job.workspace_id, &raw_file_ids)
+            .await
+            .map_err(|e| e.to_string())?;
         if files.len() != raw_file_ids.len() {
             return Err("A selected raw file was not found".to_string());
         }
@@ -229,8 +227,9 @@ impl JobActivities {
                 created_ids.push(table.id);
             }
         }
-        sqlx::query("UPDATE lake_import_jobs SET status='COMPLETED', created_table_ids=$2, completed_at=NOW(), error_message=NULL WHERE id=$1")
-            .bind(job_id).bind(serde_json::to_value(&created_ids).map_err(|e| e.to_string())?).execute(&self.pool).await.map_err(|e| e.to_string())?;
+        crate::services::job::complete_lake_import_job(&self.pool, job_id, &created_ids)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(LakeIngestionOutput {
             job_id,
             workspace_id: job.workspace_id,
@@ -243,18 +242,17 @@ impl JobActivities {
         ctx: &ActivityContext,
         job_id: Uuid,
     ) -> Result<DatasetReconciliationOutput, String> {
-        let job = sqlx::query_as::<_, DatasetReconciliationJob>(
-            "UPDATE dataset_reconciliation_jobs SET status='RUNNING', started_at=COALESCE(started_at,NOW()), error_message=NULL WHERE id=$1 AND status <> 'COMPLETED' RETURNING *",
-        ).bind(job_id).fetch_optional(&self.pool).await.map_err(|e| e.to_string())?;
+        let job = crate::services::job::start_reconciliation_job(&self.pool, job_id)
+            .await
+            .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
-            None => sqlx::query_as::<_, DatasetReconciliationJob>(
-                "SELECT * FROM dataset_reconciliation_jobs WHERE id=$1",
-            )
-            .bind(job_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|e| e.to_string())?,
+            None => {
+                crate::services::job::find_reconciliation_job_by_id(&self.pool, job_id)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| "Dataset reconciliation job not found".to_string())?
+            }
         };
         if job.status == "COMPLETED" {
             return Ok(DatasetReconciliationOutput { job_id });
@@ -419,12 +417,10 @@ impl JobActivities {
                         .map_err(|e| e.to_string())?;
                 }
             }
-            sqlx::query("UPDATE dataset_reconciliation_jobs SET status='COMPLETED',completed_at=NOW(),error_message=NULL WHERE id=$1")
-                .bind(job_id)
-                .execute(&mut *tx)
+            tx.commit().await.map_err(|e| e.to_string())?;
+            crate::services::job::complete_reconciliation_job(&self.pool, job_id)
                 .await
                 .map_err(|e| e.to_string())?;
-            tx.commit().await.map_err(|e| e.to_string())?;
             Ok(())
         }
         .await;
@@ -554,15 +550,9 @@ async fn notify_query(pool: &PgPool, id: Uuid) {
 }
 
 async fn fail_job(pool: &PgPool, table: &str, id: Uuid, error: &str) -> Result<(), sqlx::Error> {
-    let sql = match table {
-        "lake_import_jobs" => "UPDATE lake_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1 AND status <> 'COMPLETED'",
-        "dataset_reconciliation_jobs" => "UPDATE dataset_reconciliation_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1 AND status <> 'COMPLETED'",
-        _ => return Ok(()),
-    };
-    sqlx::query(sql)
-        .bind(id)
-        .bind(error)
-        .execute(pool)
-        .await
-        .map(|_| ())
+    match table {
+        "lake_import_jobs" => crate::services::job::fail_lake_import_job(pool, id, error).await,
+        "dataset_reconciliation_jobs" => crate::services::job::fail_reconciliation_job(pool, id, error).await,
+        _ => Ok(()),
+    }
 }

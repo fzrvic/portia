@@ -131,7 +131,9 @@ pub async fn upload_raw(
         workspace_id,
         display_name,
         description.filter(|s| !s.trim().is_empty()),
+        "UPLOAD",
         original_path,
+        serde_json::json!({}),
         files,
     )
     .await

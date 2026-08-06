@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use sqlx::PgPool;
 use uuid::Uuid;
 use duckdb::Connection;
-use crate::models::{LakeTable, RawFile, LakeImportJob};
+use crate::models::{LakeTable, RawFile};
 use super::raw::{ROOT, raw_dir};
 
 pub fn lake_catalog(workspace_id: Uuid) -> PathBuf {
@@ -86,19 +86,6 @@ pub async fn lake_table_name_exists(
         .await
 }
 
-pub async fn get_lake_import_job(
-    pool: &PgPool,
-    workspace_id: Uuid,
-    job_id: Uuid,
-) -> Result<Option<LakeImportJob>, sqlx::Error> {
-    sqlx::query_as::<_, LakeImportJob>(
-        "SELECT * FROM lake_import_jobs WHERE id=$1 AND workspace_id=$2"
-    )
-    .bind(job_id)
-    .bind(workspace_id)
-    .fetch_optional(pool)
-    .await
-}
 
 // Commands (Write Side)
 pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), String> {
@@ -385,40 +372,7 @@ pub async fn delete_lake_table(
     Ok(Ok(()))
 }
 
-pub async fn create_lake_import_job(
-    pool: &PgPool,
-    id: Uuid,
-    workspace_id: Uuid,
-    workflow_id: String,
-    raw_file_ids: Vec<Uuid>,
-    table_names: Vec<String>,
-) -> Result<LakeImportJob, sqlx::Error> {
-    sqlx::query_as::<_, LakeImportJob>(
-        "INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) RETURNING *"
-    )
-    .bind(id)
-    .bind(workspace_id)
-    .bind(workflow_id)
-    .bind(serde_json::to_value(raw_file_ids).unwrap())
-    .bind(serde_json::to_value(table_names).unwrap())
-    .fetch_one(pool)
-    .await
-}
 
-pub async fn fail_lake_import_job(
-    pool: &PgPool,
-    id: Uuid,
-    error: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE lake_import_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1"
-    )
-    .bind(id)
-    .bind(error)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
 
 pub async fn get_completed_query_execution_info(
     pool: &PgPool,

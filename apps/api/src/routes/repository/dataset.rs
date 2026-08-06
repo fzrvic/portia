@@ -121,7 +121,7 @@ pub async fn get_dataset_reconciliation_job(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<DatasetReconciliationJob>> {
-    repository::get_dataset_reconciliation_job(&state.pool, workspace_id, job_id)
+    crate::services::job::get_dataset_reconciliation_job(&state.pool, workspace_id, job_id)
         .await
         .map_err(internal)?
         .map(Json)

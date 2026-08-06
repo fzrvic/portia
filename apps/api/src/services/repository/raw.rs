@@ -158,18 +158,22 @@ pub async fn create_raw_asset(
     workspace_id: Uuid,
     name: String,
     description: Option<String>,
+    source_type: &str,
     original_path: String,
+    metadata: serde_json::Value,
     files: Vec<(String, String, i64)>,
 ) -> Result<RawAsset, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let asset = sqlx::query_as::<_, RawAsset>(
-        "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'UPLOAD', $5, '{}'::jsonb) RETURNING *"
+        "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *"
     )
     .bind(id)
     .bind(workspace_id)
     .bind(name)
     .bind(description)
+    .bind(source_type)
     .bind(original_path)
+    .bind(metadata)
     .fetch_one(&mut *tx)
     .await?;
 

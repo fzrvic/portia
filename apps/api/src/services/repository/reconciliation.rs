@@ -3,7 +3,7 @@ use std::path::{PathBuf};
 use sqlx::PgPool;
 use uuid::Uuid;
 use duckdb::Connection;
-use crate::models::DatasetReconciliationJob;
+
 use super::raw::ROOT;
 use super::lake::{environment_db_path, attach_lake, sql_name, quote};
 
@@ -103,58 +103,4 @@ pub async fn verify_lake_tables_exist(
     .fetch_one(pool)
     .await?;
     Ok(found == table_ids.len() as i64)
-}
-
-pub async fn get_dataset_reconciliation_job(
-    pool: &PgPool,
-    workspace_id: Uuid,
-    job_id: Uuid,
-) -> Result<Option<DatasetReconciliationJob>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM dataset_reconciliation_jobs WHERE id=$1 AND workspace_id=$2")
-        .bind(job_id)
-        .bind(workspace_id)
-        .fetch_optional(pool)
-        .await
-}
-
-// Commands (Write Side)
-pub async fn create_reconciliation_job(
-    pool: &PgPool,
-    id: Uuid,
-    workspace_id: Uuid,
-    dataset_id: Uuid,
-    operation: &str,
-    name: Option<String>,
-    description: Option<String>,
-    table_ids: Vec<Uuid>,
-    workflow_id: String,
-) -> Result<DatasetReconciliationJob, sqlx::Error> {
-    sqlx::query_as::<_, DatasetReconciliationJob>(
-        "INSERT INTO dataset_reconciliation_jobs(id,workspace_id,dataset_id,operation,requested_name,requested_description,requested_table_ids,workflow_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *"
-    )
-    .bind(id)
-    .bind(workspace_id)
-    .bind(dataset_id)
-    .bind(operation)
-    .bind(name)
-    .bind(description)
-    .bind(serde_json::to_value(table_ids).unwrap())
-    .bind(workflow_id)
-    .fetch_one(pool)
-    .await
-}
-
-pub async fn fail_reconciliation_job(
-    pool: &PgPool,
-    id: Uuid,
-    error: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE dataset_reconciliation_jobs SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1"
-    )
-    .bind(id)
-    .bind(error)
-    .execute(pool)
-    .await?;
-    Ok(())
 }

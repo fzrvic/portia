@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
-    models::{DatasetImportJob, KaggleFile, KaggleSearchResult, RawAsset},
+    models::{DatasetImportJob, KaggleFile, KaggleSearchResult},
     services::repository,
 };
 
@@ -80,17 +80,17 @@ impl KaggleImportManager {
         }
 
         let metadata = source_metadata(&asset, &source_key);
-        let job = sqlx::query_as::<_, DatasetImportJob>(
-            "INSERT INTO dataset_import_jobs (workspace_id, status, dataset_ref, file_name, display_name, description, source_metadata, max_bytes, terms_acknowledged_at) VALUES ($1, 'QUEUED', $2, $3, $4, $5, $6, $7, NOW()) RETURNING *",
+        let job = crate::services::job::create_kaggle_import_job(
+            &self.pool,
+            Uuid::new_v4(),
+            workspace_id,
+            &asset.result.dataset_ref,
+            &asset.file.name,
+            &display_name,
+            description.as_deref(),
+            metadata,
+            self.max_bytes as i64,
         )
-        .bind(workspace_id)
-        .bind(&asset.result.dataset_ref)
-        .bind(&asset.file.name)
-        .bind(display_name)
-        .bind(description)
-        .bind(metadata)
-        .bind(self.max_bytes as i64)
-        .fetch_one(&self.pool)
         .await
         .map_err(|error| error.to_string())?;
 
@@ -102,22 +102,11 @@ impl KaggleImportManager {
         workspace_id: Uuid,
         job_id: Uuid,
     ) -> Result<Option<DatasetImportJob>, sqlx::Error> {
-        sqlx::query_as::<_, DatasetImportJob>(
-            "SELECT * FROM dataset_import_jobs WHERE id = $1 AND workspace_id = $2",
-        )
-        .bind(job_id)
-        .bind(workspace_id)
-        .fetch_optional(&self.pool)
-        .await
+        crate::services::job::get_kaggle_import_job(&self.pool, workspace_id, job_id).await
     }
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE dataset_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
-            .bind(job_id)
-            .bind(error)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        crate::services::job::fail_kaggle_import_job(&self.pool, job_id, error).await
     }
 
     pub async fn recover(&self) -> Result<usize, sqlx::Error> {
@@ -132,13 +121,9 @@ impl KaggleImportManager {
     }
 
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let job = sqlx::query_as::<_, DatasetImportJob>(
-            "UPDATE dataset_import_jobs SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), completed_at = NULL, error_message = NULL, bytes_downloaded = 0 WHERE id = $1 AND status <> 'COMPLETED' RETURNING *",
-        )
-        .bind(job_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|error| error.to_string())?;
+        let job = crate::services::job::start_kaggle_import_job(&self.pool, job_id)
+            .await
+            .map_err(|error| error.to_string())?;
         let Some(job) = job else {
             return Ok(());
         };
@@ -192,19 +177,26 @@ impl KaggleImportManager {
         if archive {
             source_metadata["archive"] = Value::Bool(true);
         }
-        sqlx::query_as::<_, RawAsset>("INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'KAGGLE', $5, $6) RETURNING *")
-            .bind(raw_asset_id).bind(job.workspace_id).bind(&job.display_name).bind(&job.description).bind(target.to_string_lossy().to_string()).bind(&source_metadata).fetch_one(&self.pool).await.map_err(|error| error.to_string())?;
-        for (relative_path, format, size_bytes) in files {
-            sqlx::query("INSERT INTO raw_files (raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4)")
-                .bind(raw_asset_id).bind(relative_path).bind(format).bind(size_bytes).execute(&self.pool).await.map_err(|error| error.to_string())?;
-        }
-        sqlx::query(
-            "UPDATE dataset_import_jobs SET status = 'COMPLETED', raw_asset_id = $2, source_metadata = $3, completed_at = NOW(), error_message = NULL WHERE id = $1",
+        repository::create_raw_asset(
+            &self.pool,
+            raw_asset_id,
+            job.workspace_id,
+            job.display_name.clone(),
+            job.description.clone(),
+            "KAGGLE",
+            target.to_string_lossy().to_string(),
+            source_metadata.clone(),
+            files,
         )
-        .bind(job.id)
-        .bind(raw_asset_id)
-        .bind(source_metadata)
-        .execute(&self.pool)
+        .await
+        .map_err(|error| error.to_string())?;
+
+        crate::services::job::complete_kaggle_import_job(
+            &self.pool,
+            job.id,
+            raw_asset_id,
+            source_metadata,
+        )
         .await
         .map_err(|error| error.to_string())?;
         Ok(())
@@ -219,13 +211,7 @@ pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(error) => {
             cleanup_temporary_files(job_id).await;
-            let _ = sqlx::query(
-                "UPDATE dataset_import_jobs SET status = 'FAILED', completed_at = NOW(), error_message = $2 WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')",
-            )
-            .bind(job_id)
-            .bind(&error)
-            .execute(pool)
-            .await;
+            let _ = crate::services::job::fail_kaggle_import_job(pool, job_id, &error).await;
             Err(error)
         }
     }
