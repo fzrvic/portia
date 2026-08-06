@@ -581,7 +581,7 @@ pub async fn create_table_from_query(
         .await
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
-        let (name, row_count, schema_json, source_table_name) = imported
+        let (_name, row_count, schema_json, source_table_name) = imported
             .into_iter()
             .next()
             .ok_or_else(|| service("Failed to generate lake table from query parquet file".to_string()))?;
