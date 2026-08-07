@@ -9,6 +9,7 @@ use learnsql_api::{
         execution::JobManager,
         kaggle::KaggleImportManager,
         temporal_client::TemporalClient,
+        workspace::WorkspaceRepository,
     },
     routes, services,
 };
@@ -45,7 +46,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if removed > 0 {
         println!("♻️ Replaced {removed} legacy browser-local environment(s)");
     }
-    services::workspace::seed_default_data(&pool).await?;
+    let workspace_repo = Arc::new(services::workspace::PostgresWorkspaceRepository::new(pool.clone()));
+    let dataset_repo = Arc::new(services::dataset::PostgresDatasetRepository::new(pool.clone()));
+
+    workspace_repo.seed_default_data().await?;
 
     let jobs = JobManager::new(pool.clone());
     let recovered = jobs.recover().await?;
@@ -78,6 +82,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         jobs,
         kaggle_imports,
         temporal,
+        workspace_repo,
+        dataset_repo,
     }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");

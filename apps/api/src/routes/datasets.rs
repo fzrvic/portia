@@ -64,7 +64,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<Dataset>>> {
-    dataset_service::list(&state.pool, workspace_id)
+    state.dataset_repo.list(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error)
@@ -75,7 +75,7 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateDatasetReq>,
 ) -> ApiResult<Json<Dataset>> {
-    dataset_service::create(&state.pool, workspace_id, payload)
+    state.dataset_repo.create(workspace_id, payload)
         .await
         .map(Json)
         .map_err(internal_error)
@@ -92,7 +92,7 @@ pub async fn import(
         "Bundled dataset template not found".to_string(),
     ))?;
     let source = format!("builtin:{}", payload.template_id);
-    let exists = dataset_service::exists_by_uri(&state.pool, workspace_id, &source)
+    let exists = state.dataset_repo.exists_by_uri(workspace_id, &source)
         .await
         .map_err(internal_error)?;
     if exists {
@@ -346,7 +346,7 @@ pub async fn update(
     Json(payload): Json<UpdateDatasetReq>,
 ) -> ApiResult<Json<Dataset>> {
     let name = validate_name(payload.name)?;
-    dataset_service::update(&state.pool, workspace_id, dataset_id, name, payload.description)
+    state.dataset_repo.update(workspace_id, dataset_id, name, payload.description)
         .await
         .map_err(internal_error)?
         .map(Json)
@@ -357,7 +357,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    let dataset = dataset_service::delete(&state.pool, workspace_id, dataset_id)
+    let dataset = state.dataset_repo.delete(workspace_id, dataset_id)
         .await
         .map_err(internal_error)?
         .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?;
@@ -401,7 +401,7 @@ async fn insert_dataset(
     uri_or_path: String,
     table_count: i32,
 ) -> Result<Dataset, (StatusCode, String)> {
-    dataset_service::insert(&state.pool, workspace_id, dataset_id, name, description, uri_or_path, table_count)
+    state.dataset_repo.insert(workspace_id, dataset_id, name, description, uri_or_path, table_count)
         .await
         .map_err(internal_error)?
         .ok_or((
