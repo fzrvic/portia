@@ -40,13 +40,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
-    services::repository::remove_legacy_warehouse_files()?;
+    services::reconciliation::remove_legacy_warehouse_files()?;
     let workspace_repo = Arc::new(learnsql_api::repositories::PostgresWorkspaceRepository::new(pool.clone()));
     let environment_repo = Arc::new(learnsql_api::repositories::PostgresEnvironmentRepository::new(pool.clone()));
     let query_execution_repo = Arc::new(learnsql_api::repositories::PostgresQueryExecutionRepository::new(pool.clone()));
     let raw_repo = Arc::new(learnsql_api::repositories::PostgresRawRepository::new(pool.clone()));
     let lake_repo = Arc::new(learnsql_api::repositories::PostgresLakeRepository::new(pool.clone()));
-    let repository_dataset_repo = Arc::new(learnsql_api::repositories::PostgresRepositoryDatasetRepository::new(pool.clone()));
+    let dataset_repo = Arc::new(learnsql_api::repositories::PostgresDatasetRepository::new(pool.clone()));
     let raw_job_repo = Arc::new(learnsql_api::repositories::PostgresRawJobRepository::new(pool.clone()));
     let lake_job_repo = Arc::new(learnsql_api::repositories::PostgresLakeJobRepository::new(pool.clone()));
     let dataset_job_repo = Arc::new(learnsql_api::repositories::PostgresDatasetJobRepository::new(pool.clone()));
@@ -95,7 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         query_execution_repo,
         raw_repo,
         lake_repo,
-        repository_dataset_repo,
+        dataset_repo,
         raw_job_repo,
         lake_job_repo,
         dataset_job_repo,

@@ -11,7 +11,7 @@ use crate::{
     models::CreateLakeImportReq,
     routes::{internal, io, service, ApiResult},
     repositories::*,
-    services::repository,
+    services::{raw, lake},
     AppState,
 };
 use super::{valid_name, start_reconciliation};
@@ -19,23 +19,23 @@ use super::{valid_name, start_reconciliation};
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route(
-            "/api/workspaces/:id/repository/lake/tables",
+            "/api/workspaces/:id/lake/tables",
             get(list_lake),
         )
         .route(
-            "/api/workspaces/:id/repository/lake/imports",
+            "/api/workspaces/:id/lake/imports",
             post(import_lake),
         )
         .route(
-            "/api/workspaces/:id/repository/lake/create-from-query",
+            "/api/workspaces/:id/lake/create-from-query",
             post(create_table_from_query),
         )
         .route(
-            "/api/workspaces/:id/repository/lake/imports/:job_id",
+            "/api/workspaces/:id/lake/imports/:job_id",
             get(get_lake_import),
         )
         .route(
-            "/api/workspaces/:id/repository/lake/tables/:table_id",
+            "/api/workspaces/:id/lake/tables/:table_id",
             axum::routing::delete(delete_lake),
         )
 }
@@ -141,7 +141,7 @@ pub async fn delete_lake(
         .map_err(|err| (StatusCode::CONFLICT, err))?;
 
     let path_name = table.name.clone();
-    tokio::task::spawn_blocking(move || repository::drop_lake_table(workspace_id, &path_name))
+    tokio::task::spawn_blocking(move || lake::drop_lake_table(workspace_id, &path_name))
         .await
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
@@ -155,7 +155,7 @@ pub async fn create_table_from_query(
     Json(payload): Json<crate::models::CreateLakeTableFromQueryReq>,
 ) -> ApiResult<Json<crate::models::CreateLakeTableFromQueryRes>> {
     let requested_name = valid_name(payload.name)?;
-    let table_name = repository::normalized_lake_table_name(&requested_name).map_err(service)?;
+    let table_name = lake::normalized_lake_table_name(&requested_name).map_err(service)?;
 
     let execution = state.lake_repo.get_completed_query_execution_info(workspace_id, payload.execution_id)
         .await
@@ -194,10 +194,10 @@ pub async fn create_table_from_query(
 
     let target_dataset = if let Some(dataset_id) = payload.dataset_id {
         Some(
-            state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
+            state.dataset_repo.find(workspace_id, dataset_id)
                 .await
                 .map_err(internal)?
-                .ok_or((StatusCode::NOT_FOUND, "Repository dataset not found".to_string()))?,
+                .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?,
         )
     } else {
         None
@@ -216,9 +216,9 @@ pub async fn create_table_from_query(
 
     let asset_id = Uuid::new_v4();
     let file_id = Uuid::new_v4();
-    let raw_dir = repository::raw_dir(asset_id);
+    let raw_dir = raw::raw_dir(asset_id);
     let parquet_filename = format!("{table_name}.parquet");
-    repository::safe_name(&parquet_filename).map_err(service)?;
+    raw::safe_name(&parquet_filename).map_err(service)?;
     let parquet_path = raw_dir.join("files").join(&parquet_filename);
     let parquet_path_str = parquet_path.to_string_lossy().to_string();
     let export_provider = environment.provider_type.clone();
@@ -226,7 +226,7 @@ pub async fn create_table_from_query(
     let export_sql = sql_query.clone();
     let export_path = parquet_path.clone();
     let export_result = tokio::task::spawn_blocking(move || {
-        repository::export_query_to_parquet(
+        lake::export_query_to_parquet(
             &export_provider,
             &export_db_path,
             &export_sql,
@@ -259,7 +259,7 @@ pub async fn create_table_from_query(
         };
         let import_name = table_name.clone();
         let imported = tokio::task::spawn_blocking(move || {
-            repository::import_file(workspace_id, &files_for_discover, &import_name)
+            lake::import_file(workspace_id, &files_for_discover, &import_name)
         })
         .await
         .map_err(|e| service(e.to_string()))?
@@ -334,7 +334,7 @@ async fn cleanup_created_query_table(
 ) {
     let cleanup_name = table_name.to_string();
     let _ = tokio::task::spawn_blocking(move || {
-        repository::drop_lake_table(workspace_id, &cleanup_name)
+        lake::drop_lake_table(workspace_id, &cleanup_name)
     })
     .await;
     let _ = state.lake_repo.cleanup_query_table(workspace_id, asset_id, table_name).await;

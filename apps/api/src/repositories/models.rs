@@ -79,7 +79,7 @@ pub struct LakeTable {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct RepositoryDataset {
+pub struct Dataset {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub name: String,

@@ -14,9 +14,9 @@ use crate::{
     models::QueryResult,
     repositories::{
         DatasetJobRepository, LakeJobRepository, LakeTable, RawRepository,
-        RepositoryDatasetRepository, DataEnvironment,
+        DatasetRepository, DataEnvironment,
     },
-    services::{kaggle, repository, sql_engine},
+    services::{kaggle, lake, reconciliation, sql_engine},
 };
 
 use super::{
@@ -218,7 +218,7 @@ impl JobActivities {
             let workspace_id = job.workspace_id;
             let file_for_import = file.clone();
             let imported = tokio::task::spawn_blocking(move || {
-                repository::import_file(workspace_id, &file_for_import, &requested)
+                lake::import_file(workspace_id, &file_for_import, &requested)
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -275,7 +275,7 @@ impl JobActivities {
         ctx.record_heartbeat(vec![]);
         let requested_ids: Vec<Uuid> =
             serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
-        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM repository_datasets d JOIN repository_dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name")
+        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM datasets d JOIN dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name")
             .bind(job.workspace_id)
             .bind(job.dataset_id)
             .fetch_all(&self.pool)
@@ -310,7 +310,7 @@ impl JobActivities {
         // Restore the job-specific backups before rebuilding the requested state.
         for environment in &environments {
             let stable =
-                repository::environment_db_path(environment.id, &environment.provider_type)?;
+                lake::environment_db_path(environment.id, &environment.provider_type)?;
             let backup = stable.with_extension(format!("backup.{job_id}"));
             if backup.exists() {
                 if stable.exists() {
@@ -332,7 +332,7 @@ impl JobActivities {
             let workspace = job.workspace_id;
             let environment_id = environment.id;
             let stage = tokio::task::spawn_blocking(move || {
-                repository::build_reconciled_database(workspace, environment_id, &provider, &pairs)
+                reconciliation::build_reconciled_database(workspace, environment_id, &provider, &pairs)
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -348,7 +348,7 @@ impl JobActivities {
         let mut backups = Vec::new();
         for (environment, stage) in &staged {
             let stable =
-                repository::environment_db_path(environment.id, &environment.provider_type)?;
+                lake::environment_db_path(environment.id, &environment.provider_type)?;
             let backup = stable.with_extension(format!("backup.{job_id}"));
             let previous = if stable.exists() {
                 if let Err(error) = std::fs::rename(&stable, &backup) {
@@ -379,10 +379,10 @@ impl JobActivities {
         }
 
         let metadata_result: Result<(), String> = async {
-            let repo = crate::repositories::PostgresRepositoryDatasetRepository::new(self.pool.clone());
+            let repo = crate::repositories::PostgresDatasetRepository::new(self.pool.clone());
             match job.operation.as_str() {
                 "CREATE" => {
-                    let _ = repo.create_repository_dataset(
+                    let _ = repo.create(
                         job.dataset_id,
                         job.workspace_id,
                         job.requested_name.clone().unwrap_or_default(),
@@ -393,7 +393,7 @@ impl JobActivities {
                     .map_err(|e| e.to_string())?;
                 }
                 "UPDATE" => {
-                    let _ = repo.update_repository_dataset(
+                    let _ = repo.update(
                         job.workspace_id,
                         job.dataset_id,
                         job.requested_description.clone(),
@@ -403,7 +403,7 @@ impl JobActivities {
                     .map_err(|e| e.to_string())?;
                 }
                 "DELETE" => {
-                    repo.delete_repository_dataset(job.workspace_id, job.dataset_id)
+                    repo.delete(job.workspace_id, job.dataset_id)
                         .await
                         .map_err(|e| e.to_string())?;
                 }

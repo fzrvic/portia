@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     models::CreateWorkspaceReq,
     repositories::*,
-    services::repository,
+    services::{raw, lake},
     AppState,
 };
 
@@ -82,9 +82,9 @@ pub async fn delete(
         .map_err(internal_error)?
         .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
     for asset_id in files.raw_asset_ids {
-        let _ = tokio::fs::remove_dir_all(repository::raw_dir(asset_id)).await;
+        let _ = tokio::fs::remove_dir_all(raw::raw_dir(asset_id)).await;
     }
-    let lake_dir = repository::lake_catalog(id)
+    let lake_dir = lake::lake_catalog(id)
         .parent()
         .expect("lake catalog has a workspace directory")
         .to_owned();

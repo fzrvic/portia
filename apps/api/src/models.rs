@@ -25,14 +25,14 @@ pub struct CreateLakeImportReq {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CreateRepositoryDatasetReq {
+pub struct CreateDatasetReq {
     pub name: String,
     pub description: Option<String>,
     pub lake_table_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct UpdateRepositoryDatasetReq {
+pub struct UpdateDatasetReq {
     pub description: Option<String>,
     pub lake_table_ids: Vec<Uuid>,
 }
@@ -45,28 +45,6 @@ pub struct CreateWorkspaceReq {
     pub description: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreateDatasetReq {
-    pub name: String,
-    pub description: Option<String>,
-    pub source_type: String,
-    pub uri_or_path: String,
-    pub table_count: Option<i32>,
-    pub storage_id: Option<Uuid>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ImportDatasetReq {
-    pub template_id: String,
-    pub name: String,
-    pub description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateDatasetReq {
-    pub name: String,
-    pub description: Option<String>,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateKaggleImportReq {

@@ -12,7 +12,7 @@ use crate::{
     models::{CreateKaggleImportReq, KaggleSearchResult},
     routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
     repositories::*,
-    services::repository,
+    services::raw,
     AppState,
 };
 use super::valid_name;
@@ -20,27 +20,27 @@ use super::valid_name;
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route(
-            "/api/workspaces/:id/repository/raw",
+            "/api/workspaces/:id/raw",
             get(list_raw).post(upload_raw),
         )
         .route(
-            "/api/workspaces/:id/repository/raw/:asset_id",
+            "/api/workspaces/:id/raw/:asset_id",
             axum::routing::delete(delete_raw),
         )
         .route(
-            "/api/workspaces/:id/repository/raw/:asset_id/files",
+            "/api/workspaces/:id/raw/:asset_id/files",
             get(raw_files),
         )
         .route(
-            "/api/workspaces/:id/repository/raw/kaggle/search",
+            "/api/workspaces/:id/raw/kaggle/search",
             get(search_kaggle),
         )
         .route(
-            "/api/workspaces/:id/repository/raw/kaggle/import-jobs",
+            "/api/workspaces/:id/raw/kaggle/import-jobs",
             axum::routing::post(create_kaggle_import),
         )
         .route(
-            "/api/workspaces/:id/repository/raw/kaggle/import-jobs/:job_id",
+            "/api/workspaces/:id/raw/kaggle/import-jobs/:job_id",
             get(get_kaggle_import),
         )
 }
@@ -89,8 +89,8 @@ pub async fn upload_raw(
                         )
                     })?
                     .to_string();
-                repository::safe_name(&file_name).map_err(service)?;
-                let target = repository::original_path(asset_id, &file_name).map_err(service)?;
+                raw::safe_name(&file_name).map_err(service)?;
+                let target = raw::original_path(asset_id, &file_name).map_err(service)?;
                 let parent = target.parent().unwrap();
                 tokio::fs::create_dir_all(parent).await.map_err(io)?;
                 let temporary = target.with_extension("upload");
@@ -99,7 +99,7 @@ pub async fn upload_raw(
                 let mut field = field;
                 while let Some(chunk) = field.chunk().await.map_err(bad)? {
                     size += chunk.len();
-                    if size > repository::MAX_UPLOAD_BYTES {
+                    if size > raw::MAX_UPLOAD_BYTES {
                         let _ = tokio::fs::remove_file(&temporary).await;
                         return Err((
                             StatusCode::BAD_REQUEST,
@@ -122,10 +122,10 @@ pub async fn upload_raw(
         )
     })?;
     let display_name = valid_name(name.unwrap_or_else(|| file_name.clone()))?;
-    let asset_dir = repository::raw_dir(asset_id);
+    let asset_dir = raw::raw_dir(asset_id);
     let original_path = original.to_string_lossy().to_string();
     let outcome =
-        tokio::task::spawn_blocking(move || repository::unpack_or_copy(asset_id, &original))
+        tokio::task::spawn_blocking(move || raw::unpack_or_copy(asset_id, &original))
             .await
             .map_err(|e| service(e.to_string()))?;
     if let Err(error) = outcome {
@@ -133,7 +133,7 @@ pub async fn upload_raw(
         return Err(service(error));
     }
 
-    let files = tokio::task::spawn_blocking(move || repository::discover_raw_files(asset_id))
+    let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(asset_id))
         .await
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
@@ -164,7 +164,7 @@ pub async fn delete_raw(
         .map_err(internal)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
 
-    tokio::fs::remove_dir_all(repository::raw_dir(asset_id))
+    tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {

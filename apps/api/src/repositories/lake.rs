@@ -167,7 +167,7 @@ impl LakeRepository for PostgresLakeRepository {
         table_id: Uuid,
     ) -> Result<Result<(), String>, sqlx::Error> {
         let is_referenced = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM repository_dataset_tables dt JOIN repository_datasets d ON d.id=dt.dataset_id WHERE d.workspace_id=$1 AND dt.lake_table_id=$2)"
+            "SELECT EXISTS(SELECT 1 FROM dataset_tables dt JOIN datasets d ON d.id=dt.dataset_id WHERE d.workspace_id=$1 AND dt.lake_table_id=$2)"
         )
         .bind(workspace_id)
         .bind(table_id)
@@ -175,7 +175,7 @@ impl LakeRepository for PostgresLakeRepository {
         .await?;
 
         if is_referenced {
-            return Ok(Err("Lake table is used by a repository dataset".to_string()));
+            return Ok(Err("Lake table is used by a dataset".to_string()));
         }
 
         sqlx::query("DELETE FROM lake_tables WHERE id = $1")

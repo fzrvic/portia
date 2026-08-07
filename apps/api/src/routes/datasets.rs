@@ -7,7 +7,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateRepositoryDatasetReq, UpdateRepositoryDatasetReq},
+    models::{CreateDatasetReq, UpdateDatasetReq},
     routes::{internal, ApiResult},
     repositories::*,
     AppState,
@@ -17,37 +17,37 @@ use super::{valid_name, start_reconciliation};
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route(
-            "/api/workspaces/:id/repository/datasets",
-            axum::routing::get(list_repository_datasets).post(create_repository_dataset),
+            "/api/workspaces/:id/datasets",
+            axum::routing::get(list_datasets).post(create_dataset),
         )
         .route(
-            "/api/workspaces/:id/repository/datasets/:dataset_id",
-            axum::routing::patch(update_repository_dataset)
-                .delete(delete_repository_dataset),
+            "/api/workspaces/:id/datasets/:dataset_id",
+            axum::routing::patch(update_dataset)
+                .delete(delete_dataset),
         )
         .route(
-            "/api/workspaces/:id/repository/dataset-jobs/:job_id",
+            "/api/workspaces/:id/dataset-jobs/:job_id",
             axum::routing::get(get_dataset_reconciliation_job),
         )
 }
 
-pub async fn list_repository_datasets(
+pub async fn list_datasets(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
-) -> ApiResult<Json<Vec<RepositoryDataset>>> {
-    state.repository_dataset_repo.list_repository_datasets(workspace_id)
+) -> ApiResult<Json<Vec<Dataset>>> {
+    state.dataset_repo.list(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
 }
 
-pub async fn create_repository_dataset(
+pub async fn create_dataset(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
-    Json(payload): Json<CreateRepositoryDatasetReq>,
+    Json(payload): Json<CreateDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
     let name = valid_name(payload.name)?;
-    let exists_in_repo = state.repository_dataset_repo.repository_dataset_name_exists(workspace_id, &name)
+    let exists_in_repo = state.dataset_repo.exists(workspace_id, &name)
         .await
         .map_err(internal)?;
 
@@ -69,15 +69,15 @@ pub async fn create_repository_dataset(
     .await
 }
 
-pub async fn update_repository_dataset(
+pub async fn update_dataset(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
-    Json(payload): Json<UpdateRepositoryDatasetReq>,
+    Json(payload): Json<UpdateDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
+    let dataset = state.dataset_repo.find(workspace_id, dataset_id)
         .await
         .map_err(internal)?
-        .ok_or((StatusCode::NOT_FOUND, "Repository dataset not found".to_string()))?;
+        .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?;
 
     start_reconciliation(
         &state,
@@ -91,18 +91,18 @@ pub async fn update_repository_dataset(
     .await
 }
 
-pub async fn delete_repository_dataset(
+pub async fn delete_dataset(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
+    let dataset = state.dataset_repo.find(workspace_id, dataset_id)
         .await
         .map_err(internal)?;
 
     if dataset.is_none() {
         return Err((
             StatusCode::NOT_FOUND,
-            "Repository dataset not found".to_string(),
+            "Dataset not found".to_string(),
         ));
     }
     start_reconciliation(

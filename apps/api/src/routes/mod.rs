@@ -1,8 +1,10 @@
 mod error;
 mod environments;
 mod executions;
-mod repository;
 mod workspaces;
+mod raw;
+mod lake;
+mod datasets;
 
 pub use error::{ApiError, ApiResult};
 pub use error::{
@@ -12,15 +14,18 @@ pub use error::{
 
 use std::sync::Arc;
 
-use axum::{extract::DefaultBodyLimit, Router};
+use axum::{extract::DefaultBodyLimit, http::StatusCode, Json, Router};
 use tower_http::cors::{Any, CorsLayer};
+use uuid::Uuid;
 
-use crate::AppState;
+use crate::{AppState, repositories::DatasetReconciliationJob};
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .merge(workspaces::router())
-        .merge(repository::router())
+        .merge(raw::router())
+        .merge(lake::router())
+        .merge(datasets::router())
         .merge(environments::router())
         .merge(executions::router())
         .layer(
@@ -30,7 +35,67 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .allow_headers(Any),
         )
         .layer(DefaultBodyLimit::max(
-            crate::services::repository::MAX_UPLOAD_BYTES + 1024 * 1024,
+            crate::services::raw::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
         .with_state(state)
+}
+
+pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {
+    crate::services::dataset::validate_dataset_name(&value).map_err(bad)
+}
+
+pub async fn start_reconciliation(
+    state: &AppState,
+    workspace_id: Uuid,
+    dataset_id: Uuid,
+    operation: &str,
+    name: Option<String>,
+    description: Option<String>,
+    table_ids: Vec<Uuid>,
+) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
+    if operation != "DELETE" && !table_ids.is_empty() {
+        let exists = state.lake_repo.verify_lake_tables_exist(workspace_id, &table_ids)
+            .await
+            .map_err(internal)?;
+        if !exists {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Select valid lake tables".to_string(),
+            ));
+        }
+    }
+    let id = Uuid::new_v4();
+    let workflow_id = format!("dataset-reconciliation-{id}");
+    let job = state.dataset_job_repo.create_reconciliation_job(
+        id,
+        workspace_id,
+        dataset_id,
+        operation,
+        name,
+        description,
+        table_ids,
+        workflow_id.clone(),
+    )
+    .await
+    .map_err(internal)?;
+
+    if let Err(error) = state
+        .temporal
+        .start_dataset_reconciliation(
+            crate::workflows::dataset_reconciliation::DatasetReconciliationInput {
+                job_id: id,
+                workspace_id,
+            },
+        )
+        .await
+    {
+        let _ = state.dataset_job_repo.fail_reconciliation_job(id, &error.to_string())
+            .await
+            .map_err(internal);
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start dataset reconciliation: {error}"),
+        ));
+    }
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }

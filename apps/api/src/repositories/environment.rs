@@ -80,7 +80,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         let provider = environment.provider_type.clone();
         let id = environment.id;
         let db_path = tokio::task::spawn_blocking(move || {
-            crate::services::repository::provision_empty_environment(id, &provider)
+            crate::services::reconciliation::provision_empty_environment(id, &provider)
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -107,7 +107,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
             let provider = environment.provider_type.clone();
             let id = environment.id;
             let path = tokio::task::spawn_blocking(move || {
-                crate::services::repository::provision_empty_environment(id, &provider)
+                crate::services::reconciliation::provision_empty_environment(id, &provider)
             })
             .await
             .map_err(|e| e.to_string())??;

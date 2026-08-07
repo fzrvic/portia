@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     models::{KaggleFile, KaggleSearchResult},
     repositories::{DatasetImportJob, RawJobRepository, RawRepository},
-    services::repository,
+    services::raw,
 };
 
 const SEARCH_LIMIT: usize = 10;
@@ -150,7 +150,7 @@ impl KaggleImportManager {
         } else {
             job.file_name.clone()
         };
-        let target = repository::original_path(raw_asset_id, &original_name)?;
+        let target = raw::original_path(raw_asset_id, &original_name)?;
         let parent = target
             .parent()
             .ok_or_else(|| "Repository path is invalid".to_string())?;
@@ -163,12 +163,12 @@ impl KaggleImportManager {
         let raw_for_extract = raw_asset_id;
         let target_for_extract = target.clone();
         tokio::task::spawn_blocking(move || {
-            repository::unpack_or_copy(raw_for_extract, &target_for_extract)
+            raw::unpack_or_copy(raw_for_extract, &target_for_extract)
         })
         .await
         .map_err(|error| error.to_string())??;
         let files =
-            tokio::task::spawn_blocking(move || repository::discover_raw_files(raw_asset_id))
+            tokio::task::spawn_blocking(move || raw::discover_raw_files(raw_asset_id))
                 .await
                 .map_err(|error| error.to_string())??;
         if files.is_empty() {

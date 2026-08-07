@@ -231,7 +231,7 @@ export async function fetchDataEnvironments(workspaceId: string): Promise<DataEn
 
 
 export async function fetchRawAssets(workspaceId: string): Promise<RawAsset[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -241,30 +241,30 @@ export async function uploadRawAsset(workspaceId: string, file: File, name: stri
   body.append('file', file);
   body.append('name', name);
   body.append('description', description || '');
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw`, { method: 'POST', body });
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw`, { method: 'POST', body });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function deleteRawAsset(workspaceId: string, assetId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/${assetId}`, { method: 'DELETE' });
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/${assetId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(await res.text());
 }
 
 export async function fetchRawFiles(workspaceId: string, assetId: string): Promise<RawFile[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/${assetId}/files`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/${assetId}/files`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function fetchLakeTables(workspaceId: string): Promise<LakeTable[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/tables`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/lake/tables`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function importLakeFiles(workspaceId: string, rawFileIds: string[], tableNames: Record<string, string> = {}): Promise<LakeImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/imports`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/lake/imports`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw_file_ids: rawFileIds, table_names: tableNames }),
   });
@@ -273,24 +273,24 @@ export async function importLakeFiles(workspaceId: string, rawFileIds: string[],
 }
 
 export async function fetchLakeImportJob(workspaceId: string, jobId: string): Promise<LakeImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/imports/${jobId}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/lake/imports/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function deleteLakeTable(workspaceId: string, tableId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/tables/${tableId}`, { method: 'DELETE' });
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/lake/tables/${tableId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(await res.text());
 }
 
 export async function fetchRepositoryDatasets(workspaceId: string): Promise<RepositoryDataset[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function createRepositoryDataset(workspaceId: string, name: string, lakeTableIds: string[], description?: string): Promise<DatasetReconciliationJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, description: description || null, lake_table_ids: lakeTableIds }),
   });
@@ -304,7 +304,7 @@ export async function updateRepositoryDataset(
   lakeTableIds: string[],
   description?: string,
 ): Promise<DatasetReconciliationJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets/${datasetId}`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ description: description || null, lake_table_ids: lakeTableIds }),
@@ -314,13 +314,13 @@ export async function updateRepositoryDataset(
 }
 
 export async function deleteRepositoryDataset(workspaceId: string, datasetId: string): Promise<DatasetReconciliationJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/datasets/${datasetId}`, { method: 'DELETE' });
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
 export async function fetchDatasetReconciliationJob(workspaceId: string, jobId: string): Promise<DatasetReconciliationJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/dataset-jobs/${jobId}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/dataset-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -346,7 +346,7 @@ export async function searchKaggleDatasets(
   title: string
 ): Promise<KaggleSearchResult[]> {
   const params = new URLSearchParams({ title });
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/search?${params}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/kaggle/search?${params}`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
@@ -361,7 +361,7 @@ export async function createKaggleImportJob(
     termsAcknowledged: boolean;
   }
 ): Promise<DatasetImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/import-jobs`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/kaggle/import-jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -380,7 +380,7 @@ export async function fetchKaggleImportJob(
   workspaceId: string,
   jobId: string
 ): Promise<DatasetImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/import-jobs/${jobId}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/kaggle/import-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
@@ -491,7 +491,7 @@ export async function createLakeTableFromQuery(
   executionId: string,
   datasetId?: string
 ): Promise<CreateLakeTableFromQueryRes> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/lake/create-from-query`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/lake/create-from-query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, execution_id: executionId, dataset_id: datasetId }),

@@ -17,7 +17,7 @@ pub struct AppState {
     pub query_execution_repo: Arc<dyn repositories::QueryExecutionRepository>,
     pub raw_repo: Arc<dyn repositories::RawRepository>,
     pub lake_repo: Arc<dyn repositories::LakeRepository>,
-    pub repository_dataset_repo: Arc<dyn repositories::RepositoryDatasetRepository>,
+    pub dataset_repo: Arc<dyn repositories::DatasetRepository>,
     pub raw_job_repo: Arc<dyn repositories::RawJobRepository>,
     pub lake_job_repo: Arc<dyn repositories::LakeJobRepository>,
     pub dataset_job_repo: Arc<dyn repositories::DatasetJobRepository>,
