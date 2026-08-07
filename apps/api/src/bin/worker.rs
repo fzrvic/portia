@@ -37,6 +37,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(10)
         .connect(&database_url)
         .await?;
+    learnsql_api::services::object_storage::ensure_bucket()
+        .await
+        .map_err(std::io::Error::other)?;
 
     let runtime = CoreRuntime::new_assume_tokio(
         RuntimeOptions::builder()

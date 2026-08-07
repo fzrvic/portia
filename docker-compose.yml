@@ -29,6 +29,11 @@ services:
       TEMPORAL_NAMESPACE: default
       KAGGLE_API_TOKEN: ${KAGGLE_API_TOKEN:-}
       KAGGLE_IMPORT_MAX_BYTES: ${KAGGLE_IMPORT_MAX_BYTES:-1073741824}
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
+      S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
     ports:
       - '${API_PORT:?Set API_PORT in .env}:4000'
     volumes:
@@ -37,6 +42,8 @@ services:
       postgres:
         condition: service_healthy
       temporal:
+        condition: service_healthy
+      rustfs:
         condition: service_healthy
 
   web:
@@ -116,12 +123,19 @@ services:
       TEMPORAL_NAMESPACE: default
       KAGGLE_API_TOKEN: ${KAGGLE_API_TOKEN:-}
       KAGGLE_IMPORT_MAX_BYTES: ${KAGGLE_IMPORT_MAX_BYTES:-1073741824}
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
+      S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
     volumes:
       - api_data:/app/data/env_storage
     depends_on:
       postgres:
         condition: service_healthy
       temporal:
+        condition: service_healthy
+      rustfs:
         condition: service_healthy
 
 volumes:

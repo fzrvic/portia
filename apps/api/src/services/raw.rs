@@ -2,11 +2,29 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use super::object_storage;
+
 pub const MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 pub const ROOT: &str = "./data/env_storage/repository";
 
 pub fn raw_dir(asset_id: Uuid) -> PathBuf {
     PathBuf::from(ROOT).join("raw").join(asset_id.to_string())
+}
+
+pub async fn upload_asset(asset_id: Uuid) -> Result<(), String> {
+    object_storage::upload_directory(&format!("raw/{asset_id}"), &raw_dir(asset_id)).await
+}
+
+pub async fn hydrate_asset(asset_id: Uuid) -> Result<(), String> {
+    let directory = raw_dir(asset_id);
+    if directory.exists() {
+        return Ok(());
+    }
+    object_storage::download_directory(&format!("raw/{asset_id}"), &directory).await
+}
+
+pub async fn delete_asset(asset_id: Uuid) -> Result<(), String> {
+    object_storage::delete_prefix(&format!("raw/{asset_id}")).await
 }
 
 pub fn original_path(asset_id: Uuid, name: &str) -> Result<PathBuf, String> {
@@ -106,8 +124,6 @@ pub fn unpack_or_copy(asset_id: Uuid, original: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-
-
 
 #[cfg(test)]
 mod tests {

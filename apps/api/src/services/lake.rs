@@ -1,9 +1,12 @@
+use super::{
+    object_storage,
+    raw::{raw_dir, ROOT},
+};
+use crate::repositories::RawFile;
+use duckdb::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
-use duckdb::Connection;
-use crate::repositories::{RawFile};
-use super::raw::{ROOT, raw_dir};
 
 pub fn lake_catalog(workspace_id: Uuid) -> PathBuf {
     PathBuf::from(ROOT)
@@ -51,11 +54,17 @@ pub fn normalized_lake_table_name(name: &str) -> Result<String, String> {
 // Commands (Write Side)
 pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), String> {
     let catalog = lake_catalog(workspace_id);
-    let data = lake_data(workspace_id);
+    let remote_storage = object_storage::configure_duckdb(connection)?;
+    let data = remote_storage
+        .as_ref()
+        .map(|config| config.data_url(workspace_id))
+        .unwrap_or_else(|| lake_data(workspace_id).display().to_string());
     if let Some(parent) = catalog.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    if remote_storage.is_none() {
+        fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    }
     connection
         .execute_batch("LOAD ducklake;")
         .map_err(|e| format!("DuckLake extension is unavailable: {e}"))?;
@@ -63,7 +72,7 @@ pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), St
         .execute_batch(&format!(
             "ATTACH 'ducklake:{}' AS lake (DATA_PATH {});",
             catalog.display(),
-            quote(&data.display().to_string())
+            quote(&data)
         ))
         .map_err(|e| e.to_string())
 }
@@ -237,8 +246,6 @@ pub fn export_query_to_parquet(
         ))
         .map_err(|e| format!("Unable to export this query as a table: {e}"))
 }
-
-
 
 #[cfg(test)]
 mod tests {

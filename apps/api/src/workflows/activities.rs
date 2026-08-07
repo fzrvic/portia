@@ -13,10 +13,10 @@ use uuid::Uuid;
 use crate::{
     models::QueryResult,
     repositories::{
-        DatasetJobRepository, LakeJobRepository, LakeTable, RawRepository,
-        DatasetRepository, DataEnvironment,
+        DataEnvironment, DatasetJobRepository, DatasetRepository, LakeJobRepository, LakeTable,
+        RawRepository,
     },
-    services::{kaggle, lake, reconciliation, sql_engine},
+    services::{kaggle, lake, raw, reconciliation, sql_engine},
 };
 
 use super::{
@@ -170,17 +170,17 @@ impl JobActivities {
         job_id: Uuid,
     ) -> Result<LakeIngestionOutput, String> {
         let job_repo = crate::repositories::PostgresLakeJobRepository::new(self.pool.clone());
-        let job = job_repo.start_lake_import_job(job_id)
+        let job = job_repo
+            .start_lake_import_job(job_id)
             .await
             .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
-            None => {
-                job_repo.find_lake_import_job_by_id(job_id)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Lake import job not found".to_string())?
-            }
+            None => job_repo
+                .find_lake_import_job_by_id(job_id)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Lake import job not found".to_string())?,
         };
         if job.status == "COMPLETED" {
             let ids: Vec<Uuid> =
@@ -196,7 +196,8 @@ impl JobActivities {
         let names: HashMap<Uuid, String> =
             serde_json::from_value(job.table_names).map_err(|e| e.to_string())?;
         let raw_repo = crate::repositories::PostgresRawRepository::new(self.pool.clone());
-        let files = raw_repo.get_raw_files_by_ids(job.workspace_id, &raw_file_ids)
+        let files = raw_repo
+            .get_raw_files_by_ids(job.workspace_id, &raw_file_ids)
             .await
             .map_err(|e| e.to_string())?;
         if files.len() != raw_file_ids.len() {
@@ -208,6 +209,7 @@ impl JobActivities {
                 return Err("Lake import cancelled".to_string());
             }
             ctx.record_heartbeat(vec![]);
+            raw::hydrate_asset(file.raw_asset_id).await?;
             let requested = names.get(&file.id).cloned().unwrap_or_else(|| {
                 std::path::Path::new(&file.relative_path)
                     .file_stem()
@@ -232,7 +234,8 @@ impl JobActivities {
             }
         }
         let job_repo = crate::repositories::PostgresLakeJobRepository::new(self.pool.clone());
-        job_repo.complete_lake_import_job(job_id, &created_ids)
+        job_repo
+            .complete_lake_import_job(job_id, &created_ids)
             .await
             .map_err(|e| e.to_string())?;
         Ok(LakeIngestionOutput {
@@ -247,18 +250,19 @@ impl JobActivities {
         ctx: &ActivityContext,
         job_id: Uuid,
     ) -> Result<DatasetReconciliationOutput, String> {
-        let dataset_job_repo = crate::repositories::PostgresDatasetJobRepository::new(self.pool.clone());
-        let job = dataset_job_repo.start_reconciliation_job(job_id)
+        let dataset_job_repo =
+            crate::repositories::PostgresDatasetJobRepository::new(self.pool.clone());
+        let job = dataset_job_repo
+            .start_reconciliation_job(job_id)
             .await
             .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
-            None => {
-                dataset_job_repo.find_reconciliation_job_by_id(job_id)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Dataset reconciliation job not found".to_string())?
-            }
+            None => dataset_job_repo
+                .find_reconciliation_job_by_id(job_id)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Dataset reconciliation job not found".to_string())?,
         };
         if job.status == "COMPLETED" {
             return Ok(DatasetReconciliationOutput { job_id });
@@ -309,8 +313,7 @@ impl JobActivities {
         // A retry can begin after a worker stopped between file cutover and metadata commit.
         // Restore the job-specific backups before rebuilding the requested state.
         for environment in &environments {
-            let stable =
-                lake::environment_db_path(environment.id, &environment.provider_type)?;
+            let stable = lake::environment_db_path(environment.id, &environment.provider_type)?;
             let backup = stable.with_extension(format!("backup.{job_id}"));
             if backup.exists() {
                 if stable.exists() {
@@ -332,7 +335,12 @@ impl JobActivities {
             let workspace = job.workspace_id;
             let environment_id = environment.id;
             let stage = tokio::task::spawn_blocking(move || {
-                reconciliation::build_reconciled_database(workspace, environment_id, &provider, &pairs)
+                reconciliation::build_reconciled_database(
+                    workspace,
+                    environment_id,
+                    &provider,
+                    &pairs,
+                )
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -347,8 +355,7 @@ impl JobActivities {
 
         let mut backups = Vec::new();
         for (environment, stage) in &staged {
-            let stable =
-                lake::environment_db_path(environment.id, &environment.provider_type)?;
+            let stable = lake::environment_db_path(environment.id, &environment.provider_type)?;
             let backup = stable.with_extension(format!("backup.{job_id}"));
             let previous = if stable.exists() {
                 if let Err(error) = std::fs::rename(&stable, &backup) {
@@ -382,25 +389,27 @@ impl JobActivities {
             let repo = crate::repositories::PostgresDatasetRepository::new(self.pool.clone());
             match job.operation.as_str() {
                 "CREATE" => {
-                    let _ = repo.create(
-                        job.dataset_id,
-                        job.workspace_id,
-                        job.requested_name.clone().unwrap_or_default(),
-                        job.requested_description.clone(),
-                        requested_ids.clone(),
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    let _ = repo
+                        .create(
+                            job.dataset_id,
+                            job.workspace_id,
+                            job.requested_name.clone().unwrap_or_default(),
+                            job.requested_description.clone(),
+                            requested_ids.clone(),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 "UPDATE" => {
-                    let _ = repo.update(
-                        job.workspace_id,
-                        job.dataset_id,
-                        job.requested_description.clone(),
-                        requested_ids.clone(),
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    let _ = repo
+                        .update(
+                            job.workspace_id,
+                            job.dataset_id,
+                            job.requested_description.clone(),
+                            requested_ids.clone(),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 "DELETE" => {
                     repo.delete(job.workspace_id, job.dataset_id)
@@ -409,8 +418,10 @@ impl JobActivities {
                 }
                 _ => return Err("Invalid reconciliation operation".to_string()),
             }
-            let dataset_job_repo = crate::repositories::PostgresDatasetJobRepository::new(self.pool.clone());
-            dataset_job_repo.complete_reconciliation_job(job_id)
+            let dataset_job_repo =
+                crate::repositories::PostgresDatasetJobRepository::new(self.pool.clone());
+            dataset_job_repo
+                .complete_reconciliation_job(job_id)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(())
