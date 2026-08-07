@@ -1,15 +1,16 @@
 # Rust Axum Backend Dockerfile
 FROM rust:1.88-slim AS builder
 
-ENV CARGO_BUILD_JOBS=1
+ARG CARGO_BUILD_JOBS=1
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 
-RUN apt-get update && apt-get install -y --no-install-recommends python3 protobuf-compiler libprotobuf-dev && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 protobuf-compiler libprotobuf-dev mold && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY apps/api/Cargo.toml apps/api/Cargo.lock ./
 
 # Pre-fetch and build dependencies cache
-RUN mkdir -p src/bin && echo "fn main() {}" > src/main.rs && echo "fn main() {}" > src/bin/worker.rs && DUCKDB_DOWNLOAD_LIB=1 cargo build --release && rm -rf src
+RUN mkdir -p src/bin && echo "fn main() {}" > src/main.rs && echo "fn main() {}" > src/bin/worker.rs && DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build --release && rm -rf src
 
 # Copy source code and migrations
 COPY apps/api/migrations ./migrations
@@ -17,11 +18,11 @@ COPY apps/api/src ./src
 COPY apps/api/seed_all_datasets.py ./seed_all_datasets.py
 RUN python3 seed_all_datasets.py \
     && touch src/main.rs src/bin/worker.rs \
-    && DUCKDB_DOWNLOAD_LIB=1 cargo build --release \
+    && DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build --release \
     && find target/duckdb-download -name libduckdb.so -exec cp {} /usr/local/lib/libduckdb.so \;
 
 # Extensions are downloaded during the image build, never by a running API.
-RUN mkdir -p /duckdb-home && HOME=/duckdb-home DUCKDB_DOWNLOAD_LIB=1 cargo run --release --bin install_extensions
+RUN mkdir -p /duckdb-home && HOME=/duckdb-home DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo run --release --bin install_extensions
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*

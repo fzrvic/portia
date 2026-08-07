@@ -2,14 +2,25 @@
 FROM node:20-alpine as builder
 
 WORKDIR /app
-COPY apps/web/package*.json ./
+
+# Copy the monorepo package configuration and lock files
+COPY package*.json ./
+
+# Copy the web app package configuration
+COPY apps/web/package.json ./apps/web/
+
+# Install dependencies using the root lockfile
 RUN npm ci
 
-COPY apps/web ./
+# Copy the rest of the web app source
+COPY apps/web ./apps/web
+
+# Build the web app
+WORKDIR /app/apps/web
 RUN npm run build
 
 FROM nginx:alpine
-COPY --from=builder /app/dist /usr/share/nginx/html
+COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
