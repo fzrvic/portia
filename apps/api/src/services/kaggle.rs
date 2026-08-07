@@ -467,13 +467,6 @@ pub fn is_zip_download(path: &Path) -> Result<bool, String> {
     }
 }
 
-fn is_sqlite_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".sqlite", ".sqlite3", ".db"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
-}
-
 fn is_importable_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [
