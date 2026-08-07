@@ -1,24 +1,17 @@
-mod models;
-mod routes;
-mod services;
-mod storage;
-mod workflows;
-
 use std::{env, sync::Arc};
 
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use services::execution::JobManager;
-use services::kaggle::KaggleImportManager;
-use services::temporal_client::TemporalClient;
-
-pub struct AppState {
-    pub pool: PgPool,
-    pub jobs: JobManager,
-    pub kaggle_imports: KaggleImportManager,
-    pub temporal: TemporalClient,
-}
+use learnsql_api::{
+    AppState,
+    services::{
+        execution::JobManager,
+        kaggle::KaggleImportManager,
+        temporal_client::TemporalClient,
+    },
+    routes, services,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

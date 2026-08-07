@@ -8,16 +8,7 @@ use temporalio_sdk_core::{CoreRuntime, RuntimeOptions, Url};
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-#[path = "../models.rs"]
-mod models;
-#[path = "../services/mod.rs"]
-mod services;
-#[path = "../storage.rs"]
-mod storage;
-#[path = "../workflows/mod.rs"]
-mod workflows;
-
-use workflows::{
+use learnsql_api::workflows::{
     activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
     kaggle_import::KaggleImportWorkflow, lake_ingestion::LakeIngestionWorkflow,
     query_execution::QueryExecutionWorkflow, JOB_TASK_QUEUE,

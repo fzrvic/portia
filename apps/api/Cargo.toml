@@ -32,6 +32,10 @@ prost-wkt-types = "0.7"
 [profile.release.package.temporalio-protos]
 opt-level = 0
 
+[lib]
+name = "learnsql_api"
+path = "src/lib.rs"
+
 [[bin]]
 name = "learnsql-api"
 path = "src/main.rs"

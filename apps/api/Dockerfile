@@ -10,14 +10,14 @@ WORKDIR /app
 COPY apps/api/Cargo.toml apps/api/Cargo.lock ./
 
 # Pre-fetch and build dependencies cache
-RUN mkdir -p src/bin && echo "fn main() {}" > src/main.rs && echo "fn main() {}" > src/bin/worker.rs && DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build --release && rm -rf src
+RUN mkdir -p src/bin && touch src/lib.rs && echo "fn main() {}" > src/main.rs && echo "fn main() {}" > src/bin/worker.rs && DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build --release && rm -rf src
 
 # Copy source code and migrations
 COPY apps/api/migrations ./migrations
 COPY apps/api/src ./src
 COPY apps/api/seed_all_datasets.py ./seed_all_datasets.py
 RUN python3 seed_all_datasets.py \
-    && touch src/main.rs src/bin/worker.rs \
+    && touch src/main.rs src/bin/worker.rs src/lib.rs \
     && DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo build --release \
     && find target/duckdb-download -name libduckdb.so -exec cp {} /usr/local/lib/libduckdb.so \;
 
