@@ -71,8 +71,9 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       setAssets(raw);
       setLakeTables(lake);
       setWarehouseDatasets(warehouse);
-      if (!selectedAsset && raw.length > 0) {
-        setSelectedAsset(raw[0].id);
+      const hasSelected = raw.some((asset) => asset.id === selectedAsset);
+      if (!hasSelected) {
+        setSelectedAsset(raw.length > 0 ? raw[0].id : null);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -80,6 +81,16 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       setIsRefreshing(false);
     }
   }, [workspace.id, selectedAsset]);
+
+  // Clear status messages, errors, selection, and assets when switching workspaces
+  useEffect(() => {
+    setError(null);
+    setMessage(null);
+    setSelectedAsset(null);
+    setAssets([]);
+    setFiles([]);
+    setSelectedFiles([]);
+  }, [workspace.id]);
 
   useEffect(() => {
     refresh().catch((reason) => setError(String(reason)));
@@ -91,6 +102,15 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
       setSelectedFiles([]);
       return;
     }
+    // Prevent querying using stale assets from previous workspace
+    if (assets.length > 0 && assets[0].workspace_id !== workspace.id) {
+      return;
+    }
+    // Only fetch if selectedAsset is actually in the current assets list
+    const hasAsset = assets.some((a) => a.id === selectedAsset);
+    if (!hasAsset) {
+      return;
+    }
     fetchRawFiles(workspace.id, selectedAsset)
       .then((value) => {
         setFiles(value);
@@ -98,7 +118,7 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
         setSelectedFiles(value.map((f) => f.id));
       })
       .catch((reason) => setError(String(reason)));
-  }, [workspace.id, selectedAsset]);
+  }, [workspace.id, selectedAsset, assets]);
 
   const runAction = async (actionId: string, work: () => Promise<void>, successMessage: string): Promise<boolean> => {
     setBusy(actionId);

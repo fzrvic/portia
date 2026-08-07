@@ -140,6 +140,8 @@ export function App() {
     setQueryResult(null);
     setQueryResultExecutionId(null);
     setActiveWorkspace(ws);
+    setActiveEnvironment(null);
+    setEnvironments([]);
     const [history, envs, warehouse] = await Promise.all([
       fetchQueryExecutions(ws.id),
       fetchDataEnvironments(ws.id),
@@ -351,6 +353,7 @@ export function App() {
 
       {view === 'repository' && activeWorkspace ? (
         <DataRepositoryPage
+          key={activeWorkspace.id}
           workspace={activeWorkspace}
           activeEnvironment={activeEnvironment}
           onBack={() => setView('workbench')}
