@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use duckdb::Connection;
-use crate::repositories::{LakeTable, RawFile};
+use crate::repositories::{RawFile};
 use super::raw::{ROOT, raw_dir};
 
 pub fn lake_catalog(workspace_id: Uuid) -> PathBuf {

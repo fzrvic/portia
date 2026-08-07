@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{PathBuf};
-use sqlx::PgPool;
 use uuid::Uuid;
 use duckdb::Connection;
 
