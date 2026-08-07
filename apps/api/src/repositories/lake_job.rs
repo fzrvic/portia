@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::models::LakeImportJob;
+use crate::repositories::LakeImportJob;
 
 #[async_trait::async_trait]
 pub trait LakeJobRepository: Send + Sync {

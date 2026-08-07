@@ -10,8 +10,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, TableSchema},
-    services::{environment::EnvironmentRepository, execution::SubmitError, sql_engine},
+    models::{CreateEnvironmentReq, ExecuteQueryReq, TableSchema},
+    repositories::*,
+    services::{execution::SubmitError, sql_engine},
     AppState,
 };
 

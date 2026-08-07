@@ -13,12 +13,9 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
-    models::{DatasetImportJob, KaggleFile, KaggleSearchResult},
-    services::{
-        repository,
-        job::RawJobRepository,
-        repository::RawRepository,
-    },
+    models::{KaggleFile, KaggleSearchResult},
+    repositories::{DatasetImportJob, RawJobRepository, RawRepository},
+    services::repository,
 };
 
 const SEARCH_LIMIT: usize = 10;
@@ -84,7 +81,7 @@ impl KaggleImportManager {
         }
 
         let metadata = source_metadata(&asset, &source_key);
-        let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(self.pool.clone());
+        let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
         let job = raw_job_repo.create_kaggle_import_job(
             Uuid::new_v4(),
             workspace_id,
@@ -106,12 +103,12 @@ impl KaggleImportManager {
         workspace_id: Uuid,
         job_id: Uuid,
     ) -> Result<Option<DatasetImportJob>, sqlx::Error> {
-        let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(self.pool.clone());
+        let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
         raw_job_repo.get_kaggle_import_job(workspace_id, job_id).await
     }
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
-        let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(self.pool.clone());
+        let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
         raw_job_repo.fail_kaggle_import_job(job_id, error).await
     }
 
@@ -127,7 +124,7 @@ impl KaggleImportManager {
     }
 
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(self.pool.clone());
+        let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
         let job = raw_job_repo.start_kaggle_import_job(job_id)
             .await
             .map_err(|error| error.to_string())?;
@@ -184,7 +181,7 @@ impl KaggleImportManager {
         if archive {
             source_metadata["archive"] = Value::Bool(true);
         }
-        let raw_repo = crate::services::repository::PostgresRawRepository::new(self.pool.clone());
+        let raw_repo = crate::repositories::PostgresRawRepository::new(self.pool.clone());
         raw_repo.create_raw_asset(
             raw_asset_id,
             job.workspace_id,
@@ -198,7 +195,7 @@ impl KaggleImportManager {
         .await
         .map_err(|error| error.to_string())?;
 
-        let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(self.pool.clone());
+        let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
         raw_job_repo.complete_kaggle_import_job(
             job.id,
             raw_asset_id,
@@ -218,7 +215,7 @@ pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(error) => {
             cleanup_temporary_files(job_id).await;
-            let raw_job_repo = crate::services::job::PostgresRawJobRepository::new(pool.clone());
+            let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(pool.clone());
             let _ = raw_job_repo.fail_kaggle_import_job(job_id, &error).await;
             Err(error)
         }

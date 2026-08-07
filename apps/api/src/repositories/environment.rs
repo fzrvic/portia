@@ -1,7 +1,10 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{CreateEnvironmentReq, DataEnvironment};
+use crate::{
+    models::CreateEnvironmentReq,
+    repositories::DataEnvironment,
+};
 
 #[async_trait::async_trait]
 pub trait EnvironmentRepository: Send + Sync {

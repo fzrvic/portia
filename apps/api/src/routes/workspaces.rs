@@ -9,8 +9,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateWorkspaceReq, Workspace},
-    services::{repository, workspace::WorkspaceDetails},
+    models::CreateWorkspaceReq,
+    repositories::*,
+    services::repository,
     AppState,
 };
 

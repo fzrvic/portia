@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::models::Dataset;
+use crate::repositories::Dataset;
 
 pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 

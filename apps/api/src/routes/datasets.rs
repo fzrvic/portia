@@ -12,9 +12,10 @@ use uuid::Uuid;
 
 use crate::{
     models::{
-        CreateDatasetReq, CreateKaggleImportReq, Dataset, DatasetImportJob, ImportDatasetReq,
+        CreateDatasetReq, CreateKaggleImportReq, ImportDatasetReq,
         KaggleSearchResult, UpdateDatasetReq,
     },
+    repositories::*,
     services::{dataset as dataset_service, dataset_repository},
     AppState,
 };

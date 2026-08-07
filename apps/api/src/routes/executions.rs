@@ -13,8 +13,8 @@ use futures_util::stream;
 use uuid::Uuid;
 
 use crate::{
-    models::{QueryExecution, QueryResult},
-    services::execution::QueryExecutionRepository,
+    models::QueryResult,
+    repositories::*,
     AppState,
 };
 

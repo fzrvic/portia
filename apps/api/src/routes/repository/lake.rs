@@ -8,8 +8,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    models::{CreateLakeImportReq, LakeImportJob, LakeTable, RawFile},
+    models::CreateLakeImportReq,
     routes::{internal, io, service, ApiResult},
+    repositories::*,
     services::repository,
     AppState,
 };

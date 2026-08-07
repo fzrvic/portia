@@ -2,7 +2,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::models::{Dataset, QueryEngine, Storage, User, Workspace};
+use crate::repositories::{Dataset, QueryEngine, Storage, User, Workspace};
 
 #[derive(Serialize)]
 pub struct WorkspaceDetails {
@@ -113,8 +113,8 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        let environment_repo = crate::services::environment::PostgresEnvironmentRepository::new(self.pool.clone());
-        use crate::services::environment::EnvironmentRepository;
+        let environment_repo = crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
+        use crate::repositories::EnvironmentRepository;
         environment_repo.ensure_default_environments(workspace.id)
             .await
             .map_err(|e| sqlx::Error::Protocol(e))?;
@@ -202,8 +202,8 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         )
         .await
         .map_err(|error| error.to_string())?;
-        let environment_repo = crate::services::environment::PostgresEnvironmentRepository::new(self.pool.clone());
-        use crate::services::environment::EnvironmentRepository;
+        let environment_repo = crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
+        use crate::repositories::EnvironmentRepository;
         environment_repo.ensure_default_environments(workspace.id).await?;
         println!(
             "✅ Seeding complete! User ID: {}, Workspace ID: {}",
