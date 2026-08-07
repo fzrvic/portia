@@ -127,6 +127,14 @@ pub async fn ensure_default_environments(pool: &PgPool, workspace_id: Uuid) -> R
 }
 
 pub async fn reconcile_legacy_environments(pool: &PgPool) -> Result<u64, String> {
+    let all_workspace_ids = sqlx::query_scalar::<_, Uuid>("SELECT id FROM workspaces")
+        .fetch_all(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    for workspace_id in all_workspace_ids {
+        ensure_default_environments(pool, workspace_id).await?;
+    }
+
     let workspace_ids = sqlx::query_scalar::<_, Uuid>(
         "SELECT DISTINCT workspace_id FROM data_environments WHERE provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS'",
     )

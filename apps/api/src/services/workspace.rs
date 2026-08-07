@@ -88,6 +88,9 @@ pub async fn create_for_user(
     .fetch_one(&mut *transaction)
     .await?;
     transaction.commit().await?;
+    crate::services::environment::ensure_default_environments(pool, workspace.id)
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e))?;
     Ok(workspace)
 }
 
