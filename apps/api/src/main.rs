@@ -28,7 +28,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db".to_string()
     });
-    println!("⚡ Connecting to PostgreSQL database at {database_url} ...");
+    println!("⚡ Connecting to PostgreSQL database ...");
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
