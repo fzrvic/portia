@@ -82,18 +82,19 @@ impl KaggleImportManager {
 
         let metadata = source_metadata(&asset, &source_key);
         let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
-        let job = raw_job_repo.create_kaggle_import_job(
-            Uuid::new_v4(),
-            workspace_id,
-            &asset.result.dataset_ref,
-            &asset.file.name,
-            &display_name,
-            description.as_deref(),
-            metadata,
-            self.max_bytes as i64,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        let job = raw_job_repo
+            .create_kaggle_import_job(
+                Uuid::new_v4(),
+                workspace_id,
+                &asset.result.dataset_ref,
+                &asset.file.name,
+                &display_name,
+                description.as_deref(),
+                metadata,
+                self.max_bytes as i64,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
 
         Ok(job)
     }
@@ -104,7 +105,9 @@ impl KaggleImportManager {
         job_id: Uuid,
     ) -> Result<Option<DatasetImportJob>, sqlx::Error> {
         let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
-        raw_job_repo.get_kaggle_import_job(workspace_id, job_id).await
+        raw_job_repo
+            .get_kaggle_import_job(workspace_id, job_id)
+            .await
     }
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
@@ -125,7 +128,8 @@ impl KaggleImportManager {
 
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
         let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
-        let job = raw_job_repo.start_kaggle_import_job(job_id)
+        let job = raw_job_repo
+            .start_kaggle_import_job(job_id)
             .await
             .map_err(|error| error.to_string())?;
         let Some(job) = job else {
@@ -167,10 +171,9 @@ impl KaggleImportManager {
         })
         .await
         .map_err(|error| error.to_string())??;
-        let files =
-            tokio::task::spawn_blocking(move || raw::discover_raw_files(raw_asset_id))
-                .await
-                .map_err(|error| error.to_string())??;
+        let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(raw_asset_id))
+            .await
+            .map_err(|error| error.to_string())??;
         if files.is_empty() {
             return Err(
                 "No supported data files (CSV, Parquet, JSONL, SQLite) found in Kaggle asset"
@@ -182,27 +185,29 @@ impl KaggleImportManager {
             source_metadata["archive"] = Value::Bool(true);
         }
         let raw_repo = crate::repositories::PostgresRawRepository::new(self.pool.clone());
-        raw_repo.create_raw_asset(
-            raw_asset_id,
-            job.workspace_id,
-            job.display_name.clone(),
-            job.description.clone(),
-            "KAGGLE",
-            target.to_string_lossy().to_string(),
-            source_metadata.clone(),
-            files,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        raw_repo
+            .create_raw_asset(
+                raw_asset_id,
+                job.workspace_id,
+                job.display_name.clone(),
+                job.description.clone(),
+                "KAGGLE",
+                target.to_string_lossy().to_string(),
+                source_metadata.clone(),
+                files,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        raw::upload_asset(raw_asset_id).await?;
+        tokio::fs::remove_dir_all(raw::raw_dir(raw_asset_id))
+            .await
+            .map_err(|error| error.to_string())?;
 
         let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(self.pool.clone());
-        raw_job_repo.complete_kaggle_import_job(
-            job.id,
-            raw_asset_id,
-            source_metadata,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        raw_job_repo
+            .complete_kaggle_import_job(job.id, raw_asset_id, source_metadata)
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 }
@@ -474,6 +479,13 @@ fn is_importable_name(name: &str) -> bool {
     ]
     .iter()
     .any(|extension| lower.ends_with(&**extension))
+}
+
+fn is_sqlite_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".sqlite", ".sqlite3", ".db"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
 }
 
 fn importable_files(value: &Value) -> Vec<KaggleFile> {

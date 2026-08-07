@@ -1,40 +1,31 @@
-use std::sync::Arc;
 use axum::{
     extract::{Multipart, Path, Query, State},
     http::StatusCode,
     routing::get,
     Json, Router,
 };
+use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
+use super::valid_name;
 use crate::{
     models::{CreateKaggleImportReq, KaggleSearchResult},
-    routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
     repositories::*,
+    routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
     services::raw,
     AppState,
 };
-use super::valid_name;
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
-        .route(
-            "/api/workspaces/:id/raw",
-            get(list_raw).post(upload_raw),
-        )
+        .route("/api/workspaces/:id/raw", get(list_raw).post(upload_raw))
         .route(
             "/api/workspaces/:id/raw/:asset_id",
             axum::routing::delete(delete_raw),
         )
-        .route(
-            "/api/workspaces/:id/raw/:asset_id/files",
-            get(raw_files),
-        )
-        .route(
-            "/api/workspaces/:id/raw/kaggle/search",
-            get(search_kaggle),
-        )
+        .route("/api/workspaces/:id/raw/:asset_id/files", get(raw_files))
+        .route("/api/workspaces/:id/raw/kaggle/search", get(search_kaggle))
         .route(
             "/api/workspaces/:id/raw/kaggle/import-jobs",
             axum::routing::post(create_kaggle_import),
@@ -49,7 +40,9 @@ pub async fn list_raw(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<RawAsset>>> {
-    state.raw_repo.list_assets(workspace_id)
+    state
+        .raw_repo
+        .list_assets(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -60,7 +53,9 @@ pub async fn raw_files(
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<RawFile>>> {
     ensure_asset(&state, workspace_id, asset_id).await?;
-    state.raw_repo.list_files(asset_id)
+    state
+        .raw_repo
+        .list_files(asset_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -124,10 +119,9 @@ pub async fn upload_raw(
     let display_name = valid_name(name.unwrap_or_else(|| file_name.clone()))?;
     let asset_dir = raw::raw_dir(asset_id);
     let original_path = original.to_string_lossy().to_string();
-    let outcome =
-        tokio::task::spawn_blocking(move || raw::unpack_or_copy(asset_id, &original))
-            .await
-            .map_err(|e| service(e.to_string()))?;
+    let outcome = tokio::task::spawn_blocking(move || raw::unpack_or_copy(asset_id, &original))
+        .await
+        .map_err(|e| service(e.to_string()))?;
     if let Err(error) = outcome {
         let _ = tokio::fs::remove_dir_all(&asset_dir).await;
         return Err(service(error));
@@ -138,18 +132,24 @@ pub async fn upload_raw(
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
 
-    let asset = state.raw_repo.create_raw_asset(
-        asset_id,
-        workspace_id,
-        display_name,
-        description.filter(|s| !s.trim().is_empty()),
-        "UPLOAD",
-        original_path,
-        serde_json::json!({}),
-        files,
-    )
-    .await
-    .map_err(internal)?;
+    let asset = state
+        .raw_repo
+        .create_raw_asset(
+            asset_id,
+            workspace_id,
+            display_name,
+            description.filter(|s| !s.trim().is_empty()),
+            "UPLOAD",
+            original_path,
+            serde_json::json!({}),
+            files,
+        )
+        .await
+        .map_err(internal)?;
+    raw::upload_asset(asset_id).await.map_err(service)?;
+    tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
+        .await
+        .map_err(io)?;
 
     Ok(Json(asset))
 }
@@ -159,10 +159,13 @@ pub async fn delete_raw(
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     ensure_asset(&state, workspace_id, asset_id).await?;
-    state.raw_repo.delete_raw_asset(workspace_id, asset_id)
+    state
+        .raw_repo
+        .delete_raw_asset(workspace_id, asset_id)
         .await
         .map_err(internal)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
+    raw::delete_asset(asset_id).await.map_err(service)?;
 
     tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
         .await
@@ -177,7 +180,9 @@ pub async fn delete_raw(
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {
-    state.raw_repo.find_raw_asset(workspace_id, asset_id)
+    state
+        .raw_repo
+        .find_raw_asset(workspace_id, asset_id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Raw asset not found".to_string()))
@@ -261,7 +266,9 @@ pub async fn create_kaggle_import(
         max_bytes: job.max_bytes as u64,
     };
     if let Err(error) = state.temporal.start_kaggle_import(input).await {
-        state.kaggle_imports.fail(job.id, &error.to_string())
+        state
+            .kaggle_imports
+            .fail(job.id, &error.to_string())
             .await
             .map_err(internal)?;
         return Err((
