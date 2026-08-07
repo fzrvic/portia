@@ -35,19 +35,6 @@ export interface Storage {
   created_at: string;
 }
 
-export interface DatasetRecord {
-  id: string;
-  workspace_id: string;
-  storage_id?: string;
-  name: string;
-  description?: string;
-  source_type: string;
-  uri_or_path: string;
-  table_count: number;
-  source_metadata: Record<string, unknown>;
-  created_at: string;
-}
-
 export interface RawAsset {
   id: string;
   workspace_id: string;
@@ -200,7 +187,6 @@ export async function fetchWorkspaceDetails(workspaceId: string): Promise<{
   workspace: Workspace;
   engines: QueryEngine[];
   storages: Storage[];
-  datasets: DatasetRecord[];
 } | null> {
   try {
     const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}`);
@@ -243,11 +229,6 @@ export async function fetchDataEnvironments(workspaceId: string): Promise<DataEn
   }
 }
 
-export async function fetchDatasets(workspaceId: string): Promise<DatasetRecord[]> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets`);
-  if (!res.ok) throw new Error(await res.text());
-  return await res.json();
-}
 
 export async function fetchRawAssets(workspaceId: string): Promise<RawAsset[]> {
   const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw`);
@@ -360,45 +341,12 @@ export const waitForLakeImportJob = (workspaceId: string, jobId: string) =>
 export const waitForDatasetReconciliationJob = (workspaceId: string, jobId: string) =>
   waitForBackgroundJob(() => fetchDatasetReconciliationJob(workspaceId, jobId));
 
-export async function importBundledDataset(
-  workspaceId: string,
-  templateId: string,
-  name: string,
-  description?: string
-): Promise<DatasetRecord> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/import`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ template_id: templateId, name, description: description || null }),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return await res.json();
-}
-
-export async function uploadDataset(
-  workspaceId: string,
-  file: File,
-  name: string,
-  description?: string
-): Promise<DatasetRecord> {
-  const body = new FormData();
-  body.append('file', file);
-  body.append('name', name);
-  body.append('description', description || '');
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/upload`, {
-    method: 'POST',
-    body,
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return await res.json();
-}
-
 export async function searchKaggleDatasets(
   workspaceId: string,
   title: string
 ): Promise<KaggleSearchResult[]> {
   const params = new URLSearchParams({ title });
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/search?${params}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/search?${params}`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
@@ -413,7 +361,7 @@ export async function createKaggleImportJob(
     termsAcknowledged: boolean;
   }
 ): Promise<DatasetImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/import-jobs`, {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/import-jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -432,31 +380,9 @@ export async function fetchKaggleImportJob(
   workspaceId: string,
   jobId: string
 ): Promise<DatasetImportJob> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/kaggle/import-jobs/${jobId}`);
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/repository/raw/kaggle/import-jobs/${jobId}`);
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
-}
-
-export async function updateDataset(
-  workspaceId: string,
-  datasetId: string,
-  name: string,
-  description?: string
-): Promise<DatasetRecord> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, description: description || null }),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return await res.json();
-}
-
-export async function deleteDataset(workspaceId: string, datasetId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/datasets/${datasetId}`, {
-    method: 'DELETE',
-  });
-  if (!res.ok) throw new Error(await res.text());
 }
 
 export async function fetchEnvironmentSchema(
@@ -542,16 +468,6 @@ export async function cancelQueryJob(
   return await res.json();
 }
 
-export async function downloadDatasetFile(datasetId: string): Promise<ArrayBuffer | null> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/datasets/${datasetId}/download`);
-    if (!res.ok) return null;
-    return await res.arrayBuffer();
-  } catch (err) {
-    console.warn(`Failed to download dataset '${datasetId}':`, err);
-    return null;
-  }
-}
 
 export async function fetchQueryExecutions(workspaceId: string): Promise<QueryExecutionRecord[]> {
   try {

@@ -1,5 +1,4 @@
 mod error;
-mod datasets;
 mod environments;
 mod executions;
 mod repository;
@@ -21,7 +20,6 @@ use crate::AppState;
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .merge(workspaces::router())
-        .merge(datasets::router())
         .merge(repository::router())
         .merge(environments::router())
         .merge(executions::router())
@@ -32,7 +30,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .allow_headers(Any),
         )
         .layer(DefaultBodyLimit::max(
-            crate::services::dataset_repository::MAX_UPLOAD_BYTES + 1024 * 1024,
+            crate::services::repository::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
         .with_state(state)
 }

@@ -1,6 +1,5 @@
 mod models;
 mod workspace;
-mod dataset;
 mod environment;
 mod execution;
 mod raw;
@@ -12,7 +11,6 @@ mod dataset_job;
 
 pub use models::*;
 pub use workspace::*;
-pub use dataset::*;
 pub use environment::*;
 pub use execution::*;
 pub use raw::*;

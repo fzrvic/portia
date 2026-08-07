@@ -2,14 +2,13 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::repositories::{Dataset, QueryEngine, Storage, User, Workspace};
+use crate::repositories::{QueryEngine, Storage, User, Workspace};
 
 #[derive(Serialize)]
 pub struct WorkspaceDetails {
     pub workspace: Workspace,
     pub engines: Vec<QueryEngine>,
     pub storages: Vec<Storage>,
-    pub datasets: Vec<Dataset>,
 }
 
 pub struct WorkspaceFiles {
@@ -141,17 +140,10 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
             .bind(workspace_id)
             .fetch_all(&self.pool)
             .await?;
-        let datasets = sqlx::query_as::<_, Dataset>(
-            "SELECT * FROM datasets WHERE workspace_id = $1 ORDER BY created_at DESC",
-        )
-        .bind(workspace_id)
-        .fetch_all(&self.pool)
-        .await?;
         Ok(Some(WorkspaceDetails {
             workspace,
             engines,
             storages,
-            datasets,
         }))
     }
 

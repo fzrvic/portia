@@ -42,19 +42,6 @@ pub struct Storage {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-pub struct Dataset {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub storage_id: Option<Uuid>,
-    pub name: String,
-    pub description: Option<String>,
-    pub source_type: String, // 'SQLITE', 'CSV'
-    pub uri_or_path: String,
-    pub table_count: i32,
-    pub source_metadata: serde_json::Value,
-    pub created_at: DateTime<Utc>,
-}
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct RawAsset {
@@ -97,6 +84,7 @@ pub struct RepositoryDataset {
     pub workspace_id: Uuid,
     pub name: String,
     pub description: Option<String>,
+    #[sqlx(default)]
     pub table_ids: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
 }
@@ -139,7 +127,6 @@ pub struct QueryExecution {
     pub workspace_id: Uuid,
     pub environment_id: Option<Uuid>,
     pub query_engine_id: Option<Uuid>,
-    pub dataset_id: Option<Uuid>,
     pub sql_text: String,
     pub purpose: String, // 'EDITOR', 'PREVIEW'
     pub status: String,  // 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'
@@ -156,7 +143,6 @@ pub struct QueryExecution {
 pub struct DatasetImportJob {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    pub dataset_id: Option<Uuid>,
     pub raw_asset_id: Option<Uuid>,
     pub status: String,
     pub dataset_ref: String,

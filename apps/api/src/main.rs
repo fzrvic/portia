@@ -42,7 +42,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     services::repository::remove_legacy_warehouse_files()?;
     let workspace_repo = Arc::new(learnsql_api::repositories::PostgresWorkspaceRepository::new(pool.clone()));
-    let dataset_repo = Arc::new(learnsql_api::repositories::PostgresDatasetRepository::new(pool.clone()));
     let environment_repo = Arc::new(learnsql_api::repositories::PostgresEnvironmentRepository::new(pool.clone()));
     let query_execution_repo = Arc::new(learnsql_api::repositories::PostgresQueryExecutionRepository::new(pool.clone()));
     let raw_repo = Arc::new(learnsql_api::repositories::PostgresRawRepository::new(pool.clone()));
@@ -92,7 +91,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         kaggle_imports,
         temporal,
         workspace_repo,
-        dataset_repo,
         environment_repo,
         query_execution_repo,
         raw_repo,

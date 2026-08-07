@@ -72,26 +72,24 @@ lake_done="$(poll_job "${API_URL}/api/workspaces/${workspace_id}/repository/lake
 lake_table_id="$(jq -er '.created_table_ids[0]' <<<"$lake_done")"
 assert_temporal_workflow "lake-import-${lake_job_id}"
 
-echo "Warehouse workflow"
+echo "Dataset reconciliation workflow"
 dataset_payload="$(jq -nc --arg name "Temporal verification ${suffix}" --arg table "$lake_table_id" \
   '{name:$name,description:"Temporal workflow smoke test",lake_table_ids:[$table]}')"
-dataset="$(curl -fsS -X POST "${API_URL}/api/workspaces/${workspace_id}/repository/warehouse/datasets" \
+dataset_res="$(curl -fsS -X POST "${API_URL}/api/workspaces/${workspace_id}/repository/datasets" \
   -H 'Content-Type: application/json' -d "$dataset_payload")"
-dataset_id="$(jq -er '.id' <<<"$dataset")"
-warehouse_job="$(curl -fsS -X POST "${API_URL}/api/workspaces/${workspace_id}/environments/${environment_id}/warehouse-datasets/${dataset_id}/load")"
-warehouse_job_id="$(jq -er '.id' <<<"$warehouse_job")"
-poll_job "${API_URL}/api/workspaces/${workspace_id}/environments/${environment_id}/warehouse-load-jobs/${warehouse_job_id}" >/dev/null
-assert_temporal_workflow "warehouse-load-${warehouse_job_id}"
+job_id="$(jq -er '.id' <<<"$dataset_res")"
+poll_job "${API_URL}/api/workspaces/${workspace_id}/repository/dataset-jobs/${job_id}" >/dev/null
+assert_temporal_workflow "dataset-reconciliation-${job_id}"
 
 if [[ -n "${KAGGLE_DATASET_REF:-}" && -n "${KAGGLE_FILE_NAME:-}" ]]; then
   echo "Kaggle workflow"
   kaggle_payload="$(jq -nc --arg ref "$KAGGLE_DATASET_REF" --arg file "$KAGGLE_FILE_NAME" \
     --arg name "Temporal Kaggle verification ${suffix}" \
     '{dataset_ref:$ref,file_name:$file,name:$name,terms_acknowledged:true}')"
-  kaggle_job="$(curl -fsS -X POST "${API_URL}/api/workspaces/${workspace_id}/datasets/kaggle/import-jobs" \
+  kaggle_job="$(curl -fsS -X POST "${API_URL}/api/workspaces/${workspace_id}/repository/raw/kaggle/import-jobs" \
     -H 'Content-Type: application/json' -d "$kaggle_payload")"
   kaggle_job_id="$(jq -er '.id' <<<"$kaggle_job")"
-  poll_job "${API_URL}/api/workspaces/${workspace_id}/datasets/kaggle/import-jobs/${kaggle_job_id}" >/dev/null
+  poll_job "${API_URL}/api/workspaces/${workspace_id}/repository/raw/kaggle/import-jobs/${kaggle_job_id}" >/dev/null
   assert_temporal_workflow "kaggle-import-${kaggle_job_id}"
 else
   echo "Kaggle workflow skipped: set KAGGLE_DATASET_REF and KAGGLE_FILE_NAME to test a licensed source"

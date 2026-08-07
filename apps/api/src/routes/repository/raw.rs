@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use axum::{
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::StatusCode,
     routing::get,
     Json, Router,
@@ -9,7 +9,8 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
-    routes::{bad, internal, io, service, ApiResult},
+    models::{CreateKaggleImportReq, KaggleSearchResult},
+    routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
     repositories::*,
     services::repository,
     AppState,
@@ -29,6 +30,18 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/workspaces/:id/repository/raw/:asset_id/files",
             get(raw_files),
+        )
+        .route(
+            "/api/workspaces/:id/repository/raw/kaggle/search",
+            get(search_kaggle),
+        )
+        .route(
+            "/api/workspaces/:id/repository/raw/kaggle/import-jobs",
+            axum::routing::post(create_kaggle_import),
+        )
+        .route(
+            "/api/workspaces/:id/repository/raw/kaggle/import-jobs/:job_id",
+            get(get_kaggle_import),
         )
 }
 
@@ -168,4 +181,111 @@ async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> A
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Raw asset not found".to_string()))
+}
+
+#[derive(serde::Deserialize)]
+pub struct KaggleSearchQuery {
+    #[serde(alias = "title")]
+    query: String,
+}
+
+pub async fn search_kaggle(
+    State(state): State<Arc<AppState>>,
+    Path(_workspace_id): Path<Uuid>,
+    Query(query): Query<KaggleSearchQuery>,
+) -> ApiResult<Json<Vec<KaggleSearchResult>>> {
+    if !state.kaggle_imports.configured() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Kaggle search is not configured".to_string(),
+        ));
+    }
+    let query_text = query.query.trim();
+    if query_text.len() < 2 {
+        return Err(bad_request(
+            "Search query must be at least two characters".to_string(),
+        ));
+    }
+    state
+        .kaggle_imports
+        .search(query_text)
+        .await
+        .map(Json)
+        .map_err(kaggle_error)
+}
+
+pub async fn create_kaggle_import(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(payload): Json<CreateKaggleImportReq>,
+) -> ApiResult<(StatusCode, Json<DatasetImportJob>)> {
+    if !state.kaggle_imports.configured() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Kaggle search is not configured".to_string(),
+        ));
+    }
+    if !payload.terms_acknowledged {
+        return Err(bad_request(
+            "Confirm that you have reviewed the Kaggle source and license before importing"
+                .to_string(),
+        ));
+    }
+    let default_name = payload
+        .file_name
+        .rsplit_once('.')
+        .map(|(name, _)| name)
+        .unwrap_or(&payload.file_name)
+        .to_string();
+    let name = valid_name(payload.name.unwrap_or(default_name))?;
+    let job = state
+        .kaggle_imports
+        .submit(
+            workspace_id,
+            payload.dataset_ref,
+            payload.file_name,
+            name,
+            payload.description,
+        )
+        .await
+        .map_err(kaggle_error)?;
+
+    let input = crate::workflows::kaggle_import::KaggleImportInput {
+        workspace_id,
+        job_id: job.id,
+        dataset_ref: job.dataset_ref.clone(),
+        file_name: job.file_name.clone(),
+        display_name: job.display_name.clone(),
+        description: job.description.clone(),
+        source_metadata: job.source_metadata.clone(),
+        max_bytes: job.max_bytes as u64,
+    };
+    if let Err(error) = state.temporal.start_kaggle_import(input).await {
+        state.kaggle_imports.fail(job.id, &error.to_string())
+            .await
+            .map_err(internal)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start Kaggle import: {error}"),
+        ));
+    }
+
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+pub async fn get_kaggle_import(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<DatasetImportJob>> {
+    let job = state
+        .kaggle_imports
+        .get(workspace_id, job_id)
+        .await
+        .map_err(internal)?
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Kaggle import job not found".to_string(),
+        ))?;
+
+    Ok(Json(job))
 }
