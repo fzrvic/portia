@@ -235,6 +235,7 @@ pub async fn upload(
 
 #[derive(serde::Deserialize)]
 pub struct KaggleSearchQuery {
+    #[serde(alias = "title")]
     query: String,
 }
 

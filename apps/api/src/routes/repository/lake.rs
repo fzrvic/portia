@@ -89,14 +89,13 @@ pub async fn import_lake(
     let job_id = Uuid::new_v4();
     let workflow_id = format!("lake-import-{job_id}");
 
-    let table_names_list = table_names.values().cloned().collect::<Vec<_>>();
     let job = crate::services::job::create_lake_import_job(
         &state.pool,
         job_id,
         workspace_id,
         workflow_id.clone(),
         payload.raw_file_ids.clone(),
-        table_names_list,
+        table_names,
     )
     .await
     .map_err(internal)?;

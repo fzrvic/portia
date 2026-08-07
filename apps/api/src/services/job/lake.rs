@@ -8,7 +8,7 @@ pub async fn create_lake_import_job(
     workspace_id: Uuid,
     workflow_id: String,
     raw_file_ids: Vec<Uuid>,
-    table_names: Vec<String>,
+    table_names: std::collections::HashMap<Uuid, String>,
 ) -> Result<LakeImportJob, sqlx::Error> {
     sqlx::query_as::<_, LakeImportJob>(
         "INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) RETURNING *"
