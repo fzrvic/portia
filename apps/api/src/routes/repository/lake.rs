@@ -43,7 +43,7 @@ pub async fn list_lake(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<LakeTable>>> {
-    repository::list_lake_tables(&state.pool, workspace_id)
+    state.lake_repo.list_lake_tables(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -60,7 +60,7 @@ pub async fn import_lake(
             "Select at least one raw file".to_string(),
         ));
     }
-    let files = repository::get_raw_files_by_ids(&state.pool, workspace_id, &payload.raw_file_ids)
+    let files = state.raw_repo.get_raw_files_by_ids(workspace_id, &payload.raw_file_ids)
         .await
         .map_err(internal)?;
 
@@ -89,8 +89,7 @@ pub async fn import_lake(
     let job_id = Uuid::new_v4();
     let workflow_id = format!("lake-import-{job_id}");
 
-    let job = crate::services::job::create_lake_import_job(
-        &state.pool,
+    let job = state.lake_job_repo.create_lake_import_job(
         job_id,
         workspace_id,
         workflow_id.clone(),
@@ -105,7 +104,7 @@ pub async fn import_lake(
         workspace_id,
     };
     if let Err(error) = state.temporal.start_lake_ingestion(input).await {
-        crate::services::job::fail_lake_import_job(&state.pool, job_id, &error.to_string())
+        state.lake_job_repo.fail_lake_import_job(job_id, &error.to_string())
             .await
             .map_err(internal)?;
         return Err((
@@ -120,7 +119,7 @@ pub async fn get_lake_import(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<LakeImportJob>> {
-    crate::services::job::get_lake_import_job(&state.pool, workspace_id, job_id)
+    state.lake_job_repo.get_lake_import_job(workspace_id, job_id)
         .await
         .map_err(internal)?
         .map(Json)
@@ -135,7 +134,7 @@ pub async fn delete_lake(
     Path((workspace_id, table_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     let table = find_lake(&state, workspace_id, table_id).await?;
-    repository::delete_lake_table(&state.pool, workspace_id, table_id)
+    state.lake_repo.delete_lake_table(workspace_id, table_id)
         .await
         .map_err(internal)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
@@ -157,7 +156,7 @@ pub async fn create_table_from_query(
     let requested_name = valid_name(payload.name)?;
     let table_name = repository::normalized_lake_table_name(&requested_name).map_err(service)?;
 
-    let execution = repository::get_completed_query_execution_info(&state.pool, workspace_id, payload.execution_id)
+    let execution = state.lake_repo.get_completed_query_execution_info(workspace_id, payload.execution_id)
         .await
         .map_err(internal)?;
 
@@ -175,7 +174,7 @@ pub async fn create_table_from_query(
         StatusCode::CONFLICT,
         "The completed query has no data environment".to_string(),
     ))?;
-    let environment = crate::services::environment::find(&state.pool, workspace_id, environment_id)
+    let environment = state.environment_repo.find(workspace_id, environment_id)
         .await
         .map_err(internal)?
         .ok_or((
@@ -194,7 +193,7 @@ pub async fn create_table_from_query(
 
     let target_dataset = if let Some(dataset_id) = payload.dataset_id {
         Some(
-            repository::find_repository_dataset_with_tables(&state.pool, workspace_id, dataset_id)
+            state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
                 .await
                 .map_err(internal)?
                 .ok_or((StatusCode::NOT_FOUND, "Repository dataset not found".to_string()))?,
@@ -203,7 +202,7 @@ pub async fn create_table_from_query(
         None
     };
 
-    let name_exists = repository::lake_table_name_exists(&state.pool, workspace_id, &table_name)
+    let name_exists = state.lake_repo.lake_table_name_exists(workspace_id, &table_name)
         .await
         .map_err(internal)?;
 
@@ -269,8 +268,7 @@ pub async fn create_table_from_query(
             .next()
             .ok_or_else(|| service("Failed to generate lake table from query parquet file".to_string()))?;
 
-        let lake_table = repository::create_lake_table_from_query_parquet(
-            &state.pool,
+        let lake_table = state.lake_repo.create_lake_table_from_query_parquet(
             workspace_id,
             asset_id,
             file_id,
@@ -338,12 +336,12 @@ async fn cleanup_created_query_table(
         repository::drop_lake_table(workspace_id, &cleanup_name)
     })
     .await;
-    let _ = repository::cleanup_query_table(&state.pool, workspace_id, asset_id, table_name).await;
+    let _ = state.lake_repo.cleanup_query_table(workspace_id, asset_id, table_name).await;
     let _ = tokio::fs::remove_dir_all(raw_dir).await;
 }
 
 async fn find_lake(state: &AppState, workspace_id: Uuid, table_id: Uuid) -> ApiResult<LakeTable> {
-    repository::find_lake_table(&state.pool, workspace_id, table_id)
+    state.lake_repo.find_lake_table(workspace_id, table_id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Lake table not found".to_string()))

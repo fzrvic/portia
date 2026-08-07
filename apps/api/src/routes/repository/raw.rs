@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     models::{RawAsset, RawFile},
     routes::{bad, internal, io, service, ApiResult},
-    services::repository,
+    services::repository::{self, RawRepository},
     AppState,
 };
 use super::valid_name;
@@ -36,7 +36,7 @@ pub async fn list_raw(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<RawAsset>>> {
-    repository::list_assets(&state.pool, workspace_id)
+    state.raw_repo.list_assets(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -47,7 +47,7 @@ pub async fn raw_files(
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<RawFile>>> {
     ensure_asset(&state, workspace_id, asset_id).await?;
-    repository::list_files(&state.pool, asset_id)
+    state.raw_repo.list_files(asset_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -125,8 +125,7 @@ pub async fn upload_raw(
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
 
-    let asset = repository::create_raw_asset(
-        &state.pool,
+    let asset = state.raw_repo.create_raw_asset(
         asset_id,
         workspace_id,
         display_name,
@@ -147,7 +146,7 @@ pub async fn delete_raw(
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     ensure_asset(&state, workspace_id, asset_id).await?;
-    repository::delete_raw_asset(&state.pool, workspace_id, asset_id)
+    state.raw_repo.delete_raw_asset(workspace_id, asset_id)
         .await
         .map_err(internal)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
@@ -165,7 +164,7 @@ pub async fn delete_raw(
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {
-    repository::find_raw_asset(&state.pool, workspace_id, asset_id)
+    state.raw_repo.find_raw_asset(workspace_id, asset_id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Raw asset not found".to_string()))

@@ -10,6 +10,7 @@ use learnsql_api::{
         kaggle::KaggleImportManager,
         temporal_client::TemporalClient,
         workspace::WorkspaceRepository,
+        environment::EnvironmentRepository,
     },
     routes, services,
 };
@@ -41,13 +42,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
     services::repository::remove_legacy_warehouse_files()?;
-    services::environment::provision_stable_databases(&pool).await?;
-    let removed = services::environment::reconcile_legacy_environments(&pool).await?;
+    let workspace_repo = Arc::new(services::workspace::PostgresWorkspaceRepository::new(pool.clone()));
+    let dataset_repo = Arc::new(services::dataset::PostgresDatasetRepository::new(pool.clone()));
+    let environment_repo = Arc::new(services::environment::PostgresEnvironmentRepository::new(pool.clone()));
+    let query_execution_repo = Arc::new(services::execution::PostgresQueryExecutionRepository::new(pool.clone()));
+    let raw_repo = Arc::new(services::repository::PostgresRawRepository::new(pool.clone()));
+    let lake_repo = Arc::new(services::repository::PostgresLakeRepository::new(pool.clone()));
+    let repository_dataset_repo = Arc::new(services::repository::PostgresRepositoryDatasetRepository::new(pool.clone()));
+    let raw_job_repo = Arc::new(services::job::PostgresRawJobRepository::new(pool.clone()));
+    let lake_job_repo = Arc::new(services::job::PostgresLakeJobRepository::new(pool.clone()));
+    let dataset_job_repo = Arc::new(services::job::PostgresDatasetJobRepository::new(pool.clone()));
+
+    environment_repo.provision_stable_databases().await?;
+    let removed = environment_repo.reconcile_legacy_environments().await?;
     if removed > 0 {
         println!("♻️ Replaced {removed} legacy browser-local environment(s)");
     }
-    let workspace_repo = Arc::new(services::workspace::PostgresWorkspaceRepository::new(pool.clone()));
-    let dataset_repo = Arc::new(services::dataset::PostgresDatasetRepository::new(pool.clone()));
 
     workspace_repo.seed_default_data().await?;
 
@@ -84,6 +94,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         temporal,
         workspace_repo,
         dataset_repo,
+        environment_repo,
+        query_execution_repo,
+        raw_repo,
+        lake_repo,
+        repository_dataset_repo,
+        raw_job_repo,
+        lake_job_repo,
+        dataset_job_repo,
     }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");

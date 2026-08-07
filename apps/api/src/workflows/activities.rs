@@ -14,7 +14,11 @@ use crate::{
     models::{
         DataEnvironment, LakeTable, QueryResult,
     },
-    services::{kaggle, repository, sql_engine},
+    services::{
+        kaggle, repository, sql_engine,
+        job::{LakeJobRepository, DatasetJobRepository, RawJobRepository},
+        repository::{RawRepository, LakeRepository, RepositoryDatasetRepository},
+    },
 };
 
 use super::{
@@ -167,13 +171,14 @@ impl JobActivities {
         ctx: &ActivityContext,
         job_id: Uuid,
     ) -> Result<LakeIngestionOutput, String> {
-        let job = crate::services::job::start_lake_import_job(&self.pool, job_id)
+        let job_repo = crate::services::job::PostgresLakeJobRepository::new(self.pool.clone());
+        let job = job_repo.start_lake_import_job(job_id)
             .await
             .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
             None => {
-                crate::services::job::find_lake_import_job_by_id(&self.pool, job_id)
+                job_repo.find_lake_import_job_by_id(job_id)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| "Lake import job not found".to_string())?
@@ -192,7 +197,8 @@ impl JobActivities {
             serde_json::from_value(job.raw_file_ids).map_err(|e| e.to_string())?;
         let names: HashMap<Uuid, String> =
             serde_json::from_value(job.table_names).map_err(|e| e.to_string())?;
-        let files = repository::get_raw_files_by_ids(&self.pool, job.workspace_id, &raw_file_ids)
+        let raw_repo = crate::services::repository::PostgresRawRepository::new(self.pool.clone());
+        let files = raw_repo.get_raw_files_by_ids(job.workspace_id, &raw_file_ids)
             .await
             .map_err(|e| e.to_string())?;
         if files.len() != raw_file_ids.len() {
@@ -227,7 +233,8 @@ impl JobActivities {
                 created_ids.push(table.id);
             }
         }
-        crate::services::job::complete_lake_import_job(&self.pool, job_id, &created_ids)
+        let job_repo = crate::services::job::PostgresLakeJobRepository::new(self.pool.clone());
+        job_repo.complete_lake_import_job(job_id, &created_ids)
             .await
             .map_err(|e| e.to_string())?;
         Ok(LakeIngestionOutput {
@@ -242,13 +249,14 @@ impl JobActivities {
         ctx: &ActivityContext,
         job_id: Uuid,
     ) -> Result<DatasetReconciliationOutput, String> {
-        let job = crate::services::job::start_reconciliation_job(&self.pool, job_id)
+        let dataset_job_repo = crate::services::job::PostgresDatasetJobRepository::new(self.pool.clone());
+        let job = dataset_job_repo.start_reconciliation_job(job_id)
             .await
             .map_err(|e| e.to_string())?;
         let job = match job {
             Some(job) => job,
             None => {
-                crate::services::job::find_reconciliation_job_by_id(&self.pool, job_id)
+                dataset_job_repo.find_reconciliation_job_by_id(job_id)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| "Dataset reconciliation job not found".to_string())?
@@ -373,52 +381,38 @@ impl JobActivities {
         }
 
         let metadata_result: Result<(), String> = async {
-            let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+            let repo = crate::services::repository::PostgresRepositoryDatasetRepository::new(self.pool.clone());
             match job.operation.as_str() {
                 "CREATE" => {
-                    sqlx::query("INSERT INTO repository_datasets(id,workspace_id,name,description) VALUES($1,$2,$3,$4)")
-                        .bind(job.dataset_id)
-                        .bind(job.workspace_id)
-                        .bind(job.requested_name.clone())
-                        .bind(job.requested_description.clone())
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(|e| e.to_string())?;
+                    let _ = repo.create_repository_dataset(
+                        job.dataset_id,
+                        job.workspace_id,
+                        job.requested_name.clone().unwrap_or_default(),
+                        job.requested_description.clone(),
+                        requested_ids.clone(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
                 }
                 "UPDATE" => {
-                    sqlx::query("UPDATE repository_datasets SET description=$2 WHERE id=$1")
-                        .bind(job.dataset_id)
-                        .bind(job.requested_description.clone())
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    sqlx::query("DELETE FROM repository_dataset_tables WHERE dataset_id=$1")
-                        .bind(job.dataset_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(|e| e.to_string())?;
+                    let _ = repo.update_repository_dataset(
+                        job.workspace_id,
+                        job.dataset_id,
+                        job.requested_description.clone(),
+                        requested_ids.clone(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
                 }
                 "DELETE" => {
-                    sqlx::query("DELETE FROM repository_datasets WHERE id=$1")
-                        .bind(job.dataset_id)
-                        .execute(&mut *tx)
+                    repo.delete_repository_dataset(job.workspace_id, job.dataset_id)
                         .await
                         .map_err(|e| e.to_string())?;
                 }
                 _ => return Err("Invalid reconciliation operation".to_string()),
             }
-            if job.operation != "DELETE" {
-                for table_id in requested_ids {
-                    sqlx::query("INSERT INTO repository_dataset_tables(dataset_id,lake_table_id) VALUES($1,$2)")
-                        .bind(job.dataset_id)
-                        .bind(table_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            tx.commit().await.map_err(|e| e.to_string())?;
-            crate::services::job::complete_reconciliation_job(&self.pool, job_id)
+            let dataset_job_repo = crate::services::job::PostgresDatasetJobRepository::new(self.pool.clone());
+            dataset_job_repo.complete_reconciliation_job(job_id)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(())
@@ -551,8 +545,14 @@ async fn notify_query(pool: &PgPool, id: Uuid) {
 
 async fn fail_job(pool: &PgPool, table: &str, id: Uuid, error: &str) -> Result<(), sqlx::Error> {
     match table {
-        "lake_import_jobs" => crate::services::job::fail_lake_import_job(pool, id, error).await,
-        "dataset_reconciliation_jobs" => crate::services::job::fail_reconciliation_job(pool, id, error).await,
+        "lake_import_jobs" => {
+            let repo = crate::services::job::PostgresLakeJobRepository::new(pool.clone());
+            repo.fail_lake_import_job(id, error).await
+        }
+        "dataset_reconciliation_jobs" => {
+            let repo = crate::services::job::PostgresDatasetJobRepository::new(pool.clone());
+            repo.fail_reconciliation_job(id, error).await
+        }
         _ => Ok(()),
     }
 }

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     models::{QueryExecution, QueryResult},
-    services::execution,
+    services::execution::QueryExecutionRepository,
     AppState,
 };
 
@@ -45,7 +45,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<QueryExecution>>> {
-    execution::list(&state.pool, workspace_id)
+    state.query_execution_repo.list(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error)
@@ -55,7 +55,7 @@ pub async fn get(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<QueryExecution>> {
-    let job = execution::get(&state.pool, workspace_id, job_id)
+    let job = state.query_execution_repo.get(workspace_id, job_id)
         .await
         .map_err(internal_error)?
         .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))?;
@@ -67,7 +67,7 @@ pub async fn result(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    let record = match execution::result(&state.pool, workspace_id, job_id).await {
+    let record = match state.query_execution_repo.result(workspace_id, job_id).await {
         Ok(Some(record)) => record,
         Ok(None) => {
             return (StatusCode::NOT_FOUND, "Query job not found").into_response();

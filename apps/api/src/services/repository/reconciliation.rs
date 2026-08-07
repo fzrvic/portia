@@ -85,22 +85,3 @@ pub fn build_reconciled_database(
     drop(connection);
     Ok(temporary)
 }
-
-// Queries (Read Side)
-pub async fn verify_lake_tables_exist(
-    pool: &PgPool,
-    workspace_id: Uuid,
-    table_ids: &[Uuid],
-) -> Result<bool, sqlx::Error> {
-    if table_ids.is_empty() {
-        return Ok(true);
-    }
-    let found: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)"
-    )
-    .bind(workspace_id)
-    .bind(table_ids)
-    .fetch_one(pool)
-    .await?;
-    Ok(found == table_ids.len() as i64)
-}

@@ -35,7 +35,7 @@ pub async fn list_repository_datasets(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<RepositoryDataset>>> {
-    repository::list_repository_datasets(&state.pool, workspace_id)
+    state.repository_dataset_repo.list_repository_datasets(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -47,7 +47,7 @@ pub async fn create_repository_dataset(
     Json(payload): Json<CreateRepositoryDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
     let name = valid_name(payload.name)?;
-    let exists_in_repo = repository::repository_dataset_name_exists(&state.pool, workspace_id, &name)
+    let exists_in_repo = state.repository_dataset_repo.repository_dataset_name_exists(workspace_id, &name)
         .await
         .map_err(internal)?;
 
@@ -74,7 +74,7 @@ pub async fn update_repository_dataset(
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<UpdateRepositoryDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = repository::find_repository_dataset_with_tables(&state.pool, workspace_id, dataset_id)
+    let dataset = state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Repository dataset not found".to_string()))?;
@@ -95,7 +95,7 @@ pub async fn delete_repository_dataset(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = repository::find_repository_dataset_with_tables(&state.pool, workspace_id, dataset_id)
+    let dataset = state.repository_dataset_repo.find_repository_dataset_with_tables(workspace_id, dataset_id)
         .await
         .map_err(internal)?;
 
@@ -121,7 +121,7 @@ pub async fn get_dataset_reconciliation_job(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<DatasetReconciliationJob>> {
-    crate::services::job::get_dataset_reconciliation_job(&state.pool, workspace_id, job_id)
+    state.dataset_job_repo.get_dataset_reconciliation_job(workspace_id, job_id)
         .await
         .map_err(internal)?
         .map(Json)

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     models::{CreateEnvironmentReq, DataEnvironment, ExecuteQueryReq, TableSchema},
-    services::{environment, execution::SubmitError, sql_engine},
+    services::{environment::EnvironmentRepository, execution::SubmitError, sql_engine},
     AppState,
 };
 
@@ -37,7 +37,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<DataEnvironment>>> {
-    environment::list(&state.pool, workspace_id)
+    state.environment_repo.list(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error)
@@ -48,7 +48,7 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateEnvironmentReq>,
 ) -> ApiResult<Json<DataEnvironment>> {
-    environment::create(&state.pool, workspace_id, payload)
+    state.environment_repo.create(workspace_id, payload)
         .await
         .map(Json)
         .map_err(service_error)
@@ -135,7 +135,7 @@ async fn find(
     workspace_id: Uuid,
     environment_id: Uuid,
 ) -> ApiResult<DataEnvironment> {
-    environment::find(&state.pool, workspace_id, environment_id)
+    state.environment_repo.find(workspace_id, environment_id)
         .await
         .map_err(internal_error)?
         .ok_or((

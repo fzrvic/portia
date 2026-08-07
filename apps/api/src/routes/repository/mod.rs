@@ -34,7 +34,7 @@ pub async fn start_reconciliation(
     table_ids: Vec<Uuid>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
     if operation != "DELETE" && !table_ids.is_empty() {
-        let exists = repository::verify_lake_tables_exist(&state.pool, workspace_id, &table_ids)
+        let exists = state.lake_repo.verify_lake_tables_exist(workspace_id, &table_ids)
             .await
             .map_err(internal)?;
         if !exists {
@@ -46,8 +46,7 @@ pub async fn start_reconciliation(
     }
     let id = Uuid::new_v4();
     let workflow_id = format!("dataset-reconciliation-{id}");
-    let job = crate::services::job::create_reconciliation_job(
-        &state.pool,
+    let job = state.dataset_job_repo.create_reconciliation_job(
         id,
         workspace_id,
         dataset_id,
@@ -70,9 +69,9 @@ pub async fn start_reconciliation(
         )
         .await
     {
-        crate::services::job::fail_reconciliation_job(&state.pool, id, &error.to_string())
+        let _ = state.dataset_job_repo.fail_reconciliation_job(id, &error.to_string())
             .await
-            .map_err(internal)?;
+            .map_err(internal);
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start dataset reconciliation: {error}"),

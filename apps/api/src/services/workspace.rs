@@ -113,7 +113,9 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        crate::services::environment::ensure_default_environments(&self.pool, workspace.id)
+        let environment_repo = crate::services::environment::PostgresEnvironmentRepository::new(self.pool.clone());
+        use crate::services::environment::EnvironmentRepository;
+        environment_repo.ensure_default_environments(workspace.id)
             .await
             .map_err(|e| sqlx::Error::Protocol(e))?;
         Ok(workspace)
@@ -200,7 +202,9 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         )
         .await
         .map_err(|error| error.to_string())?;
-        crate::services::environment::ensure_default_environments(&self.pool, workspace.id).await?;
+        let environment_repo = crate::services::environment::PostgresEnvironmentRepository::new(self.pool.clone());
+        use crate::services::environment::EnvironmentRepository;
+        environment_repo.ensure_default_environments(workspace.id).await?;
         println!(
             "✅ Seeding complete! User ID: {}, Workspace ID: {}",
             user.id, workspace.id
