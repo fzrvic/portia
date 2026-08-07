@@ -1,0 +1,8 @@
+# Architectural & Design Rules
+
+- **Database Access Pattern**: Every PostgreSQL CRUD or selection operation **MUST** be implemented using the Repository Pattern. Direct database queries via `sqlx` inside router handlers, route modules, or workflow activities are strictly prohibited.
+- **Reference Documentation**: Coding agents and developers **MUST** read and follow the specifications outlined in [docs/code_organization_and_design.md](file:///home/vicky/Documents/develop/learnsql/docs/code_organization_and_design.md) for all database operations and structural definitions.
+- **Entity Model Additions**: When adding new database tables or entities:
+  1. Define a corresponding trait in `apps/api/src/repositories/`.
+  2. Implement a concrete Postgres repository struct using SQLx.
+  3. Register and inject the trait object via `AppState` and construct it in `main.rs`.
