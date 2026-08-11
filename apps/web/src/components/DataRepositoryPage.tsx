@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { DataEnvironment, DatasetImportJob, KaggleSearchResult, LakeTable, RawAsset, RawFile, RepositoryDataset, Workspace } from '../services/api';
+import type { DataEnvironment, DatasetImportJob, GoogleDriveImportJob, KaggleSearchResult, LakeTable, RawAsset, RawFile, RepositoryDataset, Workspace } from '../services/api';
 import {
   createKaggleImportJob,
+  createGoogleDriveImportJob,
   createRepositoryDataset,
   deleteLakeTable,
   deleteRawAsset,
   deleteRepositoryDataset,
   updateRepositoryDataset,
   fetchKaggleImportJob,
+  fetchGoogleDriveImportJob,
   waitForLakeImportJob,
   fetchLakeTables,
   fetchRawAssets,
@@ -210,6 +212,24 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
     await refresh();
   };
 
+  // Handlers for Google Drive Import
+  const handleGoogleDriveStartJob = (input: {
+    fileId: string;
+    fileName: string;
+    name: string;
+    description?: string;
+  }): Promise<GoogleDriveImportJob> => {
+    return createGoogleDriveImportJob(workspace.id, input);
+  };
+
+  const handleGoogleDriveGetJob = (jobId: string): Promise<GoogleDriveImportJob> => {
+    return fetchGoogleDriveImportJob(workspace.id, jobId);
+  };
+
+  const handleGoogleDriveCompleted = async (): Promise<void> => {
+    await refresh();
+  };
+
   // Handlers for imported tables
   const handleImportToLake = async () => {
     if (!selectedAsset || selectedFiles.length === 0) return;
@@ -367,6 +387,9 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             onKaggleStartJob={handleKaggleStartJob}
             onKaggleGetJob={handleKaggleGetJob}
             onKaggleCompleted={handleKaggleCompleted}
+            onGoogleDriveStartJob={handleGoogleDriveStartJob}
+            onGoogleDriveGetJob={handleGoogleDriveGetJob}
+            onGoogleDriveCompleted={handleGoogleDriveCompleted}
           />
         )}
 

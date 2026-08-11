@@ -160,6 +160,25 @@ pub struct DatasetImportJob {
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct GoogleDriveImportJob {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub raw_asset_id: Option<Uuid>,
+    pub status: String,
+    pub file_id: String,
+    pub file_name: String,
+    pub display_name: String,
+    pub description: Option<String>,
+    pub source_metadata: serde_json::Value,
+    pub bytes_downloaded: i64,
+    pub max_bytes: i64,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct DataEnvironment {
     pub id: Uuid,
     pub workspace_id: Uuid,

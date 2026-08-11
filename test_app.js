@@ -8,47 +8,47 @@ import { chromium } from 'playwright';
   await page.goto('http://localhost:5173');
   await page.waitForTimeout(3000);
 
-  // 1. Verify Top Navbar "Active Dataset:"
+  // 1. Verify Top Navbar "Inspecting:"
   const navbarText = await page.innerText('header');
   console.log('Header text:', navbarText);
-  if (!navbarText.includes('Active Dataset:')) {
-    console.error('❌ Failed: Navbar does not include "Active Dataset:"');
+  if (!navbarText.includes('Inspecting:')) {
+    console.error('❌ Failed: Navbar does not include "Inspecting:"');
     process.exit(1);
   }
-  console.log('✅ Active Dataset badge verified in top navbar');
+  console.log('✅ Inspecting badge verified in top navbar');
 
   // Print all buttons for debugging
   const buttons = await page.$$eval('button', (btns) => btns.map((b) => b.innerText || b.getAttribute('title') || b.className));
   console.log('Available buttons:', buttons);
 
   // 2. Open Environment Selector Modal
-  await page.click('button:has-text("Env:")');
+  await page.click('button:has-text("Engine:")');
   await page.waitForTimeout(1000);
 
-  const modalText = await page.innerText('div[role="dialog"]');
+  const modalText = await page.innerText('.shadow-2xl');
   console.log('Modal text snippet:\n', modalText);
 
   if (modalText.includes('LOCAL') || modalText.includes('Local DuckDB WASM')) {
     console.error('❌ Failed: Modal still includes LOCAL WASM environment');
     process.exit(1);
   }
-  if (!modalText.includes('DuckDB Engine Environment') || !modalText.includes('SQLite Engine Environment')) {
-    console.error('❌ Failed: Modal does not list DuckDB Engine Environment and SQLite Engine Environment');
+  if (!modalText.includes('DuckDB Engine') || !modalText.includes('SQLite Engine')) {
+    console.error('❌ Failed: Modal does not list DuckDB Engine and SQLite Engine');
     process.exit(1);
   }
-  if (!modalText.includes('Data Repository UUID:')) {
-    console.error('❌ Failed: Modal does not list Data Repository UUID');
+  if (!modalText.includes('Engine: DUCKDB') || !modalText.includes('Engine: SQLITE')) {
+    console.error('❌ Failed: Modal does not list DUCKDB and SQLITE engines');
     process.exit(1);
   }
   if (modalText.includes('db_path') || modalText.includes('chinook.db')) {
     console.error('❌ Failed: Modal leaked db_path or filename');
     process.exit(1);
   }
-  console.log('✅ Environment Selector Modal verified: ONLY 2 Remote Environments with Data Repository UUID');
+  console.log('✅ Environment Selector Modal verified: ONLY 2 Remote Environments with correct engines');
 
   // 3. Select DuckDB Engine Environment & Execute Query
-  console.log('Selecting DuckDB Engine Environment...');
-  await page.click('div:has-text("DuckDB Engine Environment")');
+  console.log('Selecting DuckDB Engine...');
+  await page.click('div.cursor-pointer:has-text("DuckDB Engine")');
   await page.waitForTimeout(1000);
 
   await page.click('button:has-text("Run Query")');
@@ -58,11 +58,11 @@ import { chromium } from 'playwright';
   console.log('DuckDB query execution result snippet:\n', resultsText.slice(0, 300));
 
   // 4. Select SQLite Engine Environment & Execute Query
-  console.log('Opening Modal to select SQLite Engine Environment...');
-  await page.click('button:has-text("Env:")');
+  console.log('Opening Modal to select SQLite Engine...');
+  await page.click('button:has-text("Engine:")');
   await page.waitForTimeout(1000);
 
-  await page.click('div:has-text("SQLite Engine Environment")');
+  await page.click('div.cursor-pointer:has-text("SQLite Engine")');
   await page.waitForTimeout(1000);
 
   await page.click('button:has-text("Run Query")');
@@ -73,7 +73,7 @@ import { chromium } from 'playwright';
 
   // Screenshot artifact
   await page.screenshot({
-    path: '/Users/vinasa/.gemini/antigravity-cli/brain/a00a9c97-8fbe-42a2-8f46-451fc9e65d2d/remote_duckdb_and_sqlite_verified.png',
+    path: '/home/vicky/.gemini/antigravity-cli/brain/ea0ec51a-12e7-4f5c-a618-51ecb8345c8f/remote_duckdb_and_sqlite_verified.png',
     fullPage: true,
   });
   console.log('📸 Screenshot saved to remote_duckdb_and_sqlite_verified.png');

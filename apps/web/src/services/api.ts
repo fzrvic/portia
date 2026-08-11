@@ -128,6 +128,24 @@ export interface DatasetImportJob {
   completed_at?: string;
 }
 
+export interface GoogleDriveImportJob {
+  id: string;
+  workspace_id: string;
+  raw_asset_id?: string;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  file_id: string;
+  file_name: string;
+  display_name: string;
+  description?: string;
+  source_metadata: Record<string, unknown>;
+  bytes_downloaded: number;
+  max_bytes: number;
+  error_message?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
 export interface DataEnvironment {
   id: string;
   workspace_id: string;
@@ -384,6 +402,41 @@ export async function fetchKaggleImportJob(
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
+
+export async function createGoogleDriveImportJob(
+  workspaceId: string,
+  input: {
+    fileId: string;
+    fileName: string;
+    name?: string;
+    description?: string;
+  }
+): Promise<GoogleDriveImportJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/google-drive/import-jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      file_id: input.fileId,
+      file_name: input.fileName,
+      name: input.name || null,
+      description: input.description || null,
+    }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export async function fetchGoogleDriveImportJob(
+  workspaceId: string,
+  jobId: string
+): Promise<GoogleDriveImportJob> {
+  const res = await fetch(`${API_BASE_URL}/workspaces/${workspaceId}/raw/google-drive/import-jobs/${jobId}`);
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+export const waitForGoogleDriveImportJob = (workspaceId: string, jobId: string) =>
+  waitForBackgroundJob(() => fetchGoogleDriveImportJob(workspaceId, jobId));
 
 export async function fetchEnvironmentSchema(
   workspaceId: string,

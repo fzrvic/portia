@@ -11,7 +11,8 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use learnsql_api::workflows::{
     activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
     kaggle_import::KaggleImportWorkflow, lake_ingestion::LakeIngestionWorkflow,
-    query_execution::QueryExecutionWorkflow, JOB_TASK_QUEUE,
+    query_execution::QueryExecutionWorkflow, google_drive_import::GoogleDriveImportWorkflow,
+    JOB_TASK_QUEUE,
 };
 
 #[tokio::main]
@@ -55,6 +56,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::new(connection, ClientOptions::new(&temporal_namespace).build())?;
     let options = WorkerOptions::new(JOB_TASK_QUEUE)
         .register_workflow::<KaggleImportWorkflow>()?
+        .register_workflow::<GoogleDriveImportWorkflow>()?
         .register_workflow::<LakeIngestionWorkflow>()?
         .register_workflow::<DatasetReconciliationWorkflow>()?
         .register_workflow::<QueryExecutionWorkflow>()?

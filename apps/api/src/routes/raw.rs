@@ -34,6 +34,14 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/workspaces/:id/raw/kaggle/import-jobs/:job_id",
             get(get_kaggle_import),
         )
+        .route(
+            "/api/workspaces/:id/raw/google-drive/import-jobs",
+            axum::routing::post(create_google_drive_import),
+        )
+        .route(
+            "/api/workspaces/:id/raw/google-drive/import-jobs/:job_id",
+            get(get_google_drive_import),
+        )
 }
 
 pub async fn list_raw(
@@ -292,6 +300,85 @@ pub async fn get_kaggle_import(
         .ok_or((
             StatusCode::NOT_FOUND,
             "Kaggle import job not found".to_string(),
+        ))?;
+
+    Ok(Json(job))
+}
+
+#[derive(serde::Deserialize)]
+pub struct CreateGoogleDriveImportReq {
+    pub file_id: String,
+    pub file_name: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+}
+
+pub async fn create_google_drive_import(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(payload): Json<CreateGoogleDriveImportReq>,
+) -> ApiResult<(StatusCode, Json<GoogleDriveImportJob>)> {
+    if !state.google_drive_imports.configured() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Google Drive import is not configured".to_string(),
+        ));
+    }
+    let default_name = payload
+        .file_name
+        .rsplit_once('.')
+        .map(|(name, _)| name)
+        .unwrap_or(&payload.file_name)
+        .to_string();
+    let name = valid_name(payload.name.unwrap_or(default_name))?;
+    let job = state
+        .google_drive_imports
+        .submit(
+            workspace_id,
+            payload.file_id,
+            name,
+            payload.description,
+        )
+        .await
+        .map_err(bad)?;
+
+    let input = crate::workflows::google_drive_import::GoogleDriveImportInput {
+        workspace_id,
+        job_id: job.id,
+        file_id: job.file_id.clone(),
+        file_name: job.file_name.clone(),
+        display_name: job.display_name.clone(),
+        description: job.description.clone(),
+        source_metadata: job.source_metadata.clone(),
+        max_bytes: job.max_bytes as u64,
+    };
+    if let Err(error) = state.temporal.start_google_drive_import(input).await {
+        state
+            .google_drive_imports
+            .fail(job.id, &error.to_string())
+            .await
+            .map_err(internal)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Unable to start Google Drive import: {error}"),
+        ));
+    }
+
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+pub async fn get_google_drive_import(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<GoogleDriveImportJob>> {
+    let job = state
+        .google_drive_imports
+        .get(workspace_id, job_id)
+        .await
+        .map_err(internal)?
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Google Drive import job not found".to_string(),
         ))?;
 
     Ok(Json(job))

@@ -65,6 +65,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let dataset_job_repo =
         Arc::new(learnsql_api::repositories::PostgresDatasetJobRepository::new(pool.clone()));
+    let google_drive_job_repo =
+        Arc::new(learnsql_api::repositories::PostgresGoogleDriveJobRepository::new(pool.clone()));
 
     environment_repo.provision_stable_databases().await?;
     let removed = environment_repo.reconcile_legacy_environments().await?;
@@ -90,6 +92,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("ℹ️ Kaggle dataset import is disabled; set KAGGLE_API_TOKEN to enable it");
     }
 
+    let google_drive_imports = learnsql_api::services::google_drive::GoogleDriveImportManager::new(pool.clone());
+    if google_drive_imports.configured() {
+        println!("📚 Google Drive import is configured");
+    } else {
+        println!("ℹ️ Google Drive import is disabled; set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REFRESH_TOKEN to enable it");
+    }
+
     let temporal_url = env::var("TEMPORAL_ADDRESS")
         .or_else(|_| env::var("TEMPORAL_URL"))
         .unwrap_or_else(|_| "http://localhost:7233".to_string());
@@ -104,6 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         jobs,
         kaggle_imports,
+        google_drive_imports,
         temporal,
         workspace_repo,
         environment_repo,
@@ -114,6 +124,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         raw_job_repo,
         lake_job_repo,
         dataset_job_repo,
+        google_drive_job_repo,
     }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");

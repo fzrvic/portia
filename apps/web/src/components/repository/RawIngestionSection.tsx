@@ -8,8 +8,9 @@ import {
   Sparkles,
   FolderOpen,
 } from 'lucide-react';
-import type { DatasetImportJob, KaggleSearchResult, RawAsset, RawFile, Workspace } from '../../services/api';
+import type { DatasetImportJob, GoogleDriveImportJob, KaggleSearchResult, RawAsset, RawFile, Workspace } from '../../services/api';
 import { KaggleImportPanel } from '../KaggleImportPanel';
+import { GoogleDriveImportPanel } from '../GoogleDriveImportPanel';
 import { RawExplorerTree } from './RawExplorerTree';
 
 interface RawIngestionSectionProps {
@@ -37,8 +38,17 @@ interface RawIngestionSectionProps {
   }) => Promise<DatasetImportJob>;
   onKaggleGetJob: (jobId: string) => Promise<DatasetImportJob>;
   onKaggleCompleted: () => Promise<void>;
-  activeSubTab?: 'upload' | 'kaggle' | 'inspect';
-  onSubTabChange?: (tab: 'upload' | 'kaggle' | 'inspect') => void;
+  // Google Drive handlers
+  onGoogleDriveStartJob: (input: {
+    fileId: string;
+    fileName: string;
+    name: string;
+    description?: string;
+  }) => Promise<GoogleDriveImportJob>;
+  onGoogleDriveGetJob: (jobId: string) => Promise<GoogleDriveImportJob>;
+  onGoogleDriveCompleted: () => Promise<void>;
+  activeSubTab?: 'upload' | 'kaggle' | 'google-drive' | 'inspect';
+  onSubTabChange?: (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => void;
 }
 
 const formatBytes = (value: number) =>
@@ -62,12 +72,15 @@ export function RawIngestionSection({
   onKaggleStartJob,
   onKaggleGetJob,
   onKaggleCompleted,
+  onGoogleDriveStartJob,
+  onGoogleDriveGetJob,
+  onGoogleDriveCompleted,
   activeSubTab = 'upload',
   onSubTabChange,
 }: RawIngestionSectionProps) {
-  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle' | 'inspect'>('upload');
+  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle' | 'google-drive' | 'inspect'>('upload');
   const subTab = onSubTabChange ? activeSubTab : internalSubTab;
-  const setSubTab = (tab: 'upload' | 'kaggle' | 'inspect') => {
+  const setSubTab = (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => {
     if (onSubTabChange) onSubTabChange(tab);
     else setInternalSubTab(tab);
   };
@@ -258,6 +271,18 @@ export function RawIngestionSection({
               onGetJob={onKaggleGetJob}
               onCompleted={async () => {
                 await onKaggleCompleted();
+                setSubTab('inspect');
+              }}
+            />
+          )}
+
+          {/* Sub-tab 2.5: Google Drive Panel View */}
+          {subTab === 'google-drive' && (
+            <GoogleDriveImportPanel
+              onStart={onGoogleDriveStartJob}
+              onGetJob={onGoogleDriveGetJob}
+              onCompleted={async () => {
+                await onGoogleDriveCompleted();
                 setSubTab('inspect');
               }}
             />

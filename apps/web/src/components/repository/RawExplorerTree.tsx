@@ -12,6 +12,7 @@ import {
   FileUp,
   CloudDownload,
   FolderOpen as InspectIcon,
+  Cloud,
 } from 'lucide-react';
 import type { RawAsset, RawFile } from '../../services/api';
 
@@ -24,8 +25,8 @@ interface RawExplorerTreeProps {
   onSelectAsset: (assetId: string) => void;
   onDeleteAsset: (assetId: string, name: string) => void;
   onToggleFile: (fileId: string) => void;
-  subTab: 'upload' | 'kaggle' | 'inspect';
-  onSubTabChange: (tab: 'upload' | 'kaggle' | 'inspect') => void;
+  subTab: 'upload' | 'kaggle' | 'google-drive' | 'inspect';
+  onSubTabChange: (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => void;
 }
 
 export function RawExplorerTree({
@@ -78,7 +79,7 @@ export function RawExplorerTree({
     }
   };
 
-  const isImportFocusMode = subTab === 'upload' || subTab === 'kaggle';
+  const isImportFocusMode = subTab === 'upload' || subTab === 'kaggle' || subTab === 'google-drive';
 
   return (
     <div className="flex flex-col h-full space-y-3">
@@ -103,6 +104,16 @@ export function RawExplorerTree({
         >
           <CloudDownload className="h-3.5 w-3.5" />
           Kaggle
+        </button>
+        <button
+          type="button"
+          onClick={() => onSubTabChange('google-drive')}
+          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+            subTab === 'google-drive' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Cloud className="h-3.5 w-3.5" />
+          Drive
         </button>
         <button
           type="button"

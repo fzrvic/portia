@@ -16,12 +16,13 @@ use crate::{
         DataEnvironment, DatasetJobRepository, DatasetRepository, LakeJobRepository, LakeTable,
         RawRepository,
     },
-    services::{kaggle, lake, raw, reconciliation, sql_engine},
+    services::{kaggle, lake, raw, reconciliation, sql_engine, google_drive},
 };
 
 use super::{
     dataset_reconciliation::DatasetReconciliationOutput, kaggle_import::KaggleImportOutput,
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
+    google_drive_import::GoogleDriveImportOutput,
 };
 
 pub struct JobActivities {
@@ -98,6 +99,34 @@ impl JobActivities {
         .await
         .map_err(activity_error)?;
         Ok(KaggleImportOutput {
+            job_id,
+            raw_asset_id,
+            files_imported: files_imported as usize,
+        })
+    }
+
+    #[activity]
+    pub async fn run_google_drive_import(
+        self: Arc<Self>,
+        ctx: ActivityContext,
+        job_id: Uuid,
+    ) -> Result<GoogleDriveImportOutput, ActivityError> {
+        let _permit = self.kaggle_slots.acquire().await.map_err(activity_error)?;
+        if ctx.is_cancelled() {
+            return Err(ActivityError::cancelled());
+        }
+        ctx.record_heartbeat(vec![]);
+        google_drive::execute_import(&self.pool, job_id)
+            .await
+            .map_err(activity_error)?;
+        let (raw_asset_id, files_imported): (Uuid, i64) = sqlx::query_as(
+            "SELECT gdj.raw_asset_id, COUNT(rf.id) FROM google_drive_import_jobs gdj JOIN raw_files rf ON rf.raw_asset_id = gdj.raw_asset_id WHERE gdj.id = $1 GROUP BY gdj.raw_asset_id",
+        )
+        .bind(job_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(activity_error)?;
+        Ok(GoogleDriveImportOutput {
             job_id,
             raw_asset_id,
             files_imported: files_imported as usize,

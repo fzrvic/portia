@@ -8,6 +8,7 @@ mod dataset;
 mod raw_job;
 mod lake_job;
 mod dataset_job;
+mod google_drive_job;
 
 pub use models::*;
 pub use workspace::*;
@@ -19,3 +20,4 @@ pub use dataset::*;
 pub use raw_job::*;
 pub use lake_job::*;
 pub use dataset_job::*;
+pub use google_drive_job::*;

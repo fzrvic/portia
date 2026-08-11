@@ -11,6 +11,7 @@ use crate::workflows::{
     kaggle_import::{KaggleImportInput, KaggleImportWorkflow},
     lake_ingestion::{LakeIngestionInput, LakeIngestionWorkflow},
     query_execution::{QueryExecutionInput, QueryExecutionWorkflow},
+    google_drive_import::{GoogleDriveImportInput, GoogleDriveImportWorkflow},
     JOB_TASK_QUEUE,
 };
 
@@ -45,6 +46,19 @@ impl TemporalClient {
         self.client
             .start_workflow(
                 KaggleImportWorkflow::run,
+                input,
+                Self::options(workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(workflow_id)
+    }
+
+    pub async fn start_google_drive_import(&self, input: GoogleDriveImportInput) -> Result<String, String> {
+        let workflow_id = format!("google-drive-import-{}", input.job_id);
+        self.client
+            .start_workflow(
+                GoogleDriveImportWorkflow::run,
                 input,
                 Self::options(workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
             )
