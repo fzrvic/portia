@@ -1,39 +1,13 @@
-use std::path::Path;
-
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::services::raw;
 
 use super::super::{
     error::{invalid, mcp_error, structured},
-    types::{
-        DriveImportInput, EntityDeleteInput, KaggleImportInput, KaggleSearchInput, UploadRawInput,
-    },
+    types::{DriveImportInput, EntityDeleteInput, KaggleImportInput, KaggleSearchInput},
     McpServer,
 };
-
-impl McpServer {
-    fn checked_import_path(&self, value: &str) -> Result<std::path::PathBuf, McpError> {
-        let root = self
-            .import_root
-            .as_ref()
-            .ok_or_else(|| invalid("MCP_IMPORT_ROOT is not configured"))?;
-        let root = root
-            .canonicalize()
-            .map_err(|e| invalid(format!("Invalid MCP_IMPORT_ROOT: {e}")))?;
-        let source = Path::new(value)
-            .canonicalize()
-            .map_err(|e| invalid(format!("Invalid import path: {e}")))?;
-        if !source.starts_with(&root) || !source.is_file() {
-            return Err(invalid(
-                "Import path must be a regular file under MCP_IMPORT_ROOT",
-            ));
-        }
-        Ok(source)
-    }
-}
 
 impl McpServer {
     pub(super) async fn search_kaggle_impl(
@@ -131,60 +105,6 @@ impl McpServer {
             .await
             .map_err(mcp_error)?;
         structured(job)
-    }
-
-    pub(super) async fn upload_raw_file_impl(
-        &self,
-        Parameters(p): Parameters<UploadRawInput>,
-    ) -> Result<CallToolResult, McpError> {
-        let source = self.checked_import_path(&p.path)?;
-        let metadata = tokio::fs::metadata(&source)
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
-        if metadata.len() > raw::MAX_UPLOAD_BYTES as u64 {
-            return Err(invalid("Raw upload exceeds 1 GiB"));
-        }
-        let file_name = source
-            .file_name()
-            .and_then(|v| v.to_str())
-            .ok_or_else(|| invalid("Invalid file name"))?
-            .to_string();
-        raw::safe_name(&file_name).map_err(invalid)?;
-        let asset_id = Uuid::new_v4();
-        let target = raw::original_path(asset_id, &file_name).map_err(invalid)?;
-        tokio::fs::create_dir_all(target.parent().unwrap())
-            .await
-            .map_err(|e| mcp_error(e.to_string()))?;
-        tokio::fs::copy(&source, &target)
-            .await
-            .map_err(|e| mcp_error(e.to_string()))?;
-        let unpack = target.clone();
-        tokio::task::spawn_blocking(move || raw::unpack_or_copy(asset_id, &unpack))
-            .await
-            .map_err(|e| mcp_error(e.to_string()))?
-            .map_err(mcp_error)?;
-        let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(asset_id))
-            .await
-            .map_err(|e| mcp_error(e.to_string()))?
-            .map_err(mcp_error)?;
-        let item = self
-            .state
-            .raw_repo
-            .create_raw_asset(
-                asset_id,
-                p.workspace_id,
-                p.name,
-                p.description,
-                "MCP_PATH",
-                source.to_string_lossy().into(),
-                json!({}),
-                files,
-            )
-            .await
-            .map_err(|e| mcp_error(e.to_string()))?;
-        raw::upload_asset(asset_id).await.map_err(mcp_error)?;
-        let _ = tokio::fs::remove_dir_all(raw::raw_dir(asset_id)).await;
-        structured(item)
     }
 
     pub(super) async fn delete_raw_asset_impl(

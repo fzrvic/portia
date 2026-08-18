@@ -35,13 +35,6 @@ pub(super) struct EntityDeleteInput {
     pub(super) confirm: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct UploadRawInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) path: String,
-    pub(super) name: String,
-    pub(super) description: Option<String>,
-}
-#[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct KaggleSearchInput {
     pub(super) query: String,
 }

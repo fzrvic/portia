@@ -76,14 +76,6 @@ impl McpServer {
         self.import_google_drive_impl(Parameters(p)).await
     }
 
-    #[tool(description = "Import an allowlisted server-side file into the Raw repository")]
-    async fn upload_raw_file(
-        &self,
-        Parameters(p): Parameters<UploadRawInput>,
-    ) -> Result<CallToolResult, McpError> {
-        self.upload_raw_file_impl(Parameters(p)).await
-    }
-
     #[tool(description = "Permanently delete a Raw asset; requires exact name confirmation")]
     async fn delete_raw_asset(
         &self,

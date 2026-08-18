@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf, sync::Arc};
+use std::{env, sync::Arc};
 
 use axum::{
     body::Body,
@@ -62,10 +62,6 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     if token.is_empty() {
         return None;
     }
-    let import_root = env::var("MCP_IMPORT_ROOT")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .map(PathBuf::from);
     let origins = env::var("MCP_ALLOWED_ORIGINS")
         .unwrap_or_default()
         .split(',')
@@ -73,7 +69,7 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
         .filter(|v| !v.is_empty())
         .map(str::to_string)
         .collect();
-    let server = McpServer::new(state, import_root);
+    let server = McpServer::new(state);
     let service = StreamableHttpService::new(
         move || Ok(server.clone()),
         LocalSessionManager::default().into(),
