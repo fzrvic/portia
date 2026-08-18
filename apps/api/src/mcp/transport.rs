@@ -2,7 +2,7 @@ use std::{env, sync::Arc};
 
 use axum::{
     body::Body,
-    http::{header, Request, StatusCode},
+    http::{header, HeaderName, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     Router,
@@ -11,6 +11,7 @@ use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
 use subtle::ConstantTimeEq;
+use tower_http::cors::CorsLayer;
 
 use super::McpServer;
 use crate::AppState;
@@ -18,7 +19,6 @@ use crate::AppState;
 #[derive(Clone)]
 struct McpAuth {
     token: Arc<Vec<u8>>,
-    allowed_origins: Arc<Vec<String>>,
 }
 
 async fn authorize(
@@ -26,14 +26,8 @@ async fn authorize(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    if let Some(origin) = request
-        .headers()
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-    {
-        if !auth.allowed_origins.iter().any(|allowed| allowed == origin) {
-            return (StatusCode::FORBIDDEN, "Origin is not allowed").into_response();
-        }
+    if request.method() == axum::http::Method::OPTIONS {
+        return next.run(request).await;
     }
     let supplied = request
         .headers()
@@ -66,6 +60,19 @@ fn comma_separated(value: &str) -> Vec<String> {
         .collect()
 }
 
+fn cors_origin_headers(origins: &[String]) -> Vec<HeaderValue> {
+    origins
+        .iter()
+        .filter_map(|origin| match HeaderValue::from_str(origin) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                tracing::warn!(%origin, %error, "ignoring invalid MCP allowed origin");
+                None
+            }
+        })
+        .collect()
+}
+
 pub fn router(state: Arc<AppState>) -> Option<Router> {
     let token = env::var("MCP_API_TOKEN").ok()?.trim().as_bytes().to_vec();
     if token.is_empty() {
@@ -75,10 +82,13 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     let origins = comma_separated(&env::var("MCP_ALLOWED_ORIGINS").unwrap_or_default());
     let server = McpServer::new(state);
     let mut config = StreamableHttpServerConfig::default()
-        .with_legacy_session_mode(true)
+        .with_legacy_session_mode(false)
         .with_json_response(true);
     if !hosts.is_empty() {
         config = config.with_allowed_hosts(hosts);
+    }
+    if !origins.is_empty() {
+        config = config.with_allowed_origins(origins.clone());
     }
     let service = StreamableHttpService::new(
         move || Ok(server.clone()),
@@ -87,18 +97,33 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     );
     let auth = McpAuth {
         token: Arc::new(token),
-        allowed_origins: Arc::new(origins),
     };
-    Some(
-        Router::new()
-            .nest_service("/mcp", service)
-            .layer(middleware::from_fn_with_state(auth, authorize)),
-    )
+    let router = Router::new()
+        .nest_service("/mcp", service)
+        .layer(middleware::from_fn_with_state(auth, authorize));
+    let cors_origins = cors_origin_headers(&origins);
+    if cors_origins.is_empty() {
+        Some(router)
+    } else {
+        let cors = CorsLayer::new()
+            .allow_origin(cors_origins)
+            .allow_methods([Method::GET, Method::POST, Method::DELETE])
+            .allow_headers([
+                header::ACCEPT,
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                HeaderName::from_static("last-event-id"),
+                HeaderName::from_static("mcp-protocol-version"),
+                HeaderName::from_static("mcp-session-id"),
+            ])
+            .expose_headers([HeaderName::from_static("mcp-session-id")]);
+        Some(router.layer(cors))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{comma_separated, token_matches};
+    use super::{comma_separated, cors_origin_headers, token_matches};
 
     #[test]
     fn bearer_tokens_require_an_exact_match() {
@@ -115,5 +140,14 @@ mod tests {
             ["localhost", "api:4000", "mcp.example.com"]
         );
         assert!(comma_separated(" , ").is_empty());
+    }
+
+    #[test]
+    fn only_valid_origins_are_used_for_cors() {
+        let origins = vec![
+            "https://app.example.com".to_string(),
+            "invalid\norigin".to_string(),
+        ];
+        assert_eq!(cors_origin_headers(&origins), ["https://app.example.com"]);
     }
 }
