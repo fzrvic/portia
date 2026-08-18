@@ -1,0 +1,213 @@
+use rmcp::{model::*, ErrorData as McpError};
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::{
+    error::{invalid, mcp_error},
+    McpServer,
+};
+
+pub(super) fn templates() -> ListResourceTemplatesResult {
+    let json_template =
+        |uri, name| ResourceTemplate::new(uri, name).with_mime_type("application/json");
+    ListResourceTemplatesResult::with_all_items(vec![
+        json_template("learnsql://workspaces/{workspace_id}", "workspace"),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/environments",
+            "environments",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/environments/{environment_id}/schema",
+            "environment-schema",
+        ),
+        json_template("learnsql://workspaces/{workspace_id}/raw", "raw-assets"),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/raw/{asset_id}/files",
+            "raw-files",
+        ),
+        json_template("learnsql://workspaces/{workspace_id}/lake", "lake-tables"),
+        json_template("learnsql://workspaces/{workspace_id}/datasets", "datasets"),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/executions",
+            "executions",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/executions/{execution_id}",
+            "execution",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/executions/{execution_id}/result",
+            "execution-result",
+        ),
+    ])
+}
+
+pub(super) fn list() -> ListResourcesResult {
+    ListResourcesResult::with_all_items(vec![
+        Resource::new("learnsql://workspaces", "workspaces").with_mime_type("application/json")
+    ])
+}
+
+pub(super) async fn read(
+    server: &McpServer,
+    uri: String,
+) -> Result<ReadResourceResponse, McpError> {
+    let parts: Vec<&str> = uri.trim_start_matches("learnsql://").split('/').collect();
+    let value = if uri == "learnsql://workspaces" {
+        serde_json::to_value(
+            server
+                .state
+                .workspace_repo
+                .list()
+                .await
+                .map_err(|e| mcp_error(e.to_string()))?,
+        )
+        .map_err(|e| mcp_error(e.to_string()))?
+    } else if parts.first() == Some(&"workspaces") && parts.len() >= 2 {
+        let workspace_id =
+            Uuid::parse_str(parts[1]).map_err(|_| invalid("Invalid workspace ID"))?;
+        match parts.as_slice() {
+            ["workspaces", _] => serde_json::to_value(
+                server
+                    .state
+                    .workspace_repo
+                    .details(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Workspace not found"))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "environments"] => serde_json::to_value(
+                server
+                    .state
+                    .environment_repo
+                    .list(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "environments", env_id, "schema"] => {
+                let env_id =
+                    Uuid::parse_str(env_id).map_err(|_| invalid("Invalid environment ID"))?;
+                let environment = server
+                    .state
+                    .environment_repo
+                    .find(workspace_id, env_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Environment not found"))?;
+                let path = environment
+                    .config
+                    .get("db_path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| mcp_error("Environment database path is missing"))?;
+                serde_json::to_value(
+                    crate::services::sql_engine::schema(environment.provider_type, path.into())
+                        .await
+                        .map_err(mcp_error)?,
+                )
+                .map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "raw"] => serde_json::to_value(
+                server
+                    .state
+                    .raw_repo
+                    .list_assets(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "raw", asset_id, "files"] => {
+                let asset_id =
+                    Uuid::parse_str(asset_id).map_err(|_| invalid("Invalid asset ID"))?;
+                server
+                    .state
+                    .raw_repo
+                    .find_raw_asset(workspace_id, asset_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Raw asset not found"))?;
+                serde_json::to_value(
+                    server
+                        .state
+                        .raw_repo
+                        .list_files(asset_id)
+                        .await
+                        .map_err(|e| mcp_error(e.to_string()))?,
+                )
+                .map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "lake"] => serde_json::to_value(
+                server
+                    .state
+                    .lake_repo
+                    .list_lake_tables(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "datasets"] => serde_json::to_value(
+                server
+                    .state
+                    .dataset_repo
+                    .list(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "executions"] => serde_json::to_value(
+                server
+                    .state
+                    .query_execution_repo
+                    .list(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "executions", execution_id] => serde_json::to_value(
+                server
+                    .state
+                    .query_execution_repo
+                    .get(
+                        workspace_id,
+                        Uuid::parse_str(execution_id)
+                            .map_err(|_| invalid("Invalid execution ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Execution not found"))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "executions", execution_id, "result"] => serde_json::to_value(
+                server
+                    .state
+                    .query_execution_repo
+                    .result(
+                        workspace_id,
+                        Uuid::parse_str(execution_id)
+                            .map_err(|_| invalid("Invalid execution ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Execution not found"))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            _ => {
+                return Err(McpError::resource_not_found(
+                    "Unknown LearnSQL resource",
+                    None,
+                ))
+            }
+        }
+    } else {
+        return Err(McpError::resource_not_found(
+            "Unknown LearnSQL resource",
+            None,
+        ));
+    };
+    let text = serde_json::to_string_pretty(&value).map_err(|e| mcp_error(e.to_string()))?;
+    Ok(ReadResourceResult::new(vec![
+        ResourceContents::text(text, uri).with_mime_type("application/json")
+    ])
+    .into())
+}
