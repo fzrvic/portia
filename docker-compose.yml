@@ -34,10 +34,14 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
+      MCP_API_TOKEN: ${MCP_API_TOKEN:-}
+      MCP_IMPORT_ROOT: ${MCP_IMPORT_ROOT:-/imports}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
     ports:
       - '${API_PORT:?Set API_PORT in .env}:4000'
     volumes:
       - api_data:/app/data/env_storage
+      - ${MCP_IMPORT_HOST_DIR:-./imports}:/imports:ro
     depends_on:
       postgres:
         condition: service_healthy

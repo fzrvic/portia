@@ -96,6 +96,22 @@ Compose starts the Temporal server, UI, API, and worker. The API and worker conn
 
 The README documents system behavior and how to run it, not a hand-maintained endpoint reference. The versioned [OpenAPI specification](docs/openapi.yaml) covers the Raw, Lake, Dataset, environment, and query APIs and can be opened by Swagger UI or another OpenAPI viewer.
 
+## Model Context Protocol
+
+The API includes a Streamable HTTP MCP server at `http://localhost:4000/mcp`. It is disabled unless `MCP_API_TOKEN` is set. MCP clients must send that value as an `Authorization: Bearer ...` header. The server exposes LearnSQL workspaces, environments, schemas, repository records, and execution history as JSON resources, plus tools for read-only SQL execution and repository management. Query execution uses MCP tasks and therefore requires a client that advertises task support.
+
+Direct MCP uploads accept a server-side path rather than inline data. Configure `MCP_IMPORT_ROOT` and make files available below that directory; Compose mounts `MCP_IMPORT_HOST_DIR` read-only at `/imports`. Canonical path checks prevent access outside the configured root. Destructive tools additionally require `confirm: true` and the entity's exact current name.
+
+For a generic MCP client or Inspector, use:
+
+```text
+Transport: Streamable HTTP
+URL: http://localhost:4000/mcp
+Header: Authorization: Bearer <MCP_API_TOKEN>
+```
+
+Browser-origin requests are rejected unless their exact origin is listed in the comma-separated `MCP_ALLOWED_ORIGINS` setting. Requests from ordinary server-side MCP clients do not carry an `Origin` header and need no entry.
+
 ## Useful commands
 
 | Command | Purpose |

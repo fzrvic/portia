@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+pub mod mcp;
 pub mod models;
 pub mod repositories;
 pub mod routes;

@@ -1,16 +1,16 @@
-mod error;
-mod environments;
-mod executions;
-mod workspaces;
-mod raw;
-mod lake;
 mod datasets;
+mod environments;
+mod error;
+mod executions;
+pub(crate) mod lake;
+mod raw;
+mod workspaces;
 
-pub use error::{ApiError, ApiResult};
 pub use error::{
     bad, bad_request, internal, internal_error, internal_error_string, io, kaggle_error, service,
     service_error,
 };
+pub use error::{ApiError, ApiResult};
 
 use std::sync::Arc;
 
@@ -18,10 +18,10 @@ use axum::{extract::DefaultBodyLimit, http::StatusCode, Json, Router};
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
-use crate::{AppState, repositories::DatasetReconciliationJob};
+use crate::{repositories::DatasetReconciliationJob, AppState};
 
 pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let rest = Router::new()
         .merge(workspaces::router())
         .merge(raw::router())
         .merge(lake::router())
@@ -37,7 +37,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(DefaultBodyLimit::max(
             crate::services::raw::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
-        .with_state(state)
+        .with_state(state.clone());
+    match crate::mcp::router(state) {
+        Some(mcp) => rest.merge(mcp),
+        None => rest,
+    }
 }
 
 pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {
@@ -54,7 +58,9 @@ pub async fn start_reconciliation(
     table_ids: Vec<Uuid>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
     if operation != "DELETE" && !table_ids.is_empty() {
-        let exists = state.lake_repo.verify_lake_tables_exist(workspace_id, &table_ids)
+        let exists = state
+            .lake_repo
+            .verify_lake_tables_exist(workspace_id, &table_ids)
             .await
             .map_err(internal)?;
         if !exists {
@@ -66,18 +72,20 @@ pub async fn start_reconciliation(
     }
     let id = Uuid::new_v4();
     let workflow_id = format!("dataset-reconciliation-{id}");
-    let job = state.dataset_job_repo.create_reconciliation_job(
-        id,
-        workspace_id,
-        dataset_id,
-        operation,
-        name,
-        description,
-        table_ids,
-        workflow_id.clone(),
-    )
-    .await
-    .map_err(internal)?;
+    let job = state
+        .dataset_job_repo
+        .create_reconciliation_job(
+            id,
+            workspace_id,
+            dataset_id,
+            operation,
+            name,
+            description,
+            table_ids,
+            workflow_id.clone(),
+        )
+        .await
+        .map_err(internal)?;
 
     if let Err(error) = state
         .temporal
@@ -89,7 +97,9 @@ pub async fn start_reconciliation(
         )
         .await
     {
-        let _ = state.dataset_job_repo.fail_reconciliation_job(id, &error.to_string())
+        let _ = state
+            .dataset_job_repo
+            .fail_reconciliation_job(id, &error.to_string())
             .await
             .map_err(internal);
         return Err((
