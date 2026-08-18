@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     error::{invalid, mcp_error},
-    resources, tasks,
+    query, resources, tasks,
     types::ExecuteSqlInput,
     McpServer,
 };
@@ -27,18 +27,21 @@ impl ServerHandler for McpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         if request.name == "execute_sql" {
-            if !context
-                .client_capabilities()
-                .is_some_and(|c| c.supports_tasks())
-            {
-                return Err(invalid("execute_sql requires MCP task support"));
-            }
             let input: ExecuteSqlInput =
                 serde_json::from_value(Value::Object(request.arguments.unwrap_or_default()))
                     .map_err(|e| invalid(e.to_string()))?;
-            return tasks::start_query_task(self, input)
+            if context
+                .client_capabilities()
+                .is_some_and(|c| c.supports_tasks())
+            {
+                return tasks::start_query_task(self, input)
+                    .await
+                    .map(CallToolResponse::Task);
+            }
+            let submitted = query::submit(self, input).await?;
+            return query::wait_synchronously(self.state.query_execution_repo.clone(), submitted)
                 .await
-                .map(CallToolResponse::Task);
+                .map(CallToolResponse::Complete);
         }
         let long_kind = match request.name.as_ref() {
             "import_kaggle" => Some("kaggle"),

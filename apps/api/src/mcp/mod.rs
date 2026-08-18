@@ -1,4 +1,5 @@
 mod error;
+mod query;
 mod resources;
 mod server;
 mod tasks;
