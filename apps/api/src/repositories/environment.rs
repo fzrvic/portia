@@ -1,16 +1,21 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{
-    models::CreateEnvironmentReq,
-    repositories::DataEnvironment,
-};
+use crate::{models::CreateEnvironmentReq, repositories::DataEnvironment};
 
 #[async_trait::async_trait]
 pub trait EnvironmentRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<DataEnvironment>, sqlx::Error>;
-    async fn find(&self, workspace_id: Uuid, environment_id: Uuid) -> Result<Option<DataEnvironment>, sqlx::Error>;
-    async fn create(&self, workspace_id: Uuid, payload: CreateEnvironmentReq) -> Result<DataEnvironment, String>;
+    async fn find(
+        &self,
+        workspace_id: Uuid,
+        environment_id: Uuid,
+    ) -> Result<Option<DataEnvironment>, sqlx::Error>;
+    async fn create(
+        &self,
+        workspace_id: Uuid,
+        payload: CreateEnvironmentReq,
+    ) -> Result<DataEnvironment, String>;
     async fn provision_stable_databases(&self) -> Result<(), String>;
     async fn ensure_default_environments(&self, workspace_id: Uuid) -> Result<(), String>;
     async fn reconcile_legacy_environments(&self) -> Result<u64, String>;

@@ -1,18 +1,18 @@
-use std::sync::Arc;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     Json, Router,
 };
+use std::sync::Arc;
 use uuid::Uuid;
 
+use super::{start_reconciliation, valid_name};
 use crate::{
     models::{CreateDatasetReq, UpdateDatasetReq},
-    routes::{internal, ApiResult},
     repositories::*,
+    routes::{internal, ApiResult},
     AppState,
 };
-use super::{valid_name, start_reconciliation};
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -22,8 +22,7 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(
             "/api/workspaces/:id/datasets/:dataset_id",
-            axum::routing::patch(update_dataset)
-                .delete(delete_dataset),
+            axum::routing::patch(update_dataset).delete(delete_dataset),
         )
         .route(
             "/api/workspaces/:id/dataset-jobs/:job_id",
@@ -35,7 +34,9 @@ pub async fn list_datasets(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<Dataset>>> {
-    state.dataset_repo.list(workspace_id)
+    state
+        .dataset_repo
+        .list(workspace_id)
         .await
         .map(Json)
         .map_err(internal)
@@ -47,7 +48,9 @@ pub async fn create_dataset(
     Json(payload): Json<CreateDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
     let name = valid_name(payload.name)?;
-    let exists_in_repo = state.dataset_repo.exists(workspace_id, &name)
+    let exists_in_repo = state
+        .dataset_repo
+        .exists(workspace_id, &name)
         .await
         .map_err(internal)?;
 
@@ -74,7 +77,9 @@ pub async fn update_dataset(
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<UpdateDatasetReq>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = state.dataset_repo.find(workspace_id, dataset_id)
+    let dataset = state
+        .dataset_repo
+        .find(workspace_id, dataset_id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?;
@@ -95,15 +100,14 @@ pub async fn delete_dataset(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, dataset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    let dataset = state.dataset_repo.find(workspace_id, dataset_id)
+    let dataset = state
+        .dataset_repo
+        .find(workspace_id, dataset_id)
         .await
         .map_err(internal)?;
 
     if dataset.is_none() {
-        return Err((
-            StatusCode::NOT_FOUND,
-            "Dataset not found".to_string(),
-        ));
+        return Err((StatusCode::NOT_FOUND, "Dataset not found".to_string()));
     }
     start_reconciliation(
         &state,
@@ -121,7 +125,9 @@ pub async fn get_dataset_reconciliation_job(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<DatasetReconciliationJob>> {
-    state.dataset_job_repo.get_dataset_reconciliation_job(workspace_id, job_id)
+    state
+        .dataset_job_repo
+        .get_dataset_reconciliation_job(workspace_id, job_id)
         .await
         .map_err(internal)?
         .map(Json)

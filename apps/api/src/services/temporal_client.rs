@@ -8,10 +8,10 @@ use temporalio_sdk_core::Url;
 
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
+    google_drive_import::{GoogleDriveImportInput, GoogleDriveImportWorkflow},
     kaggle_import::{KaggleImportInput, KaggleImportWorkflow},
     lake_ingestion::{LakeIngestionInput, LakeIngestionWorkflow},
     query_execution::{QueryExecutionInput, QueryExecutionWorkflow},
-    google_drive_import::{GoogleDriveImportInput, GoogleDriveImportWorkflow},
     JOB_TASK_QUEUE,
 };
 
@@ -54,7 +54,10 @@ impl TemporalClient {
         Ok(workflow_id)
     }
 
-    pub async fn start_google_drive_import(&self, input: GoogleDriveImportInput) -> Result<String, String> {
+    pub async fn start_google_drive_import(
+        &self,
+        input: GoogleDriveImportInput,
+    ) -> Result<String, String> {
         let workflow_id = format!("google-drive-import-{}", input.job_id);
         self.client
             .start_workflow(

@@ -16,13 +16,13 @@ use crate::{
         DataEnvironment, DatasetJobRepository, DatasetRepository, LakeJobRepository, LakeTable,
         RawRepository,
     },
-    services::{kaggle, lake, raw, reconciliation, sql_engine, google_drive},
+    services::{google_drive, kaggle, lake, raw, reconciliation, sql_engine},
 };
 
 use super::{
-    dataset_reconciliation::DatasetReconciliationOutput, kaggle_import::KaggleImportOutput,
+    dataset_reconciliation::DatasetReconciliationOutput,
+    google_drive_import::GoogleDriveImportOutput, kaggle_import::KaggleImportOutput,
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
-    google_drive_import::GoogleDriveImportOutput,
 };
 
 pub struct JobActivities {

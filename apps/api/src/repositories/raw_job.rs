@@ -1,6 +1,6 @@
+use crate::repositories::DatasetImportJob;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::repositories::DatasetImportJob;
 
 #[async_trait::async_trait]
 pub trait RawJobRepository: Send + Sync {
@@ -15,11 +15,27 @@ pub trait RawJobRepository: Send + Sync {
         source_metadata: serde_json::Value,
         max_bytes: i64,
     ) -> Result<DatasetImportJob, sqlx::Error>;
-    async fn get_kaggle_import_job(&self, workspace_id: Uuid, job_id: Uuid) -> Result<Option<DatasetImportJob>, sqlx::Error>;
+    async fn get_kaggle_import_job(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetImportJob>, sqlx::Error>;
     async fn fail_kaggle_import_job(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error>;
-    async fn start_kaggle_import_job(&self, job_id: Uuid) -> Result<Option<DatasetImportJob>, sqlx::Error>;
-    async fn update_kaggle_import_progress(&self, job_id: Uuid, bytes_downloaded: i64) -> Result<(), sqlx::Error>;
-    async fn complete_kaggle_import_job(&self, job_id: Uuid, raw_asset_id: Uuid, source_metadata: serde_json::Value) -> Result<(), sqlx::Error>;
+    async fn start_kaggle_import_job(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetImportJob>, sqlx::Error>;
+    async fn update_kaggle_import_progress(
+        &self,
+        job_id: Uuid,
+        bytes_downloaded: i64,
+    ) -> Result<(), sqlx::Error>;
+    async fn complete_kaggle_import_job(
+        &self,
+        job_id: Uuid,
+        raw_asset_id: Uuid,
+        source_metadata: serde_json::Value,
+    ) -> Result<(), sqlx::Error>;
 }
 
 #[derive(Clone)]
@@ -67,7 +83,7 @@ impl RawJobRepository for PostgresRawJobRepository {
         job_id: Uuid,
     ) -> Result<Option<DatasetImportJob>, sqlx::Error> {
         sqlx::query_as::<_, DatasetImportJob>(
-            "SELECT * FROM dataset_import_jobs WHERE id = $1 AND workspace_id = $2"
+            "SELECT * FROM dataset_import_jobs WHERE id = $1 AND workspace_id = $2",
         )
         .bind(job_id)
         .bind(workspace_id)
@@ -75,11 +91,7 @@ impl RawJobRepository for PostgresRawJobRepository {
         .await
     }
 
-    async fn fail_kaggle_import_job(
-        &self,
-        job_id: Uuid,
-        error: &str,
-    ) -> Result<(), sqlx::Error> {
+    async fn fail_kaggle_import_job(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE dataset_import_jobs SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
             .bind(job_id)
             .bind(error)

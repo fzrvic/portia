@@ -42,7 +42,6 @@ pub struct Storage {
     pub created_at: DateTime<Utc>,
 }
 
-
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct RawAsset {
     pub id: Uuid,

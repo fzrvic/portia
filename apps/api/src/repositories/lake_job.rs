@@ -1,6 +1,6 @@
+use crate::repositories::LakeImportJob;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::repositories::LakeImportJob;
 
 #[async_trait::async_trait]
 pub trait LakeJobRepository: Send + Sync {
@@ -13,10 +13,24 @@ pub trait LakeJobRepository: Send + Sync {
         table_names: std::collections::HashMap<Uuid, String>,
     ) -> Result<LakeImportJob, sqlx::Error>;
     async fn fail_lake_import_job(&self, id: Uuid, error: &str) -> Result<(), sqlx::Error>;
-    async fn get_lake_import_job(&self, workspace_id: Uuid, job_id: Uuid) -> Result<Option<LakeImportJob>, sqlx::Error>;
-    async fn start_lake_import_job(&self, job_id: Uuid) -> Result<Option<LakeImportJob>, sqlx::Error>;
-    async fn complete_lake_import_job(&self, id: Uuid, created_table_ids: &[Uuid]) -> Result<(), sqlx::Error>;
-    async fn find_lake_import_job_by_id(&self, job_id: Uuid) -> Result<Option<LakeImportJob>, sqlx::Error>;
+    async fn get_lake_import_job(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<LakeImportJob>, sqlx::Error>;
+    async fn start_lake_import_job(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<LakeImportJob>, sqlx::Error>;
+    async fn complete_lake_import_job(
+        &self,
+        id: Uuid,
+        created_table_ids: &[Uuid],
+    ) -> Result<(), sqlx::Error>;
+    async fn find_lake_import_job_by_id(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<LakeImportJob>, sqlx::Error>;
 }
 
 #[derive(Clone)]
@@ -52,11 +66,7 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         .await
     }
 
-    async fn fail_lake_import_job(
-        &self,
-        id: Uuid,
-        error: &str,
-    ) -> Result<(), sqlx::Error> {
+    async fn fail_lake_import_job(&self, id: Uuid, error: &str) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE lake_import_jobs SET status='FAILED',error_message=$2,completed_at=NOW() WHERE id=$1"
         )
@@ -73,7 +83,7 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         job_id: Uuid,
     ) -> Result<Option<LakeImportJob>, sqlx::Error> {
         sqlx::query_as::<_, LakeImportJob>(
-            "SELECT * FROM lake_import_jobs WHERE id=$1 AND workspace_id=$2"
+            "SELECT * FROM lake_import_jobs WHERE id=$1 AND workspace_id=$2",
         )
         .bind(job_id)
         .bind(workspace_id)
@@ -112,11 +122,9 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         &self,
         job_id: Uuid,
     ) -> Result<Option<LakeImportJob>, sqlx::Error> {
-        sqlx::query_as::<_, LakeImportJob>(
-            "SELECT * FROM lake_import_jobs WHERE id=$1"
-        )
-        .bind(job_id)
-        .fetch_optional(&self.pool)
-        .await
+        sqlx::query_as::<_, LakeImportJob>("SELECT * FROM lake_import_jobs WHERE id=$1")
+            .bind(job_id)
+            .fetch_optional(&self.pool)
+            .await
     }
 }

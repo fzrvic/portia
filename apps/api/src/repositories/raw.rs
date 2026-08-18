@@ -7,8 +7,16 @@ use crate::repositories::{RawAsset, RawFile};
 pub trait RawRepository: Send + Sync {
     async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, sqlx::Error>;
     async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFile>, sqlx::Error>;
-    async fn find_raw_asset(&self, workspace_id: Uuid, asset_id: Uuid) -> Result<Option<RawAsset>, sqlx::Error>;
-    async fn get_raw_files_by_ids(&self, workspace_id: Uuid, file_ids: &[Uuid]) -> Result<Vec<RawFile>, sqlx::Error>;
+    async fn find_raw_asset(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+    ) -> Result<Option<RawAsset>, sqlx::Error>;
+    async fn get_raw_files_by_ids(
+        &self,
+        workspace_id: Uuid,
+        file_ids: &[Uuid],
+    ) -> Result<Vec<RawFile>, sqlx::Error>;
     async fn create_raw_asset(
         &self,
         id: Uuid,
@@ -60,7 +68,7 @@ impl RawRepository for PostgresRawRepository {
         asset_id: Uuid,
     ) -> Result<Option<RawAsset>, sqlx::Error> {
         sqlx::query_as::<_, RawAsset>(
-            "SELECT * FROM raw_assets WHERE id = $1 AND workspace_id = $2"
+            "SELECT * FROM raw_assets WHERE id = $1 AND workspace_id = $2",
         )
         .bind(asset_id)
         .bind(workspace_id)
@@ -135,7 +143,9 @@ impl RawRepository for PostgresRawRepository {
         .await?;
 
         if referenced_count > 0 {
-            return Ok(Err("Cannot delete asset because its files are still in the data lake".to_string()));
+            return Ok(Err(
+                "Cannot delete asset because its files are still in the data lake".to_string(),
+            ));
         }
 
         sqlx::query("DELETE FROM raw_assets WHERE id = $1")

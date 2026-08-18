@@ -72,11 +72,12 @@ impl GoogleDriveImportManager {
         let client = self.client()?;
         // Fetch metadata to verify access and get file details
         let metadata = client.get_metadata(&file_id).await?;
-        let size_bytes = metadata.size
+        let size_bytes = metadata
+            .size
             .as_ref()
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
-            
+
         let source_key = source_key(&file_id);
         let already_imported: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM raw_assets WHERE workspace_id = $1 AND metadata->>'source_key' = $2)",
@@ -100,7 +101,8 @@ impl GoogleDriveImportManager {
             "imported_at": Utc::now(),
         });
 
-        let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo =
+            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
         let job = job_repo
             .create_google_drive_import_job(
                 Uuid::new_v4(),
@@ -123,12 +125,16 @@ impl GoogleDriveImportManager {
         workspace_id: Uuid,
         job_id: Uuid,
     ) -> Result<Option<GoogleDriveImportJob>, sqlx::Error> {
-        let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
-        job_repo.get_google_drive_import_job(workspace_id, job_id).await
+        let job_repo =
+            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        job_repo
+            .get_google_drive_import_job(workspace_id, job_id)
+            .await
     }
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
-        let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo =
+            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
         job_repo.fail_google_drive_import_job(job_id, error).await
     }
 
@@ -140,7 +146,8 @@ impl GoogleDriveImportManager {
     }
 
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo =
+            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
         let job = job_repo
             .start_google_drive_import_job(job_id)
             .await
@@ -151,14 +158,16 @@ impl GoogleDriveImportManager {
 
         let client = self.client()?;
         let temporary = temporary_path(job.id);
-        
+
         // Setup range downloading stream and progress callback
         let pool_for_progress = self.pool.clone();
         let progress_callback = move |bytes_downloaded| {
             let pool = pool_for_progress.clone();
             tokio::spawn(async move {
                 let repo = crate::repositories::PostgresGoogleDriveJobRepository::new(pool);
-                let _ = repo.update_google_drive_import_progress(job_id, bytes_downloaded as i64).await;
+                let _ = repo
+                    .update_google_drive_import_progress(job_id, bytes_downloaded as i64)
+                    .await;
             });
         };
 
@@ -227,7 +236,8 @@ impl GoogleDriveImportManager {
             .await
             .map_err(|error| error.to_string())?;
 
-        let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo =
+            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
         job_repo
             .complete_google_drive_import_job(job.id, raw_asset_id, source_metadata)
             .await
@@ -314,7 +324,13 @@ impl GoogleDriveClient {
         Ok(response)
     }
 
-    pub async fn download<F>(&self, file_id: &str, target: &PathBuf, max_bytes: u64, mut progress_callback: F) -> Result<(), String>
+    pub async fn download<F>(
+        &self,
+        file_id: &str,
+        target: &PathBuf,
+        max_bytes: u64,
+        mut progress_callback: F,
+    ) -> Result<(), String>
     where
         F: FnMut(u64) + Send + 'static,
     {
@@ -332,7 +348,10 @@ impl GoogleDriveClient {
             .error_for_status()
             .map_err(|err| format!("Google Drive download returned error status: {err}"))?;
 
-        if response.content_length().is_some_and(|size| size > max_bytes) {
+        if response
+            .content_length()
+            .is_some_and(|size| size > max_bytes)
+        {
             return Err(format!(
                 "Google Drive file exceeds the configured {} byte limit",
                 max_bytes
@@ -352,9 +371,10 @@ impl GoogleDriveClient {
         let mut stream = response.bytes_stream();
         let mut bytes = 0_u64;
         let mut last_reported = 0_u64;
-        
+
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|err| format!("Google Drive chunk download failed: {err}"))?;
+            let chunk =
+                chunk.map_err(|err| format!("Google Drive chunk download failed: {err}"))?;
             bytes = bytes.saturating_add(chunk.len() as u64);
             if bytes > max_bytes {
                 return Err(format!(
@@ -366,7 +386,7 @@ impl GoogleDriveClient {
                 .write_all(&chunk)
                 .await
                 .map_err(|error| error.to_string())?;
-                
+
             // Report progress every 1 MB
             if bytes.saturating_sub(last_reported) >= 1024 * 1024 {
                 last_reported = bytes;
@@ -410,9 +430,10 @@ pub fn validate_file_id(file_id: &str) -> Result<(), String> {
     if file_id.len() < 10 || file_id.len() > 100 {
         return Err("Invalid Google Drive File ID length".to_string());
     }
-    if !file_id.chars().all(|character| {
-        character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
-    }) {
+    if !file_id
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
         return Err("Google Drive File ID contains invalid characters".to_string());
     }
     Ok(())

@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use crate::repositories::*;
 
-
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeTableFromQueryReq {
     pub name: String,
@@ -37,14 +36,11 @@ pub struct UpdateDatasetReq {
     pub lake_table_ids: Vec<Uuid>,
 }
 
-
-
 #[derive(Debug, Deserialize)]
 pub struct CreateWorkspaceReq {
     pub name: String,
     pub description: Option<String>,
 }
-
 
 #[derive(Debug, Deserialize)]
 pub struct CreateKaggleImportReq {
@@ -73,8 +69,6 @@ pub struct KaggleSearchResult {
     pub version: Option<String>,
     pub files: Vec<KaggleFile>,
 }
-
-
 
 #[derive(Debug, Deserialize)]
 pub struct CreateEnvironmentReq {

@@ -6,8 +6,16 @@ use crate::repositories::QueryExecution;
 #[async_trait::async_trait]
 pub trait QueryExecutionRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecution>, sqlx::Error>;
-    async fn get(&self, workspace_id: Uuid, job_id: Uuid) -> Result<Option<QueryExecution>, sqlx::Error>;
-    async fn result(&self, workspace_id: Uuid, job_id: Uuid) -> Result<Option<(String, Option<serde_json::Value>, Option<String>)>, sqlx::Error>;
+    async fn get(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<QueryExecution>, sqlx::Error>;
+    async fn result(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<(String, Option<serde_json::Value>, Option<String>)>, sqlx::Error>;
 }
 
 #[derive(Clone)]

@@ -333,12 +333,7 @@ pub async fn create_google_drive_import(
     let name = valid_name(payload.name.unwrap_or(default_name))?;
     let job = state
         .google_drive_imports
-        .submit(
-            workspace_id,
-            payload.file_id,
-            name,
-            payload.description,
-        )
+        .submit(workspace_id, payload.file_id, name, payload.description)
         .await
         .map_err(bad)?;
 

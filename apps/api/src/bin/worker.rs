@@ -10,9 +10,8 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::workflows::{
     activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
-    kaggle_import::KaggleImportWorkflow, lake_ingestion::LakeIngestionWorkflow,
-    query_execution::QueryExecutionWorkflow, google_drive_import::GoogleDriveImportWorkflow,
-    JOB_TASK_QUEUE,
+    google_drive_import::GoogleDriveImportWorkflow, kaggle_import::KaggleImportWorkflow,
+    lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow, JOB_TASK_QUEUE,
 };
 
 #[tokio::main]

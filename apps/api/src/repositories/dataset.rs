@@ -6,10 +6,27 @@ use crate::repositories::Dataset;
 #[async_trait::async_trait]
 pub trait DatasetRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, sqlx::Error>;
-    async fn find(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<Option<Dataset>, sqlx::Error>;
+    async fn find(
+        &self,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+    ) -> Result<Option<Dataset>, sqlx::Error>;
     async fn exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, sqlx::Error>;
-    async fn create(&self, id: Uuid, workspace_id: Uuid, name: String, description: Option<String>, lake_table_ids: Vec<Uuid>) -> Result<Dataset, sqlx::Error>;
-    async fn update(&self, workspace_id: Uuid, dataset_id: Uuid, description: Option<String>, lake_table_ids: Vec<Uuid>) -> Result<Dataset, sqlx::Error>;
+    async fn create(
+        &self,
+        id: Uuid,
+        workspace_id: Uuid,
+        name: String,
+        description: Option<String>,
+        lake_table_ids: Vec<Uuid>,
+    ) -> Result<Dataset, sqlx::Error>;
+    async fn update(
+        &self,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+        description: Option<String>,
+        lake_table_ids: Vec<Uuid>,
+    ) -> Result<Dataset, sqlx::Error>;
     async fn delete(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<(), sqlx::Error>;
 }
 
@@ -45,16 +62,14 @@ impl DatasetRepository for PostgresDatasetRepository {
             .await
     }
 
-    async fn exists(
-        &self,
-        workspace_id: Uuid,
-        name: &str,
-    ) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM datasets WHERE workspace_id = $1 AND name = $2)")
-            .bind(workspace_id)
-            .bind(name)
-            .fetch_one(&self.pool)
-            .await
+    async fn exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM datasets WHERE workspace_id = $1 AND name = $2)",
+        )
+        .bind(workspace_id)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
     }
 
     async fn create(
@@ -77,13 +92,11 @@ impl DatasetRepository for PostgresDatasetRepository {
         .await?;
 
         for table_id in &lake_table_ids {
-            sqlx::query(
-                "INSERT INTO dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)"
-            )
-            .bind(id)
-            .bind(table_id)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("INSERT INTO dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)")
+                .bind(id)
+                .bind(table_id)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
 
@@ -106,7 +119,7 @@ impl DatasetRepository for PostgresDatasetRepository {
     ) -> Result<Dataset, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let dataset = sqlx::query_as::<_, Dataset>(
-            "UPDATE datasets SET description = $3 WHERE id = $1 AND workspace_id = $2 RETURNING *"
+            "UPDATE datasets SET description = $3 WHERE id = $1 AND workspace_id = $2 RETURNING *",
         )
         .bind(dataset_id)
         .bind(workspace_id)
@@ -120,13 +133,11 @@ impl DatasetRepository for PostgresDatasetRepository {
             .await?;
 
         for table_id in &lake_table_ids {
-            sqlx::query(
-                "INSERT INTO dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)"
-            )
-            .bind(dataset_id)
-            .bind(table_id)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("INSERT INTO dataset_tables (dataset_id, lake_table_id) VALUES ($1, $2)")
+                .bind(dataset_id)
+                .bind(table_id)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
 
@@ -140,11 +151,7 @@ impl DatasetRepository for PostgresDatasetRepository {
         })
     }
 
-    async fn delete(
-        &self,
-        workspace_id: Uuid,
-        dataset_id: Uuid,
-    ) -> Result<(), sqlx::Error> {
+    async fn delete(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM dataset_tables WHERE dataset_id = $1")
             .bind(dataset_id)

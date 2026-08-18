@@ -1,4 +1,3 @@
-
 pub fn validate_dataset_name(name: &str) -> Result<String, String> {
     let name = name.trim().to_string();
     if name.is_empty() {

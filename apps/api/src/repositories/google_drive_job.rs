@@ -1,6 +1,6 @@
+use crate::repositories::GoogleDriveImportJob;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::repositories::GoogleDriveImportJob;
 
 #[async_trait::async_trait]
 pub trait GoogleDriveJobRepository: Send + Sync {
@@ -15,30 +15,30 @@ pub trait GoogleDriveJobRepository: Send + Sync {
         source_metadata: serde_json::Value,
         max_bytes: i64,
     ) -> Result<GoogleDriveImportJob, sqlx::Error>;
-    
+
     async fn get_google_drive_import_job(
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
     ) -> Result<Option<GoogleDriveImportJob>, sqlx::Error>;
-    
+
     async fn fail_google_drive_import_job(
         &self,
         job_id: Uuid,
         error: &str,
     ) -> Result<(), sqlx::Error>;
-    
+
     async fn start_google_drive_import_job(
         &self,
         job_id: Uuid,
     ) -> Result<Option<GoogleDriveImportJob>, sqlx::Error>;
-    
+
     async fn update_google_drive_import_progress(
         &self,
         job_id: Uuid,
         bytes_downloaded: i64,
     ) -> Result<(), sqlx::Error>;
-    
+
     async fn complete_google_drive_import_job(
         &self,
         job_id: Uuid,
@@ -92,7 +92,7 @@ impl GoogleDriveJobRepository for PostgresGoogleDriveJobRepository {
         job_id: Uuid,
     ) -> Result<Option<GoogleDriveImportJob>, sqlx::Error> {
         sqlx::query_as::<_, GoogleDriveImportJob>(
-            "SELECT * FROM google_drive_import_jobs WHERE id = $1 AND workspace_id = $2"
+            "SELECT * FROM google_drive_import_jobs WHERE id = $1 AND workspace_id = $2",
         )
         .bind(job_id)
         .bind(workspace_id)

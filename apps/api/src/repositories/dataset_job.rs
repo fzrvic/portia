@@ -1,6 +1,6 @@
+use crate::repositories::DatasetReconciliationJob;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::repositories::DatasetReconciliationJob;
 
 #[async_trait::async_trait]
 pub trait DatasetJobRepository: Send + Sync {
@@ -16,10 +16,20 @@ pub trait DatasetJobRepository: Send + Sync {
         workflow_id: String,
     ) -> Result<DatasetReconciliationJob, sqlx::Error>;
     async fn fail_reconciliation_job(&self, id: Uuid, error: &str) -> Result<(), sqlx::Error>;
-    async fn get_dataset_reconciliation_job(&self, workspace_id: Uuid, job_id: Uuid) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
-    async fn start_reconciliation_job(&self, job_id: Uuid) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
+    async fn get_dataset_reconciliation_job(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
+    async fn start_reconciliation_job(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
     async fn complete_reconciliation_job(&self, id: Uuid) -> Result<(), sqlx::Error>;
-    async fn find_reconciliation_job_by_id(&self, job_id: Uuid) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
+    async fn find_reconciliation_job_by_id(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJob>, sqlx::Error>;
 }
 
 #[derive(Clone)]
@@ -61,11 +71,7 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         .await
     }
 
-    async fn fail_reconciliation_job(
-        &self,
-        id: Uuid,
-        error: &str,
-    ) -> Result<(), sqlx::Error> {
+    async fn fail_reconciliation_job(&self, id: Uuid, error: &str) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE dataset_reconciliation_jobs SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1"
         )
@@ -100,10 +106,7 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         .await
     }
 
-    async fn complete_reconciliation_job(
-        &self,
-        id: Uuid,
-    ) -> Result<(), sqlx::Error> {
+    async fn complete_reconciliation_job(&self, id: Uuid) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE dataset_reconciliation_jobs SET status='COMPLETED',completed_at=NOW(),error_message=NULL WHERE id=$1"
         )
@@ -118,7 +121,7 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         job_id: Uuid,
     ) -> Result<Option<DatasetReconciliationJob>, sqlx::Error> {
         sqlx::query_as::<_, DatasetReconciliationJob>(
-            "SELECT * FROM dataset_reconciliation_jobs WHERE id=$1"
+            "SELECT * FROM dataset_reconciliation_jobs WHERE id=$1",
         )
         .bind(job_id)
         .fetch_optional(&self.pool)

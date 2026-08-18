@@ -21,8 +21,17 @@ pub trait WorkspaceRepository: Send + Sync {
     async fn default_user(&self) -> Result<Option<User>, sqlx::Error>;
     async fn list(&self) -> Result<Vec<Workspace>, sqlx::Error>;
     async fn list_for_user(&self, user_id: Uuid) -> Result<Vec<Workspace>, sqlx::Error>;
-    async fn create_for_user(&self, user_id: Uuid, name: &str, description: Option<&str>) -> Result<Workspace, sqlx::Error>;
-    async fn create_for_default_user(&self, name: &str, description: Option<&str>) -> Result<Option<Workspace>, sqlx::Error>;
+    async fn create_for_user(
+        &self,
+        user_id: Uuid,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<Workspace, sqlx::Error>;
+    async fn create_for_default_user(
+        &self,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<Option<Workspace>, sqlx::Error>;
     async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, sqlx::Error>;
     async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceFiles>, sqlx::Error>;
     async fn seed_default_data(&self) -> Result<(), String>;
@@ -112,22 +121,22 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        let environment_repo = crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
+        let environment_repo =
+            crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
         use crate::repositories::EnvironmentRepository;
-        environment_repo.ensure_default_environments(workspace.id)
+        environment_repo
+            .ensure_default_environments(workspace.id)
             .await
             .map_err(|e| sqlx::Error::Protocol(e))?;
         Ok(workspace)
     }
 
-    async fn details(
-        &self,
-        workspace_id: Uuid,
-    ) -> Result<Option<WorkspaceDetails>, sqlx::Error> {
-        let Some(workspace) = sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces WHERE id = $1")
-            .bind(workspace_id)
-            .fetch_optional(&self.pool)
-            .await?
+    async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, sqlx::Error> {
+        let Some(workspace) =
+            sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces WHERE id = $1")
+                .bind(workspace_id)
+                .fetch_optional(&self.pool)
+                .await?
         else {
             return Ok(None);
         };
@@ -136,10 +145,11 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
                 .bind(workspace_id)
                 .fetch_all(&self.pool)
                 .await?;
-        let storages = sqlx::query_as::<_, Storage>("SELECT * FROM storages WHERE workspace_id = $1")
-            .bind(workspace_id)
-            .fetch_all(&self.pool)
-            .await?;
+        let storages =
+            sqlx::query_as::<_, Storage>("SELECT * FROM storages WHERE workspace_id = $1")
+                .bind(workspace_id)
+                .fetch_all(&self.pool)
+                .await?;
         Ok(Some(WorkspaceDetails {
             workspace,
             engines,
@@ -147,10 +157,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         }))
     }
 
-    async fn delete(
-        &self,
-        workspace_id: Uuid,
-    ) -> Result<Option<WorkspaceFiles>, sqlx::Error> {
+    async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceFiles>, sqlx::Error> {
         let raw_asset_ids = sqlx::query_scalar("SELECT id FROM raw_assets WHERE workspace_id = $1")
             .bind(workspace_id)
             .fetch_all(&self.pool)
@@ -180,23 +187,28 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
             return Ok(());
         }
 
-        let user =
-            sqlx::query_as::<_, User>("INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *")
-                .bind("developer@learnsql.io")
-                .bind("Dev User")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|error| error.to_string())?;
-        let workspace = self.create_for_user(
-            user.id,
-            "Default Workspace",
-            Some("Main interactive SQL workbench workspace"),
+        let user = sqlx::query_as::<_, User>(
+            "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *",
         )
+        .bind("developer@learnsql.io")
+        .bind("Dev User")
+        .fetch_one(&self.pool)
         .await
         .map_err(|error| error.to_string())?;
-        let environment_repo = crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
+        let workspace = self
+            .create_for_user(
+                user.id,
+                "Default Workspace",
+                Some("Main interactive SQL workbench workspace"),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        let environment_repo =
+            crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone());
         use crate::repositories::EnvironmentRepository;
-        environment_repo.ensure_default_environments(workspace.id).await?;
+        environment_repo
+            .ensure_default_environments(workspace.id)
+            .await?;
         println!(
             "✅ Seeding complete! User ID: {}, Workspace ID: {}",
             user.id, workspace.id

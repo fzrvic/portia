@@ -6,8 +6,16 @@ use crate::repositories::LakeTable;
 #[async_trait::async_trait]
 pub trait LakeRepository: Send + Sync {
     async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, sqlx::Error>;
-    async fn find_lake_table(&self, workspace_id: Uuid, table_id: Uuid) -> Result<Option<LakeTable>, sqlx::Error>;
-    async fn lake_table_name_exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, sqlx::Error>;
+    async fn find_lake_table(
+        &self,
+        workspace_id: Uuid,
+        table_id: Uuid,
+    ) -> Result<Option<LakeTable>, sqlx::Error>;
+    async fn lake_table_name_exists(
+        &self,
+        workspace_id: Uuid,
+        name: &str,
+    ) -> Result<bool, sqlx::Error>;
     async fn create_lake_table_from_query_parquet(
         &self,
         workspace_id: Uuid,
@@ -21,10 +29,27 @@ pub trait LakeRepository: Send + Sync {
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, sqlx::Error>;
-    async fn cleanup_query_table(&self, workspace_id: Uuid, asset_id: Uuid, table_name: &str) -> Result<(), sqlx::Error>;
-    async fn delete_lake_table(&self, workspace_id: Uuid, table_id: Uuid) -> Result<Result<(), String>, sqlx::Error>;
-    async fn get_completed_query_execution_info(&self, workspace_id: Uuid, execution_id: Uuid) -> Result<Option<(String, String, String, Option<Uuid>)>, sqlx::Error>;
-    async fn verify_lake_tables_exist(&self, workspace_id: Uuid, table_ids: &[Uuid]) -> Result<bool, sqlx::Error>;
+    async fn cleanup_query_table(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+        table_name: &str,
+    ) -> Result<(), sqlx::Error>;
+    async fn delete_lake_table(
+        &self,
+        workspace_id: Uuid,
+        table_id: Uuid,
+    ) -> Result<Result<(), String>, sqlx::Error>;
+    async fn get_completed_query_execution_info(
+        &self,
+        workspace_id: Uuid,
+        execution_id: Uuid,
+    ) -> Result<Option<(String, String, String, Option<Uuid>)>, sqlx::Error>;
+    async fn verify_lake_tables_exist(
+        &self,
+        workspace_id: Uuid,
+        table_ids: &[Uuid],
+    ) -> Result<bool, sqlx::Error>;
 }
 
 #[derive(Clone)]
@@ -53,7 +78,7 @@ impl LakeRepository for PostgresLakeRepository {
         table_id: Uuid,
     ) -> Result<Option<LakeTable>, sqlx::Error> {
         sqlx::query_as::<_, LakeTable>(
-            "SELECT * FROM lake_tables WHERE id = $1 AND workspace_id = $2"
+            "SELECT * FROM lake_tables WHERE id = $1 AND workspace_id = $2",
         )
         .bind(table_id)
         .bind(workspace_id)
@@ -70,7 +95,7 @@ impl LakeRepository for PostgresLakeRepository {
             return Ok(true);
         }
         let found: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)"
+            "SELECT COUNT(*) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)",
         )
         .bind(workspace_id)
         .bind(table_ids)
@@ -84,11 +109,13 @@ impl LakeRepository for PostgresLakeRepository {
         workspace_id: Uuid,
         name: &str,
     ) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM lake_tables WHERE workspace_id = $1 AND name = $2)")
-            .bind(workspace_id)
-            .bind(name)
-            .fetch_one(&self.pool)
-            .await
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM lake_tables WHERE workspace_id = $1 AND name = $2)",
+        )
+        .bind(workspace_id)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
     }
 
     async fn create_lake_table_from_query_parquet(

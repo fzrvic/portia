@@ -1,10 +1,10 @@
-use std::fs;
-use std::path::{PathBuf};
-use uuid::Uuid;
 use duckdb::Connection;
+use std::fs;
+use std::path::PathBuf;
+use uuid::Uuid;
 
+use super::lake::{attach_lake, environment_db_path, quote, sql_name};
 use super::raw::ROOT;
-use super::lake::{environment_db_path, attach_lake, sql_name, quote};
 
 pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
     let path = environment_db_path(environment_id, provider)?;

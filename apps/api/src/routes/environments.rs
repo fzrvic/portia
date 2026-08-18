@@ -20,10 +20,7 @@ use super::{internal_error, service_error, ApiResult};
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
-        .route(
-            "/api/workspaces/:id/environments",
-            get(list).post(create),
-        )
+        .route("/api/workspaces/:id/environments", get(list).post(create))
         .route(
             "/api/workspaces/:id/environments/:env_id/schema",
             get(schema),
@@ -38,7 +35,9 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<DataEnvironment>>> {
-    state.environment_repo.list(workspace_id)
+    state
+        .environment_repo
+        .list(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error)
@@ -49,7 +48,9 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateEnvironmentReq>,
 ) -> ApiResult<Json<DataEnvironment>> {
-    state.environment_repo.create(workspace_id, payload)
+    state
+        .environment_repo
+        .create(workspace_id, payload)
         .await
         .map(Json)
         .map_err(service_error)
@@ -136,7 +137,9 @@ async fn find(
     workspace_id: Uuid,
     environment_id: Uuid,
 ) -> ApiResult<DataEnvironment> {
-    state.environment_repo.find(workspace_id, environment_id)
+    state
+        .environment_repo
+        .find(workspace_id, environment_id)
         .await
         .map_err(internal_error)?
         .ok_or((
@@ -144,4 +147,3 @@ async fn find(
             "Data Environment not found".to_string(),
         ))
 }
-

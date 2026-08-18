@@ -92,7 +92,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("ℹ️ Kaggle dataset import is disabled; set KAGGLE_API_TOKEN to enable it");
     }
 
-    let google_drive_imports = learnsql_api::services::google_drive::GoogleDriveImportManager::new(pool.clone());
+    let google_drive_imports =
+        learnsql_api::services::google_drive::GoogleDriveImportManager::new(pool.clone());
     if google_drive_imports.configured() {
         println!("📚 Google Drive import is configured");
     } else {
