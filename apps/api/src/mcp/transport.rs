@@ -75,7 +75,7 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     let origins = comma_separated(&env::var("MCP_ALLOWED_ORIGINS").unwrap_or_default());
     let server = McpServer::new(state);
     let mut config = StreamableHttpServerConfig::default()
-        .with_legacy_session_mode(false)
+        .with_legacy_session_mode(true)
         .with_json_response(true);
     if !hosts.is_empty() {
         config = config.with_allowed_hosts(hosts);
