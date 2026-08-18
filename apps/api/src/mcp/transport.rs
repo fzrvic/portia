@@ -57,25 +57,33 @@ fn token_matches(expected: &[u8], supplied: &[u8]) -> bool {
     supplied.len() == expected.len() && bool::from(supplied.ct_eq(expected))
 }
 
+fn comma_separated(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 pub fn router(state: Arc<AppState>) -> Option<Router> {
     let token = env::var("MCP_API_TOKEN").ok()?.trim().as_bytes().to_vec();
     if token.is_empty() {
         return None;
     }
-    let origins = env::var("MCP_ALLOWED_ORIGINS")
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
-        .collect();
+    let hosts = comma_separated(&env::var("MCP_ALLOWED_HOSTS").unwrap_or_default());
+    let origins = comma_separated(&env::var("MCP_ALLOWED_ORIGINS").unwrap_or_default());
     let server = McpServer::new(state);
+    let mut config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true);
+    if !hosts.is_empty() {
+        config = config.with_allowed_hosts(hosts);
+    }
     let service = StreamableHttpService::new(
         move || Ok(server.clone()),
         LocalSessionManager::default().into(),
-        StreamableHttpServerConfig::default()
-            .with_legacy_session_mode(false)
-            .with_json_response(true),
+        config,
     );
     let auth = McpAuth {
         token: Arc::new(token),
@@ -90,7 +98,7 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
 
 #[cfg(test)]
 mod tests {
-    use super::token_matches;
+    use super::{comma_separated, token_matches};
 
     #[test]
     fn bearer_tokens_require_an_exact_match() {
@@ -98,5 +106,14 @@ mod tests {
         assert!(!token_matches(b"correct-secret", b"wrong-secret"));
         assert!(!token_matches(b"correct-secret", b"correct-secret-extra"));
         assert!(!token_matches(b"correct-secret", b""));
+    }
+
+    #[test]
+    fn parses_comma_separated_configuration() {
+        assert_eq!(
+            comma_separated(" localhost, api:4000, ,mcp.example.com "),
+            ["localhost", "api:4000", "mcp.example.com"]
+        );
+        assert!(comma_separated(" , ").is_empty());
     }
 }

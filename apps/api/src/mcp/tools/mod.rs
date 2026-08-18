@@ -18,6 +18,41 @@ impl McpServer {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::McpServer;
+
+    #[test]
+    fn tool_router_exposes_expected_tools() {
+        let mut names = McpServer::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|tool| tool.name.into_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+
+        assert_eq!(
+            names,
+            [
+                "create_dataset",
+                "create_environment",
+                "create_workspace",
+                "delete_dataset",
+                "delete_lake_table",
+                "delete_raw_asset",
+                "delete_workspace",
+                "execute_sql",
+                "import_google_drive",
+                "import_kaggle",
+                "import_raw_files_to_lake",
+                "save_query_as_lake_table",
+                "search_kaggle",
+                "update_dataset",
+            ]
+        );
+    }
+}
+
 #[tool_router]
 impl McpServer {
     #[tool(description = "Create a LearnSQL workspace for the default user")]

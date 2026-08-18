@@ -110,7 +110,7 @@ URL: http://localhost:4000/mcp
 Header: Authorization: Bearer <MCP_API_TOKEN>
 ```
 
-Browser-origin requests are rejected unless their exact origin is listed in the comma-separated `MCP_ALLOWED_ORIGINS` setting. Requests from ordinary server-side MCP clients do not carry an `Origin` header and need no entry.
+By default, MCP requests are accepted only for the loopback hosts `localhost`, `127.0.0.1`, and `::1`. Set `MCP_ALLOWED_HOSTS` to a comma-separated list of hostnames or `host:port` authorities for Docker-network, LAN, reverse-proxy, or public access; entries do not include a scheme or path. Browser-origin requests are rejected unless their exact origin is listed in the comma-separated `MCP_ALLOWED_ORIGINS` setting. Requests from ordinary server-side MCP clients do not carry an `Origin` header and need no origin entry.
 
 ## Useful commands
 

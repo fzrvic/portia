@@ -2,7 +2,7 @@ use rmcp::{
     handler::server::{tool::ToolCallContext, ServerHandler},
     model::*,
     service::{RequestContext, RoleServer},
-    ErrorData as McpError,
+    tool_handler, ErrorData as McpError,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -14,6 +14,7 @@ use super::{
     McpServer,
 };
 
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_tasks().build())
