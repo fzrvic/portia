@@ -80,12 +80,13 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     }
     let hosts = comma_separated(&env::var("MCP_ALLOWED_HOSTS").unwrap_or_default());
     let origins = comma_separated(&env::var("MCP_ALLOWED_ORIGINS").unwrap_or_default());
+    let legacy_session_mode = true;
     let server = McpServer::new(state);
     let mut config = StreamableHttpServerConfig::default()
-        .with_legacy_session_mode(true)
+        .with_legacy_session_mode(legacy_session_mode)
         .with_json_response(true);
     if !hosts.is_empty() {
-        config = config.with_allowed_hosts(hosts);
+        config = config.with_allowed_hosts(hosts.clone());
     }
     if !origins.is_empty() {
         config = config.with_allowed_origins(origins.clone());
@@ -102,6 +103,14 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
         .nest_service("/mcp", service)
         .layer(middleware::from_fn_with_state(auth, authorize));
     let cors_origins = cors_origin_headers(&origins);
+    tracing::info!(
+        legacy_session_mode,
+        allowed_hosts = ?hosts,
+        cors_enabled = !cors_origins.is_empty(),
+        cors_allowed_origins = ?cors_origins,
+        cors_allowed_methods = ?[Method::GET, Method::POST, Method::DELETE],
+        "initialized MCP server"
+    );
     if cors_origins.is_empty() {
         Some(router)
     } else {
