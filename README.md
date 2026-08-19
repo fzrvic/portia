@@ -100,6 +100,8 @@ The README documents system behavior and how to run it, not a hand-maintained en
 
 The API includes a Streamable HTTP MCP server at `http://localhost:4000/mcp`. It is disabled unless `MCP_API_TOKEN` is set. MCP clients must send that value as an `Authorization: Bearer ...` header. The server exposes LearnSQL workspaces, environments, schemas, repository records, and execution history as JSON resources, plus tools for read-only SQL execution and repository management. Query execution uses durable MCP tasks when the client advertises task support. Other clients wait synchronously for up to 55 seconds and receive an execution resource URI if the durable query is still running.
 
+The MCP HTTP transport is stateless by default for compatibility with clients such as `mcp-remote`. Set `MCP_LEGACY_SESSION_MODE=true` only for legacy clients that preserve the `Mcp-Session-Id` response header and send it on every request after initialization.
+
 Destructive MCP tools require `confirm: true` and the entity's exact current name.
 
 For a generic MCP client or Inspector, use:

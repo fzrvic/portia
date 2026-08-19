@@ -60,6 +60,13 @@ fn comma_separated(value: &str) -> Vec<String> {
         .collect()
 }
 
+fn legacy_session_mode() -> bool {
+    env::var("MCP_LEGACY_SESSION_MODE")
+        .ok()
+        .and_then(|value| value.trim().parse::<bool>().ok())
+        .unwrap_or(false)
+}
+
 fn cors_origin_headers(origins: &[String]) -> Vec<HeaderValue> {
     origins
         .iter()
@@ -80,7 +87,7 @@ pub fn router(state: Arc<AppState>) -> Option<Router> {
     }
     let hosts = comma_separated(&env::var("MCP_ALLOWED_HOSTS").unwrap_or_default());
     let origins = comma_separated(&env::var("MCP_ALLOWED_ORIGINS").unwrap_or_default());
-    let legacy_session_mode = true;
+    let legacy_session_mode = legacy_session_mode();
     let server = McpServer::new(state);
     let mut config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(legacy_session_mode)
