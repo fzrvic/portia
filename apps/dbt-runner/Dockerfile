@@ -7,8 +7,6 @@ COPY apps/dbt-runner/platform_dbt_project.yml /app/platform_packages/dbt_project
 RUN dbt deps --project-dir /app/platform_packages
 COPY apps/dbt-runner/app.py ./
 COPY apps/dbt-runner/runner_validation.py ./
-COPY apps/dbt-runner/package_policy.py ./
-COPY apps/dbt-runner/git_storage.py ./
 COPY apps/dbt-runner/project_layout.py ./
 COPY apps/dbt-runner/runner_limits.py ./
 EXPOSE 8080
