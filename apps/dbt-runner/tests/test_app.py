@@ -19,6 +19,7 @@ from runner_validation import (
     validate_model_name,
 )
 from project_layout import enforce_project_layout
+from lake_catalog import workspace_catalog_path
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, memory_limit_preexec, run_limited_process
 
 try:
@@ -55,6 +56,16 @@ class LakeSourceTests(unittest.TestCase):
         self.assertEqual(sources.count('name: "orders"'), 1)
         self.assertIn('name: "a: table"', sources)
         self.assertIn("name: learnsql_lake", sources)
+
+    def test_workspace_catalog_path_converts_uuid_to_a_path_component(self):
+        workspace_id = parse_uuid("34e3ff74-04e5-4ab4-b920-60ccebc28c70")
+
+        path = workspace_catalog_path(Path("/repository/lake"), workspace_id)
+
+        self.assertEqual(
+            path,
+            Path("/repository/lake/34e3ff74-04e5-4ab4-b920-60ccebc28c70/catalog.duckdb"),
+        )
 
 
 class BuildCommandTests(unittest.TestCase):

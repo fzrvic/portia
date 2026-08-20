@@ -24,6 +24,7 @@ from runner_validation import (
     validate_materialization_artifacts,
 )
 from project_layout import enforce_project_layout
+from lake_catalog import workspace_catalog_path
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, run_limited_process
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -98,13 +99,15 @@ def _quote(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 def _stage_lake_inputs(workspace_id: UUID, target: Path) -> list[str]:
-    catalog = Path("/app/data/env_storage/repository/lake") / workspace_id / "catalog.duckdb"
+    catalog = workspace_catalog_path(
+        Path("/app/data/env_storage/repository/lake"), workspace_id
+    )
     if not catalog.exists():
         raise HTTPException(409, "workspace DuckLake catalog is not available to the runner")
     connection = duckdb.connect(str(target))
     try:
         endpoint = os.environ["S3_ENDPOINT"].removeprefix("http://").removeprefix("https://")
-        connection.execute("INSTALL httpfs; LOAD httpfs; INSTALL ducklake; LOAD ducklake")
+        connection.execute("LOAD httpfs; LOAD ducklake")
         connection.execute(f"SET s3_endpoint = '{endpoint.replace("'", "''")}';")
         connection.execute("SET s3_url_style = 'path'")
         connection.execute(f"SET s3_access_key_id = '{os.environ['S3_ACCESS_KEY_ID'].replace("'", "''")}';")
@@ -112,7 +115,9 @@ def _stage_lake_inputs(workspace_id: UUID, target: Path) -> list[str]:
         if os.environ["S3_ENDPOINT"].startswith("http://"):
             connection.execute("SET s3_use_ssl = false")
         data = f"s3://{os.environ['S3_BUCKET']}/lake/{workspace_id}/data"
-        connection.execute(f"ATTACH 'ducklake:{catalog}' AS lake (DATA_PATH '{data}')")
+        connection.execute(
+            f"ATTACH 'ducklake:{catalog}' AS lake (DATA_PATH '{data}', READ_ONLY)"
+        )
         tables = connection.execute("SELECT table_name FROM duckdb_tables() WHERE database_name='lake' AND schema_name='main'").fetchall()
         for (table_name,) in tables:
             quoted = _quote(table_name)
