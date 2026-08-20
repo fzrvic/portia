@@ -2,6 +2,7 @@
 import asyncio
 import os
 import tempfile
+import shutil
 import subprocess
 import json
 from pathlib import Path
@@ -80,6 +81,10 @@ def _hydrate_revision(request: RunRequest, directory: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         client.download_file(bucket, key, str(target))
     enforce_project_layout(directory)
+    platform_packages = Path("/app/platform_packages/dbt_packages")
+    if not platform_packages.is_dir():
+        raise HTTPException(503, "platform dbt packages are unavailable")
+    shutil.copytree(platform_packages, directory / "dbt_packages", dirs_exist_ok=True)
     (directory / "dbt_project.yml").write_text(
         f"name: learnsql_{str(request.project_id).replace('-', '')}\n"
         "version: '1.0'\n"
