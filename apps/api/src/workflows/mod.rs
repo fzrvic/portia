@@ -1,9 +1,11 @@
 pub mod activities;
 pub mod dataset_reconciliation;
+pub mod dbt_materialization;
 pub mod google_drive_import;
 pub mod kaggle_import;
 pub mod lake_ingestion;
 pub mod query_execution;
+pub mod workspace_lake_refresh;
 
 pub const JOB_TASK_QUEUE: &str = "learnsql-jobs";
 

@@ -107,6 +107,102 @@ pub fn import_file(
     }
 }
 
+pub fn import_dbt_relation(
+    workspace_id: Uuid,
+    database_path: &Path,
+    relation_name: &str,
+    lake_table_name: &str,
+    run_id: Uuid,
+) -> Result<DbtLakePromotion, String> {
+    let temporary_parquet =
+        std::env::temp_dir().join(format!("learnsql-dbt-{}.parquet", Uuid::new_v4()));
+    let source = Connection::open(database_path).map_err(|error| error.to_string())?;
+    source
+        .execute_batch(&format!(
+            "COPY {} TO {} (FORMAT PARQUET);",
+            sql_name(relation_name)?,
+            quote(&temporary_parquet.display().to_string())
+        ))
+        .map_err(|error| error.to_string())?;
+    drop(source);
+    let lake = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    attach_lake(&lake, workspace_id)?;
+    let name = sql_name(lake_table_name)?;
+    let backup_name = format!("__dbt_backup_{}_{}", lake_table_name, run_id.simple());
+    let backup = sql_name(&backup_name)?;
+    let has_existing: bool = lake
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM lake.information_schema.tables WHERE table_schema='main' AND table_name=?)",
+            [lake_table_name],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if has_existing {
+        lake.execute_batch(&format!(
+            "CREATE TABLE lake.main.{backup} AS SELECT * FROM lake.main.{name};"
+        ))
+        .map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = lake.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE lake.main.{name} AS SELECT * FROM read_parquet({});",
+        quote(&temporary_parquet.display().to_string())
+    )) {
+        if has_existing {
+            let _ = lake.execute_batch(&format!("DROP TABLE IF EXISTS lake.main.{backup};"));
+        }
+        return Err(error.to_string());
+    }
+    let (_, count, schema, _) = table_details(&lake, &name, Some(relation_name.to_string()))?;
+    let _ = std::fs::remove_file(temporary_parquet);
+    Ok(DbtLakePromotion {
+        row_count: count,
+        schema_json: schema,
+        backup_table_name: has_existing.then_some(backup_name),
+    })
+}
+
+pub struct DbtLakePromotion {
+    pub row_count: i64,
+    pub schema_json: serde_json::Value,
+    pub backup_table_name: Option<String>,
+}
+
+pub fn finalize_dbt_promotion(
+    workspace_id: Uuid,
+    backup_table_name: Option<&str>,
+) -> Result<(), String> {
+    let Some(backup_table_name) = backup_table_name else {
+        return Ok(());
+    };
+    let lake = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    attach_lake(&lake, workspace_id)?;
+    lake.execute_batch(&format!(
+        "DROP TABLE IF EXISTS lake.main.{};",
+        sql_name(backup_table_name)?
+    ))
+    .map_err(|error| error.to_string())
+}
+
+pub fn rollback_dbt_promotion(
+    workspace_id: Uuid,
+    lake_table_name: &str,
+    backup_table_name: Option<&str>,
+) -> Result<(), String> {
+    let lake = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    attach_lake(&lake, workspace_id)?;
+    let table = sql_name(lake_table_name)?;
+    let Some(backup_table_name) = backup_table_name else {
+        return lake
+            .execute_batch(&format!("DROP TABLE IF EXISTS lake.main.{table};"))
+            .map_err(|error| error.to_string());
+    };
+    let backup = sql_name(backup_table_name)?;
+    lake.execute_batch(&format!(
+        "DROP TABLE IF EXISTS lake.main.{table}; ALTER TABLE lake.main.{backup} RENAME TO {table};"
+    ))
+    .map_err(|error| error.to_string())
+}
+
 fn import_duckdb_file(
     connection: &Connection,
     path: &Path,

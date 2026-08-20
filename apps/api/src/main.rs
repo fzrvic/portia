@@ -67,6 +67,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(learnsql_api::repositories::PostgresDatasetJobRepository::new(pool.clone()));
     let google_drive_job_repo =
         Arc::new(learnsql_api::repositories::PostgresGoogleDriveJobRepository::new(pool.clone()));
+    let dbt_project_repo =
+        Arc::new(learnsql_api::repositories::PostgresDbtProjectRepository::new(pool.clone()));
+    let dbt_project_store = learnsql_api::services::dbt_project_store::configured_store();
+    let dbt_materialization_repo = Arc::new(
+        learnsql_api::repositories::PostgresDbtMaterializationRepository::new(pool.clone()),
+    );
+    let lake_change_outbox_repo =
+        Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone()));
 
     environment_repo.provision_stable_databases().await?;
     let removed = environment_repo.reconcile_legacy_environments().await?;
@@ -126,6 +134,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         lake_job_repo,
         dataset_job_repo,
         google_drive_job_repo,
+        dbt_project_repo,
+        dbt_project_store,
+        dbt_materialization_repo,
+        lake_change_outbox_repo,
     }));
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");

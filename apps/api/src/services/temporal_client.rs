@@ -8,12 +8,24 @@ use temporalio_sdk_core::Url;
 
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
+    dbt_materialization::{DbtMaterializationInput, DbtMaterializationWorkflow},
     google_drive_import::{GoogleDriveImportInput, GoogleDriveImportWorkflow},
     kaggle_import::{KaggleImportInput, KaggleImportWorkflow},
     lake_ingestion::{LakeIngestionInput, LakeIngestionWorkflow},
     query_execution::{QueryExecutionInput, QueryExecutionWorkflow},
+    workspace_lake_refresh::{WorkspaceLakeRefreshInput, WorkspaceLakeRefreshWorkflow},
     JOB_TASK_QUEUE,
 };
+
+/// Port used by the lake-change application service.  It keeps orchestration
+/// infrastructure replaceable in unit tests and at the bounded-context edge.
+#[async_trait::async_trait]
+pub trait WorkspaceLakeRefreshStarter: Send + Sync {
+    async fn start_workspace_lake_refresh(
+        &self,
+        input: WorkspaceLakeRefreshInput,
+    ) -> Result<String, String>;
+}
 
 #[derive(Clone)]
 pub struct TemporalClient {
@@ -114,6 +126,37 @@ impl TemporalClient {
             .map_err(|error| error.to_string())?;
         Ok(workflow_id)
     }
+    pub async fn start_dbt_materialization(
+        &self,
+        input: DbtMaterializationInput,
+    ) -> Result<String, String> {
+        let workflow_id = format!("dbt-materialization-{}", input.run_id);
+        self.client
+            .start_workflow(
+                DbtMaterializationWorkflow::run,
+                input,
+                Self::options(workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(workflow_id)
+    }
+
+    pub async fn start_workspace_lake_refresh(
+        &self,
+        input: WorkspaceLakeRefreshInput,
+    ) -> Result<String, String> {
+        let workflow_id = format!("workspace-lake-refresh-{}", input.job_id);
+        self.client
+            .start_workflow(
+                WorkspaceLakeRefreshWorkflow::run,
+                input,
+                Self::options(workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(workflow_id)
+    }
 
     pub async fn cancel_workflow(&self, workflow_id: &str) -> Result<(), String> {
         self.client
@@ -121,5 +164,15 @@ impl TemporalClient {
             .cancel(WorkflowCancelOptions::default())
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+#[async_trait::async_trait]
+impl WorkspaceLakeRefreshStarter for TemporalClient {
+    async fn start_workspace_lake_refresh(
+        &self,
+        input: WorkspaceLakeRefreshInput,
+    ) -> Result<String, String> {
+        TemporalClient::start_workspace_lake_refresh(self, input).await
     }
 }

@@ -1,17 +1,19 @@
-use std::{env, str::FromStr};
+use std::{env, str::FromStr, sync::Arc, time::Duration};
 
 use sqlx::postgres::PgPoolOptions;
 use temporalio_client::{Client, ClientOptions, Connection, ConnectionOptions};
 use temporalio_common::telemetry::TelemetryOptions;
 use temporalio_sdk::{Worker, WorkerOptions};
 use temporalio_sdk_core::{CoreRuntime, RuntimeOptions, Url};
-use tracing::info;
+use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::workflows::{
     activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
+    dbt_materialization::DbtMaterializationWorkflow,
     google_drive_import::GoogleDriveImportWorkflow, kaggle_import::KaggleImportWorkflow,
-    lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow, JOB_TASK_QUEUE,
+    lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow,
+    workspace_lake_refresh::WorkspaceLakeRefreshWorkflow, JOB_TASK_QUEUE,
 };
 
 #[tokio::main]
@@ -40,6 +42,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     learnsql_api::services::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
+    let dispatcher_client = learnsql_api::services::temporal_client::TemporalClient::connect(
+        &temporal_address,
+        &temporal_namespace,
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let dispatcher = learnsql_api::services::lake_change_dispatcher::LakeChangeDispatcher::new(
+        Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone())),
+        Arc::new(
+            learnsql_api::repositories::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+        ),
+        Arc::new(dispatcher_client),
+    );
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            interval.tick().await;
+            if let Err(error) = dispatcher.dispatch_pending().await {
+                error!(%error, "lake change dispatch pass failed");
+            }
+        }
+    });
+    let retention_interval = learnsql_api::services::dbt_retention::configured_retention_interval()
+        .map_err(std::io::Error::other)?;
+    info!(
+        retention_interval_seconds = retention_interval.as_secs(),
+        "dbt retention scheduler configured"
+    );
+    let retention = learnsql_api::services::dbt_retention::DbtRetentionService::new(
+        Arc::new(
+            learnsql_api::repositories::PostgresDbtMaterializationRepository::new(pool.clone()),
+        ),
+        Arc::new(learnsql_api::repositories::PostgresDbtProjectRepository::new(pool.clone())),
+        learnsql_api::services::dbt_project_store::configured_store(),
+    );
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(retention_interval);
+        loop {
+            interval.tick().await;
+            if let Err(error) = retention.purge_expired(chrono::Utc::now()).await {
+                error!(%error, "dbt retention cleanup pass failed");
+            }
+        }
+    });
 
     let runtime = CoreRuntime::new_assume_tokio(
         RuntimeOptions::builder()
@@ -58,6 +104,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_workflow::<GoogleDriveImportWorkflow>()?
         .register_workflow::<LakeIngestionWorkflow>()?
         .register_workflow::<DatasetReconciliationWorkflow>()?
+        .register_workflow::<DbtMaterializationWorkflow>()?
+        .register_workflow::<WorkspaceLakeRefreshWorkflow>()?
         .register_workflow::<QueryExecutionWorkflow>()?
         .register_activities(JobActivities::new(pool))
         .build();

@@ -25,7 +25,7 @@ RUN python3 seed_all_datasets.py \
 RUN mkdir -p /duckdb-home && HOME=/duckdb-home DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo run --release --bin install_extensions
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y libssl-dev ca-certificates git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=builder /app/target/release/learnsql-api /app/learnsql-api
 COPY --from=builder /app/target/release/learnsql-worker /app/learnsql-worker

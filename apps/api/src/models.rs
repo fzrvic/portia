@@ -2,7 +2,30 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::domain::transformation::DbtTestDefinition;
 use crate::repositories::*;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDbtProjectReq {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateDbtProjectReq {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDbtModelReq {
+    pub name: String,
+    pub path: String,
+    pub lake_table_name: String,
+    pub sql: String,
+    #[serde(default)]
+    pub tests: Vec<DbtTestDefinition>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeTableFromQueryReq {

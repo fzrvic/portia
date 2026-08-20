@@ -136,6 +136,69 @@ paths:
       summary: Get a dataset reconciliation job
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/JobId'}]
       responses: {'200': {description: Dataset reconciliation job, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetReconciliationJob'}}}}, '404': {description: Job not found}}
+  /workspaces/{workspaceId}/dbt/projects:
+    get:
+      summary: List dbt projects in a workspace
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses: {'200': {description: dbt projects, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/DbtProject'}}}}}}
+    post:
+      summary: Create a dbt project
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DbtProjectInput'}}}}
+      responses: {'201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/DbtProject'}}}}, '400': {description: Invalid project}}
+  /workspaces/{workspaceId}/dbt/projects/{projectId}:
+    get:
+      summary: Get a dbt project
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}]
+      responses: {'200': {description: dbt project, content: {application/json: {schema: {$ref: '#/components/schemas/DbtProject'}}}}, '404': {description: Not found}}
+    patch:
+      summary: Update dbt project metadata
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DbtProjectInput'}}}}
+      responses: {'200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/DbtProject'}}}}, '404': {description: Not found}}
+    delete:
+      summary: Delete a dbt project without an active materialization
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}]
+      responses: {'204': {description: Deleted}, '404': {description: Not found}, '409': {description: Materialization active}}
+  /workspaces/{workspaceId}/dbt/projects/{projectId}/models:
+    get:
+      summary: List dbt models
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}]
+      responses: {'200': {description: dbt models, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/DbtModel'}}}}}}
+    post:
+      summary: Create a versioned dbt model
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DbtModelInput'}}}}
+      responses: {'201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/DbtModel'}}}}, '400': {description: Invalid model}}
+  /workspaces/{workspaceId}/dbt/projects/{projectId}/models/{modelId}:
+    get:
+      summary: Get a dbt model
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}, {$ref: '#/components/parameters/ModelId'}]
+      responses: {'200': {description: dbt model, content: {application/json: {schema: {$ref: '#/components/schemas/DbtModel'}}}}, '404': {description: Not found}}
+    patch:
+      summary: Update a dbt model and publish a new immutable revision
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}, {$ref: '#/components/parameters/ModelId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DbtModelInput'}}}}
+      responses: {'200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/DbtModel'}}}}, '404': {description: Not found}}
+    delete:
+      summary: Delete a dbt model without removing its latest Lake table
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}, {$ref: '#/components/parameters/ModelId'}]
+      responses: {'204': {description: Deleted}, '404': {description: Not found}, '409': {description: Materialization active}}
+  /workspaces/{workspaceId}/dbt/projects/{projectId}/models/{modelId}/materializations:
+    post:
+      summary: Start a dbt build and Lake-table materialization
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/ProjectId'}, {$ref: '#/components/parameters/ModelId'}]
+      responses: {'202': {description: Materialization started, content: {application/json: {schema: {$ref: '#/components/schemas/DbtMaterializationRun'}}}}, '409': {description: Another workspace materialization is active}}
+  /workspaces/{workspaceId}/dbt/materializations/{runId}:
+    get:
+      summary: Get dbt materialization status and retained artifact references
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/RunId'}]
+      responses: {'200': {description: dbt materialization, content: {application/json: {schema: {$ref: '#/components/schemas/DbtMaterializationRun'}}}}, '404': {description: Not found}}
+  /workspaces/{workspaceId}/dbt/materializations/{runId}/cancel:
+    post:
+      summary: Cancel an active dbt materialization
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}, {$ref: '#/components/parameters/RunId'}]
+      responses: {'200': {description: Cancelled, content: {application/json: {schema: {$ref: '#/components/schemas/DbtMaterializationRun'}}}}, '404': {description: Not found}, '409': {description: Run is not active}}
 components:
   parameters:
     WorkspaceId: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -144,6 +207,9 @@ components:
     DatasetId: {name: datasetId, in: path, required: true, schema: {type: string, format: uuid}}
     EnvironmentId: {name: environmentId, in: path, required: true, schema: {type: string, format: uuid}}
     JobId: {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+    ProjectId: {name: projectId, in: path, required: true, schema: {type: string, format: uuid}}
+    ModelId: {name: modelId, in: path, required: true, schema: {type: string, format: uuid}}
+    RunId: {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
   responses:
     RawAssets:
       description: Raw assets
@@ -233,3 +299,79 @@ components:
     BackgroundJobStatus:
       type: string
       enum: [QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED]
+    DbtProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        description: {type: [string, 'null']}
+    DbtProject:
+      type: object
+      required: [id, workspace_id, name, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: [string, 'null']}
+        current_revision_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    DbtModelInput:
+      type: object
+      required: [name, path, lake_table_name, sql]
+      properties:
+        name: {type: string, pattern: '^[A-Za-z0-9_]{1,255}$'}
+        path: {type: string, description: Relative .sql path without traversal}
+        lake_table_name: {type: string, pattern: '^[A-Za-z0-9_]{1,255}$'}
+        sql: {type: string, minLength: 1}
+        tests:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/DbtModelTest'}
+    DbtModel:
+      type: object
+      required: [id, project_id, name, path, lake_table_name, enabled, test_definitions, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        revision_id: {type: [string, 'null'], format: uuid}
+        name: {type: string}
+        path: {type: string}
+        lake_table_name: {type: string}
+        enabled: {type: boolean}
+        test_definitions:
+          type: array
+          items: {$ref: '#/components/schemas/DbtModelTest'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    DbtModelTest:
+      type: object
+      required: [type, column]
+      properties:
+        type: {type: string, enum: [not_null, unique, accepted_values]}
+        column: {type: string, pattern: '^[A-Za-z0-9_]{1,255}$'}
+        values:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {type: string, minLength: 1, maxLength: 255}
+    DbtMaterializationRun:
+      type: object
+      required: [id, workspace_id, project_id, revision_id, model_id, workflow_id, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        revision_id: {type: string, format: uuid}
+        model_id: {type: string, format: uuid}
+        workflow_id: {type: string}
+        status: {$ref: '#/components/schemas/BackgroundJobStatus'}
+        relation_name: {type: [string, 'null']}
+        target_database_path: {type: [string, 'null']}
+        manifest_key: {type: [string, 'null']}
+        run_results_key: {type: [string, 'null']}
+        logs_key: {type: [string, 'null']}
+        error_message: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        completed_at: {type: [string, 'null'], format: date-time}

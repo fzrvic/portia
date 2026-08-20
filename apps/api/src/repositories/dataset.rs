@@ -98,6 +98,13 @@ impl DatasetRepository for PostgresDatasetRepository {
                 .execute(&mut *tx)
                 .await?;
         }
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,NULL,'DATASET_MEMBERSHIP_CHANGED','DATASET',$2)",
+        )
+        .bind(workspace_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         Ok(Dataset {
@@ -139,6 +146,13 @@ impl DatasetRepository for PostgresDatasetRepository {
                 .execute(&mut *tx)
                 .await?;
         }
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,NULL,'DATASET_MEMBERSHIP_CHANGED','DATASET',$2)",
+        )
+        .bind(workspace_id)
+        .bind(dataset_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         Ok(Dataset {
@@ -162,6 +176,13 @@ impl DatasetRepository for PostgresDatasetRepository {
             .bind(workspace_id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,NULL,'DATASET_MEMBERSHIP_CHANGED','DATASET',$2)",
+        )
+        .bind(workspace_id)
+        .bind(dataset_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }

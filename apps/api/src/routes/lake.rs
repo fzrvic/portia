@@ -32,6 +32,14 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/workspaces/:id/lake/tables/:table_id",
             axum::routing::delete(delete_lake),
         )
+        .route(
+            "/api/workspaces/:id/lake/tables/:table_id/origin",
+            get(get_lake_origin),
+        )
+        .route(
+            "/api/workspaces/:id/lake/refresh-state",
+            get(get_refresh_state),
+        )
 }
 
 pub async fn list_lake(
@@ -153,6 +161,33 @@ pub async fn delete_lake(
         .map_err(service)?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn get_lake_origin(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, table_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<LakeTableOrigin>> {
+    state
+        .lake_repo
+        .find_lake_table_origin(workspace_id, table_id)
+        .await
+        .map_err(internal)?
+        .map(Json)
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Lake table origin not found".to_string(),
+        ))
+}
+
+pub async fn get_refresh_state(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+) -> ApiResult<Json<Vec<EnvironmentLakeRefreshState>>> {
+    crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(state.pool.clone())
+        .list_applied_revisions(workspace_id)
+        .await
+        .map(Json)
+        .map_err(internal)
 }
 
 pub async fn create_table_from_query(

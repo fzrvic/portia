@@ -1,4 +1,5 @@
 mod dataset;
+mod dbt;
 mod environment;
 mod lake;
 mod raw;
@@ -35,19 +36,28 @@ mod tests {
             names,
             [
                 "create_dataset",
+                "create_dbt_model",
+                "create_dbt_project",
+                "cancel_dbt_materialization",
                 "create_environment",
                 "create_workspace",
                 "delete_dataset",
+                "delete_dbt_model",
+                "delete_dbt_project",
                 "delete_lake_table",
                 "delete_raw_asset",
                 "delete_workspace",
                 "execute_sql",
+                "get_dbt_materialization",
                 "import_google_drive",
                 "import_kaggle",
                 "import_raw_files_to_lake",
                 "save_query_as_lake_table",
                 "search_kaggle",
+                "start_dbt_materialization",
                 "update_dataset",
+                "update_dbt_model",
+                "update_dbt_project",
             ]
         );
     }
@@ -61,6 +71,72 @@ impl McpServer {
         Parameters(p): Parameters<CreateWorkspaceInput>,
     ) -> Result<CallToolResult, McpError> {
         self.create_workspace_impl(Parameters(p)).await
+    }
+
+    #[tool(description = "Create a versioned dbt project")]
+    async fn create_dbt_project(
+        &self,
+        Parameters(p): Parameters<CreateDbtProjectInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.create_dbt_project_impl(Parameters(p)).await
+    }
+    #[tool(description = "Create a dbt SQL model")]
+    async fn create_dbt_model(
+        &self,
+        Parameters(p): Parameters<DbtModelInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.create_dbt_model_impl(Parameters(p)).await
+    }
+    #[tool(description = "Permanently delete a dbt project; requires exact name confirmation")]
+    async fn delete_dbt_project(
+        &self,
+        Parameters(p): Parameters<DeleteDbtProjectInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.delete_dbt_project_impl(Parameters(p)).await
+    }
+    #[tool(description = "Update a dbt SQL model")]
+    async fn update_dbt_model(
+        &self,
+        Parameters(p): Parameters<DbtModelInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.update_dbt_model_impl(Parameters(p)).await
+    }
+    #[tool(description = "Update dbt project metadata")]
+    async fn update_dbt_project(
+        &self,
+        Parameters(p): Parameters<UpdateDbtProjectInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.update_dbt_project_impl(Parameters(p)).await
+    }
+    #[tool(description = "Permanently delete a dbt SQL model; requires exact name confirmation")]
+    async fn delete_dbt_model(
+        &self,
+        Parameters(p): Parameters<DeleteDbtModelInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.delete_dbt_model_impl(Parameters(p)).await
+    }
+
+    #[tool(description = "Start a durable materialization of one dbt SQL model")]
+    async fn start_dbt_materialization(
+        &self,
+        Parameters(p): Parameters<StartDbtMaterializationInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.start_dbt_materialization_impl(Parameters(p)).await
+    }
+    #[tool(description = "Cancel an active dbt materialization")]
+    async fn cancel_dbt_materialization(
+        &self,
+        Parameters(p): Parameters<CancelDbtMaterializationInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.cancel_dbt_materialization_impl(Parameters(p)).await
+    }
+
+    #[tool(description = "Get the status and artifacts of a dbt materialization run")]
+    async fn get_dbt_materialization(
+        &self,
+        Parameters(p): Parameters<GetDbtMaterializationInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.get_dbt_materialization_impl(Parameters(p)).await
     }
 
     #[tool(description = "Permanently delete a workspace; requires exact name confirmation")]

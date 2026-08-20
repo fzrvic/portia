@@ -15,6 +15,8 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+    networks:
+      - internal
 
   api:
     build:
@@ -38,6 +40,10 @@ services:
       MCP_LEGACY_SESSION_MODE: ${MCP_LEGACY_SESSION_MODE:-false}
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
       MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      DBT_RUN_MEMORY_LIMIT_MB: ${DBT_RUN_MEMORY_LIMIT_MB:-2048}
+      DBT_RUN_TIMEOUT_SECONDS: ${DBT_RUN_TIMEOUT_SECONDS:-1500}
+    cpus: ${DBT_RUNNER_CPU_LIMIT:-1.0}
+    mem_limit: ${DBT_RUNNER_MEMORY_LIMIT:-2g}
     ports:
       - '${API_PORT:?Set API_PORT in .env}:4000'
     volumes:
@@ -49,6 +55,9 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+    networks:
+      - default
+      - internal
 
   web:
     build:
@@ -78,6 +87,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - default
+      - internal
 
   temporal:
     image: temporalio/auto-setup:1.24.2
@@ -99,6 +111,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks:
+      - default
+      - internal
 
   temporal-ui:
     image: temporalio/ui:2.28.0
@@ -141,8 +156,40 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      dbt-runner:
+        condition: service_healthy
+    networks:
+      - internal
+
+  dbt-runner:
+    build:
+      context: .
+      dockerfile: apps/dbt-runner/Dockerfile
+    restart: unless-stopped
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
+      S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
+    volumes:
+      - api_data:/app/data/env_storage:ro
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/internal/dbt/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
 
 volumes:
   postgres_data:
   api_data:
   rustfs_data:
+
+networks:
+  internal:
+    internal: true

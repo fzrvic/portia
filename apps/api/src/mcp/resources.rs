@@ -2,6 +2,8 @@ use rmcp::{model::*, ErrorData as McpError};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::repositories::WorkspaceLakeRefreshRepository;
+
 use super::{
     error::{invalid, mcp_error},
     McpServer,
@@ -26,7 +28,39 @@ pub(super) fn templates() -> ListResourceTemplatesResult {
             "raw-files",
         ),
         json_template("learnsql://workspaces/{workspace_id}/lake", "lake-tables"),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/lake/{table_id}/origin",
+            "lake-table-origin",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/lake/refresh-state",
+            "lake-refresh-state",
+        ),
         json_template("learnsql://workspaces/{workspace_id}/datasets", "datasets"),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/projects",
+            "dbt-projects",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/models",
+            "dbt-models",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/models/{model_id}",
+            "dbt-model",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/revisions",
+            "dbt-project-revisions",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/materializations",
+            "dbt-materializations",
+        ),
+        json_template(
+            "learnsql://workspaces/{workspace_id}/dbt/materializations/{run_id}",
+            "dbt-materialization",
+        ),
         json_template(
             "learnsql://workspaces/{workspace_id}/executions",
             "executions",
@@ -146,6 +180,28 @@ pub(super) async fn read(
                     .map_err(|e| mcp_error(e.to_string()))?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "lake", table_id, "origin"] => serde_json::to_value(
+                server
+                    .state
+                    .lake_repo
+                    .find_lake_table_origin(
+                        workspace_id,
+                        Uuid::parse_str(table_id).map_err(|_| invalid("Invalid Lake table ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("Lake table origin not found"))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "lake", "refresh-state"] => serde_json::to_value(
+                crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(
+                    server.state.pool.clone(),
+                )
+                .list_applied_revisions(workspace_id)
+                .await
+                .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "datasets"] => serde_json::to_value(
                 server
                     .state
@@ -153,6 +209,82 @@ pub(super) async fn read(
                     .list(workspace_id)
                     .await
                     .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "dbt", "projects"] => serde_json::to_value(
+                server
+                    .state
+                    .dbt_project_repo
+                    .list_projects(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "dbt", "projects", project_id, "models"] => serde_json::to_value(
+                server
+                    .state
+                    .dbt_project_repo
+                    .list_models(
+                        workspace_id,
+                        Uuid::parse_str(project_id)
+                            .map_err(|_| invalid("Invalid dbt project ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "dbt", "projects", project_id, "models", model_id] => {
+                serde_json::to_value(
+                    server
+                        .state
+                        .dbt_project_repo
+                        .find_model(
+                            workspace_id,
+                            Uuid::parse_str(project_id)
+                                .map_err(|_| invalid("Invalid dbt project ID"))?,
+                            Uuid::parse_str(model_id)
+                                .map_err(|_| invalid("Invalid dbt model ID"))?,
+                        )
+                        .await
+                        .map_err(|e| mcp_error(e.to_string()))?
+                        .ok_or_else(|| invalid("dbt model not found"))?,
+                )
+                .map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "dbt", "projects", project_id, "revisions"] => serde_json::to_value(
+                server
+                    .state
+                    .dbt_project_repo
+                    .list_revisions(
+                        workspace_id,
+                        Uuid::parse_str(project_id)
+                            .map_err(|_| invalid("Invalid dbt project ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "dbt", "materializations"] => serde_json::to_value(
+                server
+                    .state
+                    .dbt_materialization_repo
+                    .list(workspace_id)
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?,
+            )
+            .map_err(|e| mcp_error(e.to_string()))?,
+            ["workspaces", _, "dbt", "materializations", run_id] => serde_json::to_value(
+                server
+                    .state
+                    .dbt_materialization_repo
+                    .find(
+                        workspace_id,
+                        Uuid::parse_str(run_id)
+                            .map_err(|_| invalid("Invalid dbt materialization run ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("dbt materialization run not found"))?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "executions"] => serde_json::to_value(

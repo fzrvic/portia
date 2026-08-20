@@ -8,15 +8,20 @@ use sqlx::{FromRow, PgPool};
 use temporalio_macros::activities;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use tokio::sync::Semaphore;
+use tracing::{error, info};
 use uuid::Uuid;
 
 use crate::{
     models::QueryResult,
     repositories::{
-        DataEnvironment, DatasetJobRepository, DatasetRepository, LakeJobRepository, LakeTable,
-        RawRepository,
+        DatasetJobRepository, DatasetRepository, DbtMaterializationRepository,
+        DbtProjectRepository, EnvironmentRepository, LakeChangeOutboxRepository, LakeJobRepository,
+        LakeRepository, RawRepository, WorkspaceLakeRefreshRepository,
     },
-    services::{google_drive, kaggle, lake, raw, reconciliation, sql_engine},
+    services::{
+        dbt_runner::{DbtRunRequest, DbtRunner, HttpDbtRunner},
+        google_drive, kaggle, lake, object_storage, raw, sql_engine,
+    },
 };
 
 use super::{
@@ -65,14 +70,6 @@ fn restore_environment_backups(backups: &[(PathBuf, Option<PathBuf>)]) -> Result
         }
     }
     first_error.map_or(Ok(()), Err)
-}
-
-fn remove_staged_databases(staged: &[(DataEnvironment, PathBuf)]) {
-    for (_, path) in staged {
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
 }
 
 #[activities]
@@ -190,6 +187,299 @@ impl JobActivities {
             }
         }
     }
+
+    #[activity]
+    pub async fn run_dbt_materialization(
+        self: Arc<Self>,
+        ctx: ActivityContext,
+        run_id: Uuid,
+    ) -> Result<(), ActivityError> {
+        let repo =
+            crate::repositories::PostgresDbtMaterializationRepository::new(self.pool.clone());
+        let run = match repo.start(run_id).await.map_err(activity_error)? {
+            Some(run) => run,
+            None => {
+                let existing = repo
+                    .find_by_id(run_id)
+                    .await
+                    .map_err(activity_error)?
+                    .ok_or_else(|| activity_error("dbt materialization run not found"))?;
+                if existing.status == "COMPLETED" {
+                    return Ok(());
+                }
+                return Err(activity_error(format!(
+                    "dbt materialization run is not startable from status {}",
+                    existing.status
+                )));
+            }
+        };
+        info!(run_id = %run.id, workspace_id = %run.workspace_id, project_id = %run.project_id, model_id = %run.model_id, revision_id = %run.revision_id, "dbt materialization started");
+        if ctx.is_cancelled() {
+            return Err(ActivityError::cancelled());
+        }
+        let projects = crate::repositories::PostgresDbtProjectRepository::new(self.pool.clone());
+        let model = projects
+            .find_model(run.workspace_id, run.project_id, run.model_id)
+            .await
+            .map_err(activity_error)?
+            .ok_or_else(|| activity_error("dbt model not found"))?;
+        let endpoint = std::env::var("DBT_RUNNER_URL")
+            .unwrap_or_else(|_| "http://dbt-runner:8080".to_string());
+        let runner = HttpDbtRunner::new(endpoint);
+        runner.check_health().await.map_err(activity_error)?;
+        let result = runner
+            .run(DbtRunRequest {
+                run_id,
+                workspace_id: run.workspace_id,
+                project_id: run.project_id,
+                revision_id: run.revision_id,
+                model_id: run.model_id,
+                model_name: model.name,
+                test_definitions: model.test_definitions,
+            })
+            .await;
+        if ctx.is_cancelled() {
+            let _ = repo.cancel(run_id, "dbt materialization cancelled").await;
+            return Err(ActivityError::cancelled());
+        }
+        if repo
+            .find_by_id(run_id)
+            .await
+            .map_err(activity_error)?
+            .is_some_and(|current| current.status == "CANCELLED")
+        {
+            return Err(ActivityError::cancelled());
+        }
+        match result {
+            Ok(result) => {
+                let artifact = object_storage::get_object(&result.target_database_path)
+                    .await
+                    .map_err(activity_error)?;
+                let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
+                tokio::fs::write(&path, artifact)
+                    .await
+                    .map_err(activity_error)?;
+                let workspace_id = run.workspace_id;
+                let relation = result.relation_name.clone();
+                let lake_name = model.lake_table_name.clone();
+                let import_path = path.clone();
+                let imported = tokio::task::spawn_blocking(move || {
+                    lake::import_dbt_relation(
+                        workspace_id,
+                        &import_path,
+                        &relation,
+                        &lake_name,
+                        run_id,
+                    )
+                })
+                .await
+                .map_err(|error| activity_error(error.to_string()))?;
+                let _ = tokio::fs::remove_file(&path).await;
+                let promotion = imported.map_err(activity_error)?;
+                let lake_repo = crate::repositories::PostgresLakeRepository::new(self.pool.clone());
+                if let Err(error) = lake_repo
+                    .register_dbt_materialization(
+                        run.workspace_id,
+                        run.model_id,
+                        run.revision_id,
+                        run_id,
+                        &model.lake_table_name,
+                        &result.relation_name,
+                        promotion.row_count,
+                        promotion.schema_json.clone(),
+                    )
+                    .await
+                {
+                    let workspace_id = run.workspace_id;
+                    let lake_name = model.lake_table_name.clone();
+                    let backup = promotion.backup_table_name.clone();
+                    let rollback = tokio::task::spawn_blocking(move || {
+                        lake::rollback_dbt_promotion(workspace_id, &lake_name, backup.as_deref())
+                    })
+                    .await;
+                    let rollback_error = rollback
+                        .map_err(|join_error| join_error.to_string())
+                        .and_then(|result| result)
+                        .err();
+                    let message = match rollback_error {
+                        Some(rollback_error) => {
+                            format!("{error}; restoring prior Lake table failed: {rollback_error}")
+                        }
+                        None => error.to_string(),
+                    };
+                    let _ = repo.fail(run_id, &message).await;
+                    return Err(activity_error(message));
+                }
+                repo.complete(
+                    run_id,
+                    &result.relation_name,
+                    &result.target_database_path,
+                    &result.manifest_key,
+                    &result.run_results_key,
+                    &result.logs_key,
+                )
+                .await
+                .map_err(activity_error)?;
+                let workspace_id = run.workspace_id;
+                let backup = promotion.backup_table_name.clone();
+                if let Err(cleanup_error) = tokio::task::spawn_blocking(move || {
+                    lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
+                })
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|result| result)
+                {
+                    error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
+                }
+                info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
+                Ok(())
+            }
+            Err(error) => {
+                let _ = repo.fail(run_id, &error).await;
+                error!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, %error, "dbt materialization failed");
+                Err(activity_error(error))
+            }
+        }
+    }
+
+    #[activity]
+    pub async fn run_workspace_lake_refresh(
+        self: Arc<Self>,
+        ctx: ActivityContext,
+        input: crate::workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
+    ) -> Result<(), ActivityError> {
+        let jobs =
+            crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(self.pool.clone());
+        if jobs
+            .start(input.job_id)
+            .await
+            .map_err(activity_error)?
+            .is_none()
+        {
+            return Ok(());
+        }
+        info!(workspace_id = %input.workspace_id, job_id = %input.job_id, event_count = input.event_ids.len(), "workspace lake refresh started");
+        let mut workspace_lock = match self.pool.begin().await {
+            Ok(lock) => lock,
+            Err(error) => {
+                let _ = jobs.fail(input.job_id, &error.to_string()).await;
+                return Err(activity_error(error));
+            }
+        };
+        if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(input.workspace_id.to_string())
+            .execute(&mut *workspace_lock)
+            .await
+        {
+            let _ = workspace_lock.rollback().await;
+            let _ = jobs.fail(input.job_id, &error.to_string()).await;
+            return Err(activity_error(error));
+        }
+        let backups = Arc::new(Mutex::new(Vec::<(PathBuf, Option<PathBuf>)>::new()));
+        let refresh: Result<(), ActivityError> = async {
+            if ctx.is_cancelled() {
+                return Err(ActivityError::cancelled());
+            }
+            let datasets = crate::repositories::PostgresDatasetRepository::new(self.pool.clone())
+                .list(input.workspace_id)
+                .await
+                .map_err(activity_error)?;
+            let tables = crate::repositories::PostgresLakeRepository::new(self.pool.clone())
+                .list_lake_tables(input.workspace_id)
+                .await
+                .map_err(activity_error)?;
+            let names: std::collections::HashMap<Uuid, String> = tables
+                .into_iter()
+                .map(|table| (table.id, table.name))
+                .collect();
+            let mut memberships = Vec::new();
+            for dataset in datasets {
+                for table_id in dataset.table_ids {
+                    if let Some(table_name) = names.get(&table_id) {
+                        memberships.push((dataset.name.clone(), table_name.clone()));
+                    }
+                }
+            }
+            let environments =
+                crate::repositories::PostgresEnvironmentRepository::new(self.pool.clone())
+                    .list(input.workspace_id)
+                    .await
+                    .map_err(activity_error)?;
+            let environment_ids: Vec<Uuid> = environments
+                .iter()
+                .map(|environment| environment.id)
+                .collect();
+            for environment in environments {
+                if ctx.is_cancelled() {
+                    return Err(ActivityError::cancelled());
+                }
+                let provider = environment.provider_type.clone();
+                let id = environment.id;
+                let pairs = memberships.clone();
+                let workspace = input.workspace_id;
+                let staged = tokio::task::spawn_blocking(move || {
+                    crate::services::reconciliation::build_reconciled_database(
+                        workspace, id, &provider, &pairs,
+                    )
+                })
+                .await
+                .map_err(|error| activity_error(error.to_string()))?
+                .map_err(activity_error)?;
+                let stable = crate::services::lake::environment_db_path(
+                    environment.id,
+                    &environment.provider_type,
+                )
+                .map_err(activity_error)?;
+                let backup = stable.with_extension(format!("refresh.{}", input.job_id));
+                if stable.exists() {
+                    std::fs::rename(&stable, &backup).map_err(activity_error)?;
+                }
+                if let Err(error) = std::fs::rename(&staged, &stable) {
+                    if backup.exists() {
+                        let _ = std::fs::rename(&backup, &stable);
+                    }
+                    let _ = jobs.fail(input.job_id, &error.to_string()).await;
+                    return Err(activity_error(error));
+                }
+                backups
+                    .lock()
+                    .expect("refresh backup lock poisoned")
+                    .push((stable, if backup.exists() { Some(backup) } else { None }));
+            }
+            let outbox =
+                crate::repositories::PostgresLakeChangeOutboxRepository::new(self.pool.clone());
+            let lake_revision = outbox
+                .max_revision(&input.event_ids)
+                .await
+                .map_err(activity_error)?;
+            jobs.record_applied_revision(input.job_id, &environment_ids, lake_revision)
+                .await
+                .map_err(activity_error)?;
+            outbox
+                .acknowledge(&input.event_ids)
+                .await
+                .map_err(activity_error)?;
+            jobs.complete(input.job_id).await.map_err(activity_error)
+        }
+        .await;
+        let _ = workspace_lock.rollback().await;
+        if let Err(error) = &refresh {
+            {
+                let backups = backups.lock().expect("refresh backup lock poisoned");
+                let _ = restore_environment_backups(&backups);
+            }
+            error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
+            let _ = jobs.fail(input.job_id, &format!("{error:?}")).await;
+        } else {
+            for (_, backup) in backups.lock().expect("refresh backup lock poisoned").iter() {
+                if let Some(backup) = backup {
+                    let _ = std::fs::remove_file(backup);
+                }
+            }
+            info!(workspace_id = %input.workspace_id, job_id = %input.job_id, "workspace lake refresh completed");
+        }
+        refresh
+    }
 }
 
 impl JobActivities {
@@ -254,11 +544,17 @@ impl JobActivities {
             .await
             .map_err(|e| e.to_string())??;
             for (name, row_count, schema_json, source_table_name) in imported {
-                let table = sqlx::query_as::<_, LakeTable>(
-                    "INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (workspace_id,name) DO UPDATE SET row_count=EXCLUDED.row_count, schema_json=EXCLUDED.schema_json, source_table_name=EXCLUDED.source_table_name WHERE lake_tables.raw_file_id=EXCLUDED.raw_file_id RETURNING *",
-                ).bind(job.workspace_id).bind(file.id).bind(source_table_name).bind(name).bind(row_count).bind(schema_json)
-                 .fetch_optional(&self.pool).await.map_err(|e| e.to_string())?
-                 .ok_or_else(|| "Lake table name already exists".to_string())?;
+                let table = crate::repositories::PostgresLakeRepository::new(self.pool.clone())
+                    .register_raw_file_table(
+                        job.workspace_id,
+                        file.id,
+                        &name,
+                        source_table_name.as_deref(),
+                        row_count,
+                        schema_json,
+                    )
+                    .await
+                    .map_err(|error| error.to_string())?;
                 created_ids.push(table.id);
             }
         }
@@ -296,183 +592,56 @@ impl JobActivities {
         if job.status == "COMPLETED" {
             return Ok(DatasetReconciliationOutput { job_id });
         }
-        let mut workspace_lock = self.pool.begin().await.map_err(|e| e.to_string())?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(job.workspace_id.to_string())
-            .execute(&mut *workspace_lock)
-            .await
-            .map_err(|e| e.to_string())?;
         if ctx.is_cancelled() {
             return Err("Dataset reconciliation cancelled".to_string());
         }
         ctx.record_heartbeat(vec![]);
         let requested_ids: Vec<Uuid> =
             serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
-        let mut memberships: Vec<(String, String)> = sqlx::query_as("SELECT d.name,lt.name FROM datasets d JOIN dataset_tables dt ON dt.dataset_id=d.id JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 AND d.id <> $2 ORDER BY d.name,lt.name")
-            .bind(job.workspace_id)
-            .bind(job.dataset_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| e.to_string())?;
         if job.operation != "DELETE" {
-            let name = job
-                .requested_name
-                .clone()
-                .ok_or("Dataset name is missing")?;
-            let requested: Vec<(String, String)> = sqlx::query_as("SELECT $1, name FROM lake_tables WHERE workspace_id=$2 AND id=ANY($3) ORDER BY name")
-                .bind(name)
-                .bind(job.workspace_id)
-                .bind(&requested_ids)
-                .fetch_all(&self.pool)
+            let exists = crate::repositories::PostgresLakeRepository::new(self.pool.clone())
+                .verify_lake_tables_exist(job.workspace_id, &requested_ids)
                 .await
                 .map_err(|e| e.to_string())?;
-            if requested.len() != requested_ids.len() {
+            if !exists {
                 return Err("A selected lake table no longer exists".to_string());
             }
-            memberships.extend(requested);
         }
-        let environments = sqlx::query_as::<_, DataEnvironment>(
-            "SELECT * FROM data_environments WHERE workspace_id=$1 ORDER BY id FOR UPDATE",
-        )
-        .bind(job.workspace_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        // A retry can begin after a worker stopped between file cutover and metadata commit.
-        // Restore the job-specific backups before rebuilding the requested state.
-        for environment in &environments {
-            let stable = lake::environment_db_path(environment.id, &environment.provider_type)?;
-            let backup = stable.with_extension(format!("backup.{job_id}"));
-            if backup.exists() {
-                if stable.exists() {
-                    std::fs::remove_file(&stable).map_err(|e| e.to_string())?;
-                }
-                std::fs::rename(backup, stable).map_err(|e| e.to_string())?;
-            }
-        }
-
-        let mut staged = Vec::new();
-        for environment in &environments {
-            if ctx.is_cancelled() {
-                remove_staged_databases(&staged);
-                return Err("Dataset reconciliation cancelled".to_string());
-            }
-            ctx.record_heartbeat(vec![]);
-            let provider = environment.provider_type.clone();
-            let pairs = memberships.clone();
-            let workspace = job.workspace_id;
-            let environment_id = environment.id;
-            let stage = tokio::task::spawn_blocking(move || {
-                reconciliation::build_reconciled_database(
-                    workspace,
-                    environment_id,
-                    &provider,
-                    &pairs,
+        let repo = crate::repositories::PostgresDatasetRepository::new(self.pool.clone());
+        match job.operation.as_str() {
+            "CREATE" => {
+                repo.create(
+                    job.dataset_id,
+                    job.workspace_id,
+                    job.requested_name
+                        .clone()
+                        .ok_or("Dataset name is missing")?,
+                    job.requested_description.clone(),
+                    requested_ids,
                 )
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-            match stage {
-                Ok(stage) => staged.push((environment.clone(), stage)),
-                Err(error) => {
-                    remove_staged_databases(&staged);
-                    return Err(error);
-                }
-            }
-        }
-
-        let mut backups = Vec::new();
-        for (environment, stage) in &staged {
-            let stable = lake::environment_db_path(environment.id, &environment.provider_type)?;
-            let backup = stable.with_extension(format!("backup.{job_id}"));
-            let previous = if stable.exists() {
-                if let Err(error) = std::fs::rename(&stable, &backup) {
-                    let restore_error = restore_environment_backups(&backups).err();
-                    remove_staged_databases(&staged);
-                    return Err(match restore_error {
-                        Some(restore_error) => {
-                            format!("{error}; restoring prior databases failed: {restore_error}")
-                        }
-                        None => error.to_string(),
-                    });
-                }
-                Some(backup)
-            } else {
-                None
-            };
-            backups.push((stable.clone(), previous));
-            if let Err(error) = std::fs::rename(stage, &stable) {
-                let restore_error = restore_environment_backups(&backups).err();
-                remove_staged_databases(&staged);
-                return Err(match restore_error {
-                    Some(restore_error) => {
-                        format!("{error}; restoring prior databases failed: {restore_error}")
-                    }
-                    None => error.to_string(),
-                });
-            }
-        }
-
-        let metadata_result: Result<(), String> = async {
-            let repo = crate::repositories::PostgresDatasetRepository::new(self.pool.clone());
-            match job.operation.as_str() {
-                "CREATE" => {
-                    let _ = repo
-                        .create(
-                            job.dataset_id,
-                            job.workspace_id,
-                            job.requested_name.clone().unwrap_or_default(),
-                            job.requested_description.clone(),
-                            requested_ids.clone(),
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-                "UPDATE" => {
-                    let _ = repo
-                        .update(
-                            job.workspace_id,
-                            job.dataset_id,
-                            job.requested_description.clone(),
-                            requested_ids.clone(),
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-                "DELETE" => {
-                    repo.delete(job.workspace_id, job.dataset_id)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-                _ => return Err("Invalid reconciliation operation".to_string()),
-            }
-            let dataset_job_repo =
-                crate::repositories::PostgresDatasetJobRepository::new(self.pool.clone());
-            dataset_job_repo
-                .complete_reconciliation_job(job_id)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-        .await;
-
-        if let Err(error) = metadata_result {
-            let restore_error = restore_environment_backups(&backups).err();
-            remove_staged_databases(&staged);
-            return Err(match restore_error {
-                Some(restore_error) => {
-                    format!("{error}; restoring prior databases failed: {restore_error}")
-                }
-                None => error,
-            });
-        }
-        for (_, backup) in backups {
-            if let Some(backup) = backup {
-                let _ = std::fs::remove_file(backup);
             }
+            "UPDATE" => {
+                repo.update(
+                    job.workspace_id,
+                    job.dataset_id,
+                    job.requested_description.clone(),
+                    requested_ids,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            }
+            "DELETE" => repo
+                .delete(job.workspace_id, job.dataset_id)
+                .await
+                .map_err(|e| e.to_string())?,
+            _ => return Err("Invalid reconciliation operation".to_string()),
         }
-        let _ = workspace_lock.rollback().await;
+        dataset_job_repo
+            .complete_reconciliation_job(job_id)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(DatasetReconciliationOutput { job_id })
     }
 

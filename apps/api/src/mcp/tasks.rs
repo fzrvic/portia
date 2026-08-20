@@ -105,6 +105,16 @@ pub(super) async fn start_backend_task(
                                     TaskExit::Error(mcp_error("Dataset job not found"))
                                 })?,
                         ),
+                        "dbt-materialization" => serde_json::to_value(
+                            state
+                                .dbt_materialization_repo
+                                .find(workspace_id, job_id)
+                                .await
+                                .map_err(|e| TaskExit::Error(mcp_error(e.to_string())))?
+                                .ok_or_else(|| {
+                                    TaskExit::Error(mcp_error("dbt materialization run not found"))
+                                })?,
+                        ),
                         _ => return Err(TaskExit::Error(mcp_error("Unknown backend job kind"))),
                     }
                     .map_err(|e| TaskExit::Error(mcp_error(e.to_string())))?;
@@ -125,7 +135,15 @@ pub(super) async fn start_backend_task(
     );
     server.task_workflows.write().await.insert(
         task.task_id.clone(),
-        (workspace_id, None, format!("{kind}-{job_id}")),
+        (
+            workspace_id,
+            None,
+            if kind == "dbt-materialization" {
+                format!("dbt-materialization-{job_id}")
+            } else {
+                format!("{kind}-{job_id}")
+            },
+        ),
     );
     Ok(CreateTaskResult::new(task))
 }
@@ -149,6 +167,16 @@ pub(super) async fn cancel_task(
         .cloned()
     {
         let _ = server.state.temporal.cancel_workflow(&workflow_id).await;
+        if let Some(run_id) = workflow_id
+            .strip_prefix("dbt-materialization-")
+            .and_then(|value| Uuid::parse_str(value).ok())
+        {
+            let _ = server
+                .state
+                .dbt_materialization_repo
+                .cancel(run_id, "cancelled through MCP task")
+                .await;
+        }
         if let Some(execution_id) = execution_id {
             let _ = server.state.jobs.cancel(workspace_id, execution_id).await;
         }

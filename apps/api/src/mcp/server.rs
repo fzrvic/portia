@@ -48,6 +48,7 @@ impl ServerHandler for McpServer {
             "import_google_drive" => Some("google-drive"),
             "import_raw_files_to_lake" => Some("lake-import"),
             "create_dataset" | "update_dataset" | "delete_dataset" => Some("dataset"),
+            "start_dbt_materialization" => Some("dbt-materialization"),
             _ => None,
         };
         if long_kind.is_some()

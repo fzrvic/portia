@@ -1,4 +1,5 @@
 mod datasets;
+mod dbt;
 mod environments;
 mod error;
 mod executions;
@@ -26,6 +27,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(raw::router())
         .merge(lake::router())
         .merge(datasets::router())
+        .merge(dbt::router())
         .merge(environments::router())
         .merge(executions::router())
         .layer(

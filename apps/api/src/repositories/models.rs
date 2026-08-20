@@ -68,12 +68,25 @@ pub struct RawFile {
 pub struct LakeTable {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    pub raw_file_id: Uuid,
+    pub raw_file_id: Option<Uuid>,
     pub source_table_name: Option<String>,
     pub name: String,
     pub row_count: i64,
     pub schema_json: serde_json::Value,
     pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Producer lineage for a canonical Lake table. Kept separate from `LakeTable`
+/// so existing list APIs stay backward compatible.
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct LakeTableOrigin {
+    pub lake_table_id: Uuid,
+    pub producer_type: String,
+    pub producer_id: Option<Uuid>,
+    pub producer_revision_id: Option<Uuid>,
+    pub materialization_run_id: Option<Uuid>,
+    pub source_relation: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

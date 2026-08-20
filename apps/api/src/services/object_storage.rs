@@ -31,6 +31,10 @@ impl S3Config {
     }
 }
 
+pub fn is_configured() -> bool {
+    S3Config::from_env().is_ok()
+}
+
 fn required(name: &str) -> Result<String, String> {
     env::var(name)
         .ok()
@@ -195,6 +199,38 @@ pub async fn delete_prefix(prefix: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub async fn put_object(key: &str, contents: &[u8]) -> Result<(), String> {
+    let config = S3Config::from_env()?;
+    let response = bucket(&config)?
+        .put_object(key, contents)
+        .await
+        .map_err(|error| error.to_string())?;
+    if (200..300).contains(&response.status_code()) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Unable to upload S3 object: HTTP {}",
+            response.status_code()
+        ))
+    }
+}
+
+pub async fn get_object(key: &str) -> Result<Vec<u8>, String> {
+    let config = S3Config::from_env()?;
+    let response = bucket(&config)?
+        .get_object(key)
+        .await
+        .map_err(|error| error.to_string())?;
+    if (200..300).contains(&response.status_code()) {
+        Ok(response.to_vec())
+    } else {
+        Err(format!(
+            "Unable to download S3 object: HTTP {}",
+            response.status_code()
+        ))
+    }
 }
 
 fn files_in(directory: &Path) -> Result<Vec<PathBuf>, String> {
