@@ -31,3 +31,24 @@ pub fn job_activity_options(heartbeat_seconds: u64, maximum_attempts: i32) -> Ac
         })
         .build()
 }
+
+/// dbt runs may legitimately use the configured 25 minute process budget.
+/// They are non-idempotent once the runner has begun promotion, so Temporal
+/// must not retry them as generic short jobs.
+pub fn dbt_materialization_activity_options() -> ActivityOptions {
+    job_activity_options(30 * 60, 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dbt_materialization_activity_options;
+    use std::time::Duration;
+
+    #[test]
+    fn dbt_activity_options_cover_the_runner_budget_without_retries() {
+        let options = dbt_materialization_activity_options();
+
+        assert_eq!(options.heartbeat_timeout, Some(Duration::from_secs(30 * 60)));
+        assert_eq!(options.retry_policy.expect("retry policy").maximum_attempts, 1);
+    }
+}

@@ -4,7 +4,11 @@ import asyncio
 
 
 MEBIBYTE = 1024 * 1024
-DEFAULT_MEMORY_LIMIT_MB = 2048
+# dbt, DuckDB, and Python map shared libraries and allocator arenas into their
+# virtual address space. Keep this above the runner's physical cgroup limit: the
+# latter enforces actual memory consumption, while this still stops unbounded
+# address-space allocation.
+DEFAULT_MEMORY_LIMIT_MB = 4096
 DEFAULT_TIMEOUT_SECONDS = 25 * 60
 
 

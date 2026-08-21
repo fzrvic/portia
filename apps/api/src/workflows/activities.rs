@@ -217,6 +217,10 @@ impl JobActivities {
         if ctx.is_cancelled() {
             return Err(ActivityError::cancelled());
         }
+        // Establish the long-running dbt activity heartbeat before contacting
+        // the runner. Its timeout is deliberately aligned with the runner's
+        // maximum execution budget rather than the short generic-job value.
+        ctx.record_heartbeat(vec![]);
         let projects = crate::repositories::PostgresDbtProjectRepository::new(self.pool.clone());
         let model = projects
             .find_model(run.workspace_id, run.project_id, run.model_id)
@@ -392,8 +396,20 @@ impl JobActivities {
                 .into_iter()
                 .map(|table| (table.id, table.name))
                 .collect();
+            let targeted_tables = match &input.scope {
+                crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace => None,
+                crate::domain::lake_refresh_scope::LakeRefreshScope::Tables(table_ids) => {
+                    Some(table_ids.iter().copied().collect::<std::collections::HashSet<_>>())
+                }
+            };
             let mut memberships = Vec::new();
             for dataset in datasets {
+                let refresh_dataset = targeted_tables.as_ref().is_none_or(|tables| {
+                    dataset.table_ids.iter().any(|table_id| tables.contains(table_id))
+                });
+                if !refresh_dataset {
+                    continue;
+                }
                 for table_id in dataset.table_ids {
                     if let Some(table_name) = names.get(&table_id) {
                         memberships.push((dataset.name.clone(), table_name.clone()));
@@ -409,9 +425,14 @@ impl JobActivities {
                 .iter()
                 .map(|environment| environment.id)
                 .collect();
+            let preserve_unaffected_datasets = targeted_tables.is_some();
+            info!(workspace_id = %input.workspace_id, scope = ?input.scope, dataset_relation_count = memberships.len(), "workspace lake refresh selected dataset relations");
             for environment in environments {
                 if ctx.is_cancelled() {
                     return Err(ActivityError::cancelled());
+                }
+                if preserve_unaffected_datasets && memberships.is_empty() {
+                    continue;
                 }
                 let provider = environment.provider_type.clone();
                 let id = environment.id;
@@ -419,7 +440,7 @@ impl JobActivities {
                 let workspace = input.workspace_id;
                 let staged = tokio::task::spawn_blocking(move || {
                     crate::services::reconciliation::build_reconciled_database(
-                        workspace, id, &provider, &pairs,
+                        workspace, id, &provider, &pairs, preserve_unaffected_datasets,
                     )
                 })
                 .await

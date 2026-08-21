@@ -51,6 +51,13 @@ pub fn normalized_lake_table_name(name: &str) -> Result<String, String> {
     sql_name(name).map(|name| name.trim_matches('"').to_string())
 }
 
+fn lake_table_exists_query() -> &'static str {
+    // DuckLake does not expose an information_schema under the attached
+    // database on all supported DuckDB versions. duckdb_tables() is stable
+    // across those versions and still identifies the attached catalog.
+    "SELECT EXISTS(SELECT 1 FROM duckdb_tables() WHERE database_name='lake' AND schema_name='main' AND table_name=?)"
+}
+
 // Commands (Write Side)
 pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), String> {
     let catalog = lake_catalog(workspace_id);
@@ -132,7 +139,7 @@ pub fn import_dbt_relation(
     let backup = sql_name(&backup_name)?;
     let has_existing: bool = lake
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM lake.information_schema.tables WHERE table_schema='main' AND table_name=?)",
+            lake_table_exists_query(),
             [lake_table_name],
             |row| row.get(0),
         )
@@ -345,7 +352,16 @@ pub fn export_query_to_parquet(
 
 #[cfg(test)]
 mod tests {
-    use super::export_query_to_parquet;
+    use super::{export_query_to_parquet, lake_table_exists_query};
+
+    #[test]
+    fn dbt_promotion_uses_duckdb_catalog_for_attached_lake_tables() {
+        let query = lake_table_exists_query();
+
+        assert!(query.contains("duckdb_tables()"));
+        assert!(query.contains("database_name='lake'"));
+        assert!(!query.contains("information_schema"));
+    }
 
     #[test]
     fn exports_queries_from_duckdb_and_sqlite_environments() {

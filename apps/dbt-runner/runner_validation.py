@@ -23,6 +23,17 @@ def redact_error(text: str) -> str:
     return re.sub(r"(?i)(://[^\s:/]+:)[^@\s]+@", r"\1[REDACTED]@", text)
 
 
+def dbt_failure_detail(stdout: str, stderr: str) -> str:
+    """Return a bounded, redacted dbt failure message.
+
+    dbt emits normal build failures to stdout, so stderr alone can be empty.
+    Keeping both streams makes the runner's 422 response actionable without
+    exposing credentials.
+    """
+    output = f"stdout:\n{stdout}\nstderr:\n{stderr}".strip()
+    return redact_error(output[-4000:])
+
+
 def render_lake_sources(table_names) -> str:
     """Render platform-owned dbt sources for the staged Lake catalog."""
     tables = sorted({name for name in table_names if name})

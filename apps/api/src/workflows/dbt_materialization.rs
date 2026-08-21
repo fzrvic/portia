@@ -1,4 +1,4 @@
-use super::{activities::JobActivities, job_activity_options};
+use super::{activities::JobActivities, dbt_materialization_activity_options};
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};
@@ -25,7 +25,7 @@ impl DbtMaterializationWorkflow {
         ctx.start_activity(
             JobActivities::run_dbt_materialization,
             input.run_id,
-            job_activity_options(15, 3),
+            dbt_materialization_activity_options(),
         )
         .await?;
         Ok(DbtMaterializationOutput {

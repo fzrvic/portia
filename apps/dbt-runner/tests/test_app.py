@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from runner_validation import (
     dbt_build_command,
+    dbt_failure_detail,
     parse_uuid,
     redact_error,
     render_lake_sources,
@@ -19,7 +20,8 @@ from runner_validation import (
     validate_model_name,
 )
 from project_layout import enforce_project_layout
-from lake_catalog import workspace_catalog_path
+from lake_catalog import copy_catalog_snapshot, workspace_catalog_path
+from platform_packages import hydrate_platform_packages
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, memory_limit_preexec, run_limited_process
 
 try:
@@ -37,6 +39,13 @@ class RedactionTests(unittest.TestCase):
         self.assertNotIn("top-secret", redacted)
         self.assertNotIn("db-password", redacted)
         self.assertIn("[REDACTED]", redacted)
+
+    def test_reports_dbt_stdout_when_stderr_is_empty(self):
+        detail = dbt_failure_detail("Compilation Error: token=top-secret", "")
+
+        self.assertIn("Compilation Error", detail)
+        self.assertNotIn("top-secret", detail)
+        self.assertIn("token=[REDACTED]", detail)
 
 
 class RequestValidationTests(unittest.TestCase):
@@ -66,6 +75,19 @@ class LakeSourceTests(unittest.TestCase):
             path,
             Path("/repository/lake/34e3ff74-04e5-4ab4-b920-60ccebc28c70/catalog.duckdb"),
         )
+
+    def test_catalog_snapshot_is_private_to_the_run_worktree(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.duckdb"
+            catalog.write_text("metadata")
+            worktree = root / "run"
+            worktree.mkdir()
+
+            snapshot = copy_catalog_snapshot(catalog, worktree)
+
+            self.assertEqual(snapshot, worktree / "lake-catalog.duckdb")
+            self.assertEqual(snapshot.read_text(), "metadata")
 
 
 class BuildCommandTests(unittest.TestCase):
@@ -152,7 +174,7 @@ class RunnerLimitTests(unittest.TestCase):
     def test_validates_memory_limit_configuration(self):
         self.assertEqual(configured_memory_limit_bytes("256"), 256 * 1024 * 1024)
         with patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(configured_memory_limit_bytes(), 2048 * 1024 * 1024)
+            self.assertEqual(configured_memory_limit_bytes(), 4096 * 1024 * 1024)
         with self.assertRaises(ValueError):
             configured_memory_limit_bytes("255")
 
@@ -197,6 +219,35 @@ class ProjectLayoutTests(unittest.TestCase):
             self.assertFalse((project / "models" / "schema.yml").exists())
             self.assertFalse((project / "dbt_project.yml").exists())
             self.assertFalse((project / "macros").exists())
+
+
+class PlatformPackageTests(unittest.TestCase):
+    def test_copies_vendor_tree_and_matching_manifest(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            platform = root / "platform"
+            (platform / "dbt_packages" / "dbt_utils").mkdir(parents=True)
+            (platform / "dbt_packages" / "dbt_utils" / "package.yml").write_text("name: dbt_utils")
+            (platform / "packages.yml").write_text("packages: []")
+            (platform / "package-lock.yml").write_text("packages: []")
+            project = root / "project"
+            project.mkdir()
+
+            hydrate_platform_packages(platform, project)
+
+            self.assertTrue((project / "dbt_packages" / "dbt_utils" / "package.yml").is_file())
+            self.assertEqual((project / "packages.yml").read_text(), "packages: []")
+            self.assertEqual((project / "package-lock.yml").read_text(), "packages: []")
+
+    def test_fails_closed_when_manifest_is_missing(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "platform" / "dbt_packages").mkdir(parents=True)
+            (root / "platform" / "packages.yml").write_text("packages: []")
+            (root / "project").mkdir()
+
+            with self.assertRaisesRegex(FileNotFoundError, "platform dbt packages"):
+                hydrate_platform_packages(root / "platform", root / "project")
 
 
 if __name__ == "__main__":

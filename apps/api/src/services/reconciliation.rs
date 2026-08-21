@@ -38,12 +38,19 @@ pub fn build_reconciled_database(
     environment_id: Uuid,
     provider: &str,
     memberships: &[(String, String)],
+    preserve_unaffected_datasets: bool,
 ) -> Result<PathBuf, String> {
     let target_path = environment_db_path(environment_id, provider)?;
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let temporary = target_path.with_extension(format!("{}.staged", uuid::Uuid::new_v4()));
+    let is_targeted_refresh = preserve_unaffected_datasets && target_path.exists();
+    if is_targeted_refresh {
+        // Start from the last consistent environment database, then replace
+        // only the dataset relations selected by the Lake-change scope.
+        fs::copy(&target_path, &temporary).map_err(|e| e.to_string())?;
+    }
     let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
     attach_lake(&connection, workspace_id)?;
     match provider {
@@ -65,6 +72,35 @@ pub fn build_reconciled_database(
                 .map_err(|e| e.to_string())?;
         }
         _ => return Err("Unsupported environment provider".to_string()),
+    }
+    if is_targeted_refresh {
+        match provider {
+            "DUCKDB" => {
+                let datasets: std::collections::BTreeSet<_> =
+                    memberships.iter().map(|(dataset, _)| dataset).collect();
+                for dataset in datasets {
+                    let dataset = sql_name(dataset)?;
+                    connection
+                        .execute_batch(&format!("DROP SCHEMA IF EXISTS target.{dataset} CASCADE;"))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            "SQLITE" => {
+                for (dataset, table) in memberships {
+                    let dataset = sql_name(dataset)?;
+                    let table = sql_name(table)?;
+                    let flat = sql_name(&format!(
+                        "{}__{}",
+                        dataset.trim_matches('"'),
+                        table.trim_matches('"')
+                    ))?;
+                    connection
+                        .execute_batch(&format!("DROP TABLE IF EXISTS target.main.{flat};"))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            _ => unreachable!(),
+        }
     }
     for (dataset, table) in memberships {
         let dataset = sql_name(dataset)?;

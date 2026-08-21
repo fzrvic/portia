@@ -5,6 +5,7 @@ import tempfile
 import shutil
 import subprocess
 import json
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel, field_validator
 
 from runner_validation import (
     dbt_build_command,
+    dbt_failure_detail,
     redact_error,
     render_lake_sources,
     render_model_tests,
@@ -24,10 +26,12 @@ from runner_validation import (
     validate_materialization_artifacts,
 )
 from project_layout import enforce_project_layout
-from lake_catalog import workspace_catalog_path
+from platform_packages import hydrate_platform_packages
+from lake_catalog import copy_catalog_snapshot, workspace_catalog_path
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, run_limited_process
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+logger = logging.getLogger(__name__)
 RUNNER_PROTOCOL_VERSION = "1"
 
 class RunRequest(BaseModel):
@@ -82,10 +86,12 @@ def _hydrate_revision(request: RunRequest, directory: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         client.download_file(bucket, key, str(target))
     enforce_project_layout(directory)
-    platform_packages = Path("/app/platform_packages/dbt_packages")
-    if not platform_packages.is_dir():
-        raise HTTPException(503, "platform dbt packages are unavailable")
-    shutil.copytree(platform_packages, directory / "dbt_packages", dirs_exist_ok=True)
+    try:
+        # dbt validates the installed vendor tree against packages.yml before it
+        # parses models. The platform, rather than user revisions, owns both.
+        hydrate_platform_packages(Path("/app/platform_packages"), directory)
+    except FileNotFoundError as error:
+        raise HTTPException(503, str(error)) from error
     (directory / "dbt_project.yml").write_text(
         f"name: learnsql_{str(request.project_id).replace('-', '')}\n"
         "version: '1.0'\n"
@@ -104,6 +110,10 @@ def _stage_lake_inputs(workspace_id: UUID, target: Path) -> list[str]:
     )
     if not catalog.exists():
         raise HTTPException(409, "workspace DuckLake catalog is not available to the runner")
+    # Environment refreshes can attach the live catalog while a dbt run stages
+    # upstream inputs. Use an immutable per-run metadata snapshot so DuckDB's
+    # shared-volume file lock cannot reject the read-only attachment.
+    catalog_snapshot = copy_catalog_snapshot(catalog, target.parent)
     connection = duckdb.connect(str(target))
     try:
         endpoint = os.environ["S3_ENDPOINT"].removeprefix("http://").removeprefix("https://")
@@ -116,7 +126,7 @@ def _stage_lake_inputs(workspace_id: UUID, target: Path) -> list[str]:
             connection.execute("SET s3_use_ssl = false")
         data = f"s3://{os.environ['S3_BUCKET']}/lake/{workspace_id}/data"
         connection.execute(
-            f"ATTACH 'ducklake:{catalog}' AS lake (DATA_PATH '{data}', READ_ONLY)"
+            f"ATTACH 'ducklake:{catalog_snapshot}' AS lake (DATA_PATH '{data}', READ_ONLY)"
         )
         tables = connection.execute("SELECT table_name FROM duckdb_tables() WHERE database_name='lake' AND schema_name='main'").fetchall()
         for (table_name,) in tables:
@@ -172,7 +182,9 @@ async def run_model(request: RunRequest):
             + ["--project-dir", str(worktree_path), "--profiles-dir", str(profiles), "--target-path", str(artifacts)]
         )
         if returncode:
-            raise HTTPException(422, redact_error(stderr[-4000:]))
+            detail = dbt_failure_detail(stdout, stderr)
+            logger.warning("dbt build failed for run %s: %s", request.run_id, detail)
+            raise HTTPException(422, detail)
         prefix = f"dbt/runs/{request.workspace_id}/{request.run_id}"
         manifest, run_results = artifacts / "manifest.json", artifacts / "run_results.json"
         if not manifest.exists() or not run_results.exists():

@@ -4,6 +4,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::{
+    domain::lake_refresh_scope::{LakeChange, LakeRefreshScope},
     repositories::{LakeChangeOutboxRepository, WorkspaceLakeRefreshRepository},
     services::temporal_client::WorkspaceLakeRefreshStarter,
     workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
@@ -76,6 +77,10 @@ impl LakeChangeDispatcher {
                     job_id,
                     workspace_id,
                     event_ids: event_ids.clone(),
+                    scope: LakeRefreshScope::from_changes(events.iter().map(|event| LakeChange {
+                        lake_table_id: event.lake_table_id,
+                        change_type: event.change_type.clone(),
+                    })),
                 })
                 .await
             {
