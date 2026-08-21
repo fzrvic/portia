@@ -9,6 +9,7 @@ pub mod workspace_lake_refresh;
 
 pub const JOB_TASK_QUEUE: &str = "learnsql-jobs";
 pub const DBT_RUNNER_TASK_QUEUE: &str = "learnsql-dbt-runner";
+const DBT_RUNNER_HEARTBEAT_SECONDS: u64 = 60;
 
 use std::time::Duration;
 use temporalio_common::protos::temporal::api::common::v1::RetryPolicy;
@@ -43,7 +44,10 @@ pub fn dbt_materialization_activity_options() -> ActivityOptions {
 /// The external Python activity has the same non-retry policy as promotion,
 /// but is explicitly routed to the runner worker pool.
 pub fn dbt_runner_activity_options() -> ActivityOptions {
-    let mut options = dbt_materialization_activity_options();
+    // Python heartbeats every 15 seconds. A short timeout lets Temporal detect
+    // a lost runner soon enough to fail the durable run without retrying a dbt
+    // process that may already have produced an artifact.
+    let mut options = job_activity_options(DBT_RUNNER_HEARTBEAT_SECONDS, 1);
     options.task_queue = Some(DBT_RUNNER_TASK_QUEUE.to_string());
     options
 }
@@ -71,9 +75,9 @@ mod tests {
 
     #[test]
     fn external_runner_activity_uses_the_dedicated_queue() {
-        assert_eq!(
-            dbt_runner_activity_options().task_queue.as_deref(),
-            Some(DBT_RUNNER_TASK_QUEUE)
-        );
+        let options = dbt_runner_activity_options();
+        assert_eq!(options.task_queue.as_deref(), Some(DBT_RUNNER_TASK_QUEUE));
+        assert_eq!(options.heartbeat_timeout, Some(Duration::from_secs(60)));
+        assert_eq!(options.retry_policy.expect("retry policy").maximum_attempts, 1);
     }
 }

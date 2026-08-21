@@ -168,6 +168,17 @@ impl DbtRetentionService {
             cutoff = %cutoff,
             "dbt retention cleanup pass completed"
         );
+        crate::services::observability::METRICS.retention(
+            "artifact",
+            "purged",
+            summary.artifacts_purged as u64,
+        );
+        crate::services::observability::METRICS.retention(
+            "revision",
+            "purged",
+            summary.revisions_purged as u64,
+        );
+        crate::services::observability::METRICS.retention("all", "failed", summary.failures as u64);
         Ok(summary)
     }
 }

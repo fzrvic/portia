@@ -15,7 +15,9 @@ pub use error::{ApiError, ApiResult};
 
 use std::sync::Arc;
 
-use axum::{extract::DefaultBodyLimit, http::StatusCode, Json, Router};
+use axum::{
+    extract::DefaultBodyLimit, http::StatusCode, response::IntoResponse, routing::get, Json, Router,
+};
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
@@ -23,6 +25,7 @@ use crate::{repositories::DatasetReconciliationJob, AppState};
 
 pub fn router(state: Arc<AppState>) -> Router {
     let rest = Router::new()
+        .route("/metrics", get(metrics))
         .merge(workspaces::router())
         .merge(raw::router())
         .merge(lake::router())
@@ -40,10 +43,17 @@ pub fn router(state: Arc<AppState>) -> Router {
             crate::services::raw::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
         .with_state(state.clone());
-    match crate::mcp::router(state) {
+    let app = match crate::mcp::router(state) {
         Some(mcp) => rest.merge(mcp),
         None => rest,
-    }
+    };
+    app.layer(axum::middleware::from_fn(
+        crate::services::observability::record_http_request,
+    ))
+}
+
+async fn metrics() -> impl IntoResponse {
+    crate::services::observability::encode()
 }
 
 pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {

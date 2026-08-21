@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use sqlx::{FromRow, PgPool};
@@ -282,7 +283,13 @@ impl JobActivities {
         .await
         .map_err(|error| activity_error(error.to_string()))?;
         let _ = tokio::fs::remove_file(&path).await;
-        let promotion = imported.map_err(activity_error)?;
+        let promotion = match imported {
+            Ok(promotion) => promotion,
+            Err(error) => {
+                crate::services::observability::METRICS.promotion("failed");
+                return Err(activity_error(error));
+            }
+        };
         let lake_repo = crate::repositories::PostgresLakeRepository::new(self.pool.clone());
         if let Err(error) = lake_repo
             .register_dbt_materialization(
@@ -315,6 +322,7 @@ impl JobActivities {
                 },
             );
             let _ = repo.fail(run_id, &message).await;
+            crate::services::observability::METRICS.promotion("failed");
             return Err(activity_error(message));
         }
         repo.complete(
@@ -338,6 +346,7 @@ impl JobActivities {
             error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
         }
         info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
+        crate::services::observability::METRICS.promotion("completed");
         Ok(())
     }
 
@@ -380,6 +389,7 @@ impl JobActivities {
         {
             return Ok(());
         }
+        let started = Instant::now();
         info!(workspace_id = %input.workspace_id, job_id = %input.job_id, event_count = input.event_ids.len(), "workspace lake refresh started");
         let mut workspace_lock = match self.pool.begin().await {
             Ok(lock) => lock,
@@ -509,6 +519,12 @@ impl JobActivities {
             }
             error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
             let _ = jobs.fail(input.job_id, &format!("{error:?}")).await;
+            crate::services::observability::METRICS.refresh(refresh_scope(&input.scope), "failed");
+            crate::services::observability::METRICS.refresh_duration(
+                refresh_scope(&input.scope),
+                "failed",
+                started.elapsed().as_secs_f64(),
+            );
         } else {
             for (_, backup) in backups.lock().expect("refresh backup lock poisoned").iter() {
                 if let Some(backup) = backup {
@@ -516,8 +532,22 @@ impl JobActivities {
                 }
             }
             info!(workspace_id = %input.workspace_id, job_id = %input.job_id, "workspace lake refresh completed");
+            crate::services::observability::METRICS
+                .refresh(refresh_scope(&input.scope), "completed");
+            crate::services::observability::METRICS.refresh_duration(
+                refresh_scope(&input.scope),
+                "completed",
+                started.elapsed().as_secs_f64(),
+            );
         }
         refresh
+    }
+}
+
+fn refresh_scope(scope: &crate::domain::lake_refresh_scope::LakeRefreshScope) -> &'static str {
+    match scope {
+        crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace => "full",
+        crate::domain::lake_refresh_scope::LakeRefreshScope::Tables(_) => "targeted",
     }
 }
 

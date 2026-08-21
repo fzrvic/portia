@@ -24,6 +24,7 @@ from lake_catalog import copy_catalog_snapshot, workspace_catalog_path
 from platform_packages import hydrate_platform_packages
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, memory_limit_preexec, run_limited_process
 from app import RunRequest, RunnerExecutionError
+from temporal_worker import configured_metrics_port
 
 try:
     import duckdb
@@ -47,6 +48,17 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("Compilation Error", detail)
         self.assertNotIn("top-secret", detail)
         self.assertIn("token=[REDACTED]", detail)
+
+
+class PrometheusConfigurationTests(unittest.TestCase):
+    def test_accepts_valid_metrics_port(self):
+        self.assertEqual(configured_metrics_port("9100"), 9100)
+
+    def test_rejects_out_of_range_metrics_port(self):
+        with self.assertRaises(ValueError):
+            configured_metrics_port("0")
+        with self.assertRaises(ValueError):
+            configured_metrics_port("65536")
 
 
 class RequestValidationTests(unittest.TestCase):

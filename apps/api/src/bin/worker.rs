@@ -1,8 +1,12 @@
-use std::{env, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashMap, env, net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 
+use axum::{routing::get, Router};
 use sqlx::postgres::PgPoolOptions;
 use temporalio_client::{Client, ClientOptions, Connection, ConnectionOptions};
-use temporalio_common::telemetry::TelemetryOptions;
+use temporalio_common::telemetry::{
+    metrics::CoreMeter, start_prometheus_metric_exporter, PrometheusExporterOptions,
+    TelemetryOptions,
+};
 use temporalio_sdk::{Worker, WorkerOptions};
 use temporalio_sdk_core::{CoreRuntime, RuntimeOptions, Url};
 use tracing::{error, info};
@@ -87,9 +91,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let metrics_address: SocketAddr = env::var("PROMETHEUS_METRICS_ADDRESS")
+        .unwrap_or_else(|_| "0.0.0.0:9090".to_string())
+        .parse()
+        .map_err(|error| {
+            std::io::Error::other(format!("invalid PROMETHEUS_METRICS_ADDRESS: {error}"))
+        })?;
+    let mut metric_tags = HashMap::new();
+    metric_tags.insert("service".to_string(), "learnsql-worker".to_string());
+    let prometheus = start_prometheus_metric_exporter(
+        PrometheusExporterOptions::builder()
+            .socket_addr(metrics_address)
+            .global_tags(metric_tags)
+            .use_seconds_for_durations(true)
+            .build(),
+    )?;
+    info!(%metrics_address, "Temporal SDK Prometheus metrics enabled");
+    let application_metrics_address: SocketAddr =
+        env::var("PROMETHEUS_APPLICATION_METRICS_ADDRESS")
+            .unwrap_or_else(|_| "0.0.0.0:9091".to_string())
+            .parse()
+            .map_err(|error| {
+                std::io::Error::other(format!(
+                    "invalid PROMETHEUS_APPLICATION_METRICS_ADDRESS: {error}"
+                ))
+            })?;
+    let application_metrics_listener =
+        tokio::net::TcpListener::bind(application_metrics_address).await?;
+    tokio::spawn(async move {
+        let app = Router::new().route(
+            "/metrics",
+            get(|| async { learnsql_api::services::observability::encode() }),
+        );
+        if let Err(error) = axum::serve(application_metrics_listener, app).await {
+            error!(%error, "application Prometheus metrics server stopped");
+        }
+    });
+    info!(%application_metrics_address, "application Prometheus metrics enabled");
     let runtime = CoreRuntime::new_assume_tokio(
         RuntimeOptions::builder()
-            .telemetry_options(TelemetryOptions::builder().build())
+            .telemetry_options(
+                TelemetryOptions::builder()
+                    .metrics(prometheus.meter as Arc<dyn CoreMeter>)
+                    .build(),
+            )
             .build()?,
     )?;
     let connection = Connection::connect(

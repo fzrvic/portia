@@ -11,5 +11,6 @@ pub mod dbt_runner;
 pub mod lake;
 pub mod lake_change_dispatcher;
 pub mod object_storage;
+pub mod observability;
 pub mod raw;
 pub mod reconciliation;
