@@ -31,7 +31,9 @@ class DbtLakeFailurePathTests(ApiIntegrationTestCase):
     def wait_for_runner(self) -> None:
         for _ in range(self.poll_attempts):
             try:
-                self.compose("exec", "-T", "dbt-runner", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/internal/dbt/health')")
+                # The runner is a Temporal worker, not an HTTP service. Import
+                # the worker module and require the container to remain up.
+                self.compose("exec", "-T", "dbt-runner", "python", "-c", "import temporal_worker")
                 return
             except AssertionError:
                 time.sleep(self.poll_seconds)

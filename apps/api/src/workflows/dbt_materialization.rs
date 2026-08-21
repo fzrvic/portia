@@ -1,7 +1,10 @@
-use super::{activities::JobActivities, dbt_materialization_activity_options};
+use super::{
+    activities::JobActivities, dbt_materialization_activity_options, dbt_runner_activity_options,
+};
+use crate::services::dbt_runner::{DbtRunRequest, DbtRunResult};
 use serde::{Deserialize, Serialize};
-use temporalio_macros::{workflow, workflow_methods};
-use temporalio_sdk::{WorkflowContext, WorkflowResult};
+use temporalio_macros::{activity_definitions, workflow, workflow_methods};
+use temporalio_sdk::{activities::ActivityError, WorkflowContext, WorkflowResult};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,6 +18,20 @@ pub struct DbtMaterializationOutput {
 #[workflow]
 #[derive(Default)]
 pub struct DbtMaterializationWorkflow;
+
+/// Typed declaration for the activity implemented by apps/dbt-runner. Keeping
+/// it here makes the cross-language wire contract visible to the workflow
+/// without registering an executable Rust activity on that task queue.
+pub struct PythonDbtRunnerActivities;
+
+#[activity_definitions]
+impl PythonDbtRunnerActivities {
+    #[activity(name = "learnsql.dbt.execute")]
+    fn execute(_request: DbtRunRequest) -> Result<DbtRunResult, ActivityError> {
+        unimplemented!()
+    }
+}
+
 #[workflow_methods]
 impl DbtMaterializationWorkflow {
     #[run]
@@ -22,9 +39,37 @@ impl DbtMaterializationWorkflow {
         ctx: &mut WorkflowContext<Self>,
         input: DbtMaterializationInput,
     ) -> WorkflowResult<DbtMaterializationOutput> {
+        let request = ctx
+            .start_activity(
+                JobActivities::prepare_dbt_materialization,
+                input.run_id,
+                dbt_materialization_activity_options(),
+            )
+            .await?;
+        let result = match ctx
+            .start_activity(
+                PythonDbtRunnerActivities::execute,
+                request,
+                dbt_runner_activity_options(),
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                // The Python worker cannot mutate durable run state. Record its
+                // terminal failure in Rust before the workflow reports failure.
+                ctx.start_activity(
+                    JobActivities::fail_dbt_materialization,
+                    (input.run_id, error.to_string()),
+                    dbt_materialization_activity_options(),
+                )
+                .await?;
+                return Err(error.into());
+            }
+        };
         ctx.start_activity(
-            JobActivities::run_dbt_materialization,
-            input.run_id,
+            JobActivities::promote_dbt_materialization,
+            (input.run_id, result),
             dbt_materialization_activity_options(),
         )
         .await?;

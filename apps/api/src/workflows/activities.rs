@@ -19,7 +19,7 @@ use crate::{
         LakeRepository, RawRepository, WorkspaceLakeRefreshRepository,
     },
     services::{
-        dbt_runner::{DbtRunRequest, DbtRunner, HttpDbtRunner},
+        dbt_runner::{DbtRunRequest, DbtRunResult},
         google_drive, kaggle, lake, object_storage, raw, sql_engine,
     },
 };
@@ -189,11 +189,14 @@ impl JobActivities {
     }
 
     #[activity]
-    pub async fn run_dbt_materialization(
+    /// Starts the durable run and builds the immutable request for the Python
+    /// Temporal worker. This is deliberately the only stateful pre-execution
+    /// operation; it keeps the external worker out of PostgreSQL.
+    pub async fn prepare_dbt_materialization(
         self: Arc<Self>,
         ctx: ActivityContext,
         run_id: Uuid,
-    ) -> Result<(), ActivityError> {
+    ) -> Result<DbtRunRequest, ActivityError> {
         let repo =
             crate::repositories::PostgresDbtMaterializationRepository::new(self.pool.clone());
         let run = match repo.start(run_id).await.map_err(activity_error)? {
@@ -205,7 +208,7 @@ impl JobActivities {
                     .map_err(activity_error)?
                     .ok_or_else(|| activity_error("dbt materialization run not found"))?;
                 if existing.status == "COMPLETED" {
-                    return Ok(());
+                    return Err(activity_error("dbt materialization already completed"));
                 }
                 return Err(activity_error(format!(
                     "dbt materialization run is not startable from status {}",
@@ -217,9 +220,7 @@ impl JobActivities {
         if ctx.is_cancelled() {
             return Err(ActivityError::cancelled());
         }
-        // Establish the long-running dbt activity heartbeat before contacting
-        // the runner. Its timeout is deliberately aligned with the runner's
-        // maximum execution budget rather than the short generic-job value.
+        // The external activity owns periodic heartbeats while dbt is running.
         ctx.record_heartbeat(vec![]);
         let projects = crate::repositories::PostgresDbtProjectRepository::new(self.pool.clone());
         let model = projects
@@ -227,123 +228,140 @@ impl JobActivities {
             .await
             .map_err(activity_error)?
             .ok_or_else(|| activity_error("dbt model not found"))?;
-        let endpoint = std::env::var("DBT_RUNNER_URL")
-            .unwrap_or_else(|_| "http://dbt-runner:8080".to_string());
-        let runner = HttpDbtRunner::new(endpoint);
-        runner.check_health().await.map_err(activity_error)?;
-        let result = runner
-            .run(DbtRunRequest {
-                run_id,
-                workspace_id: run.workspace_id,
-                project_id: run.project_id,
-                revision_id: run.revision_id,
-                model_id: run.model_id,
-                model_name: model.name,
-                test_definitions: model.test_definitions,
-            })
-            .await;
-        if ctx.is_cancelled() {
-            let _ = repo.cancel(run_id, "dbt materialization cancelled").await;
+        Ok(DbtRunRequest {
+            run_id,
+            workspace_id: run.workspace_id,
+            project_id: run.project_id,
+            revision_id: run.revision_id,
+            model_id: run.model_id,
+            model_name: model.name,
+            test_definitions: model.test_definitions,
+        })
+    }
+
+    /// Imports a verified runner artifact and atomically promotes it to the
+    /// Lake. This remains in the Rust bounded context with its DB transaction
+    /// and outbox guarantees.
+    #[activity]
+    pub async fn promote_dbt_materialization(
+        self: Arc<Self>,
+        _ctx: ActivityContext,
+        input: (Uuid, DbtRunResult),
+    ) -> Result<(), ActivityError> {
+        let (run_id, result) = input;
+        let repo =
+            crate::repositories::PostgresDbtMaterializationRepository::new(self.pool.clone());
+        let run = repo
+            .find_by_id(run_id)
+            .await
+            .map_err(activity_error)?
+            .ok_or_else(|| activity_error("dbt materialization run not found"))?;
+        if run.status == "CANCELLED" {
             return Err(ActivityError::cancelled());
         }
+        let projects = crate::repositories::PostgresDbtProjectRepository::new(self.pool.clone());
+        let model = projects
+            .find_model(run.workspace_id, run.project_id, run.model_id)
+            .await
+            .map_err(activity_error)?
+            .ok_or_else(|| activity_error("dbt model not found"))?;
+        let artifact = object_storage::get_object(&result.target_database_path)
+            .await
+            .map_err(activity_error)?;
+        let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
+        tokio::fs::write(&path, artifact)
+            .await
+            .map_err(activity_error)?;
+        let workspace_id = run.workspace_id;
+        let relation = result.relation_name.clone();
+        let lake_name = model.lake_table_name.clone();
+        let import_path = path.clone();
+        let imported = tokio::task::spawn_blocking(move || {
+            lake::import_dbt_relation(workspace_id, &import_path, &relation, &lake_name, run_id)
+        })
+        .await
+        .map_err(|error| activity_error(error.to_string()))?;
+        let _ = tokio::fs::remove_file(&path).await;
+        let promotion = imported.map_err(activity_error)?;
+        let lake_repo = crate::repositories::PostgresLakeRepository::new(self.pool.clone());
+        if let Err(error) = lake_repo
+            .register_dbt_materialization(
+                run.workspace_id,
+                run.model_id,
+                run.revision_id,
+                run_id,
+                &model.lake_table_name,
+                &result.relation_name,
+                promotion.row_count,
+                promotion.schema_json.clone(),
+            )
+            .await
+        {
+            let workspace_id = run.workspace_id;
+            let lake_name = model.lake_table_name.clone();
+            let backup = promotion.backup_table_name.clone();
+            let rollback = tokio::task::spawn_blocking(move || {
+                lake::rollback_dbt_promotion(workspace_id, &lake_name, backup.as_deref())
+            })
+            .await;
+            let rollback_error = rollback
+                .map_err(|join_error| join_error.to_string())
+                .and_then(|result| result)
+                .err();
+            let message = rollback_error.map_or_else(
+                || error.to_string(),
+                |rollback_error| {
+                    format!("{error}; restoring prior Lake table failed: {rollback_error}")
+                },
+            );
+            let _ = repo.fail(run_id, &message).await;
+            return Err(activity_error(message));
+        }
+        repo.complete(
+            run_id,
+            &result.relation_name,
+            &result.target_database_path,
+            &result.manifest_key,
+            &result.run_results_key,
+            &result.logs_key,
+        )
+        .await
+        .map_err(activity_error)?;
+        let backup = promotion.backup_table_name.clone();
+        if let Err(cleanup_error) = tokio::task::spawn_blocking(move || {
+            lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
+        })
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result)
+        {
+            error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
+        }
+        info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
+        Ok(())
+    }
+
+    #[activity]
+    pub async fn fail_dbt_materialization(
+        self: Arc<Self>,
+        _ctx: ActivityContext,
+        input: (Uuid, String),
+    ) -> Result<(), ActivityError> {
+        let (run_id, error_message) = input;
+        let repo =
+            crate::repositories::PostgresDbtMaterializationRepository::new(self.pool.clone());
         if repo
             .find_by_id(run_id)
             .await
             .map_err(activity_error)?
-            .is_some_and(|current| current.status == "CANCELLED")
+            .is_some_and(|run| run.status != "CANCELLED")
         {
-            return Err(ActivityError::cancelled());
-        }
-        match result {
-            Ok(result) => {
-                let artifact = object_storage::get_object(&result.target_database_path)
-                    .await
-                    .map_err(activity_error)?;
-                let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
-                tokio::fs::write(&path, artifact)
-                    .await
-                    .map_err(activity_error)?;
-                let workspace_id = run.workspace_id;
-                let relation = result.relation_name.clone();
-                let lake_name = model.lake_table_name.clone();
-                let import_path = path.clone();
-                let imported = tokio::task::spawn_blocking(move || {
-                    lake::import_dbt_relation(
-                        workspace_id,
-                        &import_path,
-                        &relation,
-                        &lake_name,
-                        run_id,
-                    )
-                })
-                .await
-                .map_err(|error| activity_error(error.to_string()))?;
-                let _ = tokio::fs::remove_file(&path).await;
-                let promotion = imported.map_err(activity_error)?;
-                let lake_repo = crate::repositories::PostgresLakeRepository::new(self.pool.clone());
-                if let Err(error) = lake_repo
-                    .register_dbt_materialization(
-                        run.workspace_id,
-                        run.model_id,
-                        run.revision_id,
-                        run_id,
-                        &model.lake_table_name,
-                        &result.relation_name,
-                        promotion.row_count,
-                        promotion.schema_json.clone(),
-                    )
-                    .await
-                {
-                    let workspace_id = run.workspace_id;
-                    let lake_name = model.lake_table_name.clone();
-                    let backup = promotion.backup_table_name.clone();
-                    let rollback = tokio::task::spawn_blocking(move || {
-                        lake::rollback_dbt_promotion(workspace_id, &lake_name, backup.as_deref())
-                    })
-                    .await;
-                    let rollback_error = rollback
-                        .map_err(|join_error| join_error.to_string())
-                        .and_then(|result| result)
-                        .err();
-                    let message = match rollback_error {
-                        Some(rollback_error) => {
-                            format!("{error}; restoring prior Lake table failed: {rollback_error}")
-                        }
-                        None => error.to_string(),
-                    };
-                    let _ = repo.fail(run_id, &message).await;
-                    return Err(activity_error(message));
-                }
-                repo.complete(
-                    run_id,
-                    &result.relation_name,
-                    &result.target_database_path,
-                    &result.manifest_key,
-                    &result.run_results_key,
-                    &result.logs_key,
-                )
+            repo.fail(run_id, &error_message)
                 .await
                 .map_err(activity_error)?;
-                let workspace_id = run.workspace_id;
-                let backup = promotion.backup_table_name.clone();
-                if let Err(cleanup_error) = tokio::task::spawn_blocking(move || {
-                    lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
-                })
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|result| result)
-                {
-                    error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
-                }
-                info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
-                Ok(())
-            }
-            Err(error) => {
-                let _ = repo.fail(run_id, &error).await;
-                error!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, %error, "dbt materialization failed");
-                Err(activity_error(error))
-            }
+            error!(run_id = %run_id, %error_message, "dbt materialization failed");
         }
+        Ok(())
     }
 
     #[activity]

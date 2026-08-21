@@ -23,6 +23,7 @@ from project_layout import enforce_project_layout
 from lake_catalog import copy_catalog_snapshot, workspace_catalog_path
 from platform_packages import hydrate_platform_packages
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, memory_limit_preexec, run_limited_process
+from app import RunRequest, RunnerExecutionError
 
 try:
     import duckdb
@@ -56,6 +57,22 @@ class RequestValidationTests(unittest.TestCase):
     def test_rejects_path_like_model_name(self):
         with self.assertRaises(ValueError):
             validate_model_name("../orders")
+
+    def test_temporal_payload_is_converted_to_the_immutable_execution_contract(self):
+        run_id = "34e3ff74-04e5-4ab4-b920-60ccebc28c70"
+
+        request = RunRequest.from_payload({
+            "run_id": run_id, "workspace_id": run_id, "project_id": run_id,
+            "revision_id": run_id, "model_id": run_id, "model_name": "orders",
+            "test_definitions": [],
+        })
+
+        self.assertEqual(str(request.run_id), run_id)
+        self.assertEqual(request.model_name, "orders")
+
+    def test_temporal_payload_rejects_missing_or_untrusted_fields(self):
+        with self.assertRaises(RunnerExecutionError):
+            RunRequest.from_payload({"model_name": "../orders"})
 
 
 

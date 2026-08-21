@@ -154,8 +154,6 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
-      dbt-runner:
-        condition: service_healthy
     networks:
       - internal
 
@@ -165,6 +163,8 @@ services:
       dockerfile: apps/dbt-runner/Dockerfile
     restart: unless-stopped
     environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
       S3_ENDPOINT: http://rustfs:9000
       S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
       S3_REGION: ${S3_REGION:-us-east-1}
@@ -179,10 +179,12 @@ services:
     volumes:
       - api_data:/app/data/env_storage:ro
     depends_on:
+      temporal:
+        condition: service_healthy
       rustfs:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/internal/dbt/health')"]
+      test: ["CMD", "python", "-c", "import temporalio"]
       interval: 5s
       timeout: 3s
       retries: 10

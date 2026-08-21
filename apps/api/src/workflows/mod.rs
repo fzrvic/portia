@@ -8,6 +8,7 @@ pub mod query_execution;
 pub mod workspace_lake_refresh;
 
 pub const JOB_TASK_QUEUE: &str = "learnsql-jobs";
+pub const DBT_RUNNER_TASK_QUEUE: &str = "learnsql-dbt-runner";
 
 use std::time::Duration;
 use temporalio_common::protos::temporal::api::common::v1::RetryPolicy;
@@ -39,16 +40,40 @@ pub fn dbt_materialization_activity_options() -> ActivityOptions {
     job_activity_options(30 * 60, 1)
 }
 
+/// The external Python activity has the same non-retry policy as promotion,
+/// but is explicitly routed to the runner worker pool.
+pub fn dbt_runner_activity_options() -> ActivityOptions {
+    let mut options = dbt_materialization_activity_options();
+    options.task_queue = Some(DBT_RUNNER_TASK_QUEUE.to_string());
+    options
+}
+
 #[cfg(test)]
 mod tests {
-    use super::dbt_materialization_activity_options;
+    use super::{
+        dbt_materialization_activity_options, dbt_runner_activity_options, DBT_RUNNER_TASK_QUEUE,
+    };
     use std::time::Duration;
 
     #[test]
     fn dbt_activity_options_cover_the_runner_budget_without_retries() {
         let options = dbt_materialization_activity_options();
 
-        assert_eq!(options.heartbeat_timeout, Some(Duration::from_secs(30 * 60)));
-        assert_eq!(options.retry_policy.expect("retry policy").maximum_attempts, 1);
+        assert_eq!(
+            options.heartbeat_timeout,
+            Some(Duration::from_secs(30 * 60))
+        );
+        assert_eq!(
+            options.retry_policy.expect("retry policy").maximum_attempts,
+            1
+        );
+    }
+
+    #[test]
+    fn external_runner_activity_uses_the_dedicated_queue() {
+        assert_eq!(
+            dbt_runner_activity_options().task_queue.as_deref(),
+            Some(DBT_RUNNER_TASK_QUEUE)
+        );
     }
 }
