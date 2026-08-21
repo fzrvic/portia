@@ -39,6 +39,15 @@ class DbtLakeFailurePathTests(ApiIntegrationTestCase):
                 time.sleep(self.poll_seconds)
         self.fail("dbt runner did not become healthy after recreation")
 
+    def wait_for_runner_execution(self, run_id: str) -> None:
+        marker = f"dbt activity started run_id={run_id}"
+        for _ in range(self.poll_attempts):
+            logs = self.compose("logs", "--tail=100", "dbt-runner")
+            if marker in logs:
+                return
+            time.sleep(self.poll_seconds)
+        self.fail(f"dbt runner did not start Temporal activity for run {run_id}")
+
     def wait_active(self, path: str) -> None:
         for _ in range(self.poll_attempts):
             status = self.request(path)["status"]
@@ -108,6 +117,22 @@ class DbtLakeFailurePathTests(ApiIntegrationTestCase):
         _, run_url = start(); self.wait_for_status(run_url, "FAILED")
         self.pg_sql(f"DROP TRIGGER {self.trigger_name} ON lake_table_origins; DROP FUNCTION {self.trigger_name}_fn();")
         self.trigger_name = None
+        self.assert_published_value(workspace_id, environments, schema, lake_name, 1)
+        # A lost Python worker must not be retried generically: the activity
+        # might already have uploaded an artifact. Temporal instead reports the
+        # heartbeat timeout, Rust marks the run failed, and the prior Lake table
+        # stays published.
+        self.request(model_endpoint, "PATCH", payload("select * from range(1000000000000) as t(id)", [{"type": "not_null", "column": "id"}]))
+        lost_run, lost_run_url = start()
+        self.wait_for_runner_execution(lost_run["id"])
+        self.compose("kill", "dbt-runner")
+        # `docker compose kill` is an operator action and may intentionally
+        # suppress the service restart policy; start the replacement worker
+        # explicitly so Temporal can finish timeout recovery with capacity
+        # restored.
+        self.compose("up", "-d", "dbt-runner")
+        self.wait_for_runner()
+        self.wait_for_status(lost_run_url, "FAILED")
         self.assert_published_value(workspace_id, environments, schema, lake_name, 1)
 
 
