@@ -35,9 +35,11 @@ def dbt_failure_detail(stdout: str, stderr: str) -> str:
 
 
 def render_lake_sources(table_names) -> str:
-    """Render platform-owned dbt sources for the staged Lake catalog."""
+    """Render platform-owned sources for tables staged in DuckDB's main schema."""
     tables = sorted({name for name in table_names if name})
-    lines = ["version: 2", "sources:", "  - name: learnsql_lake", "    tables:"]
+    # The logical dbt source name intentionally differs from the physical
+    # schema. `_stage_lake_inputs` creates the per-run input tables in `main`.
+    lines = ["version: 2", "sources:", "  - name: learnsql_lake", "    schema: main", "    tables:"]
     lines.extend(f"      - name: {json.dumps(name)}" for name in tables)
     return "\n".join(lines) + "\n"
 

@@ -82,6 +82,7 @@ class LakeSourceTests(unittest.TestCase):
         self.assertEqual(sources.count('name: "orders"'), 1)
         self.assertIn('name: "a: table"', sources)
         self.assertIn("name: learnsql_lake", sources)
+        self.assertIn("schema: main", sources)
 
     def test_workspace_catalog_path_converts_uuid_to_a_path_component(self):
         workspace_id = parse_uuid("34e3ff74-04e5-4ab4-b920-60ccebc28c70")
