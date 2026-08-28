@@ -40,7 +40,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .allow_headers(Any),
         )
         .layer(DefaultBodyLimit::max(
-            crate::services::raw::MAX_UPLOAD_BYTES + 1024 * 1024,
+            crate::infrastructure::storage::raw::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
         .with_state(state.clone());
     let app = match crate::mcp::router(state) {
@@ -48,16 +48,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         None => rest,
     };
     app.layer(axum::middleware::from_fn(
-        crate::services::observability::record_http_request,
+        crate::infrastructure::observability::record_http_request,
     ))
 }
 
 async fn metrics() -> impl IntoResponse {
-    crate::services::observability::encode()
+    crate::infrastructure::observability::encode()
 }
 
 pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {
-    crate::services::dataset::validate_dataset_name(&value).map_err(bad)
+    crate::domain::datasets::validate_name(&value).map_err(bad)
 }
 
 pub async fn start_reconciliation(

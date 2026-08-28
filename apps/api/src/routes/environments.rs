@@ -10,9 +10,10 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
+    infrastructure::duckdb::sql_engine,
+    infrastructure::postgres::execution::SubmitError,
     models::{CreateEnvironmentReq, ExecuteQueryReq, TableSchema},
     repositories::*,
-    services::{execution::SubmitError, sql_engine},
     AppState,
 };
 

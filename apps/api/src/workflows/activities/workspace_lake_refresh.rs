@@ -104,14 +104,14 @@ pub(super) async fn run(
             let pairs = memberships.clone();
             let workspace = input.workspace_id;
             let staged = tokio::task::spawn_blocking(move || {
-                crate::services::reconciliation::build_reconciled_database(
+                crate::infrastructure::duckdb::reconciliation::build_reconciled_database(
                     workspace, id, &provider, &pairs, preserve_unaffected_datasets,
                 )
             })
             .await
             .map_err(|error| activity_error(error.to_string()))?
             .map_err(activity_error)?;
-            let stable = crate::services::lake::environment_db_path(
+            let stable = crate::infrastructure::duckdb::lake::environment_db_path(
                 environment.id,
                 &environment.provider_type,
             )
@@ -150,8 +150,9 @@ pub(super) async fn run(
         error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
         error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
         let _ = jobs.fail(input.job_id, &format!("{error:?}")).await;
-        crate::services::observability::METRICS.refresh(refresh_scope(&input.scope), "failed");
-        crate::services::observability::METRICS.refresh_duration(
+        crate::infrastructure::observability::METRICS
+            .refresh(refresh_scope(&input.scope), "failed");
+        crate::infrastructure::observability::METRICS.refresh_duration(
             refresh_scope(&input.scope),
             "failed",
             started.elapsed().as_secs_f64(),
@@ -163,8 +164,9 @@ pub(super) async fn run(
             }
         }
         info!(workspace_id = %input.workspace_id, job_id = %input.job_id, "workspace lake refresh completed");
-        crate::services::observability::METRICS.refresh(refresh_scope(&input.scope), "completed");
-        crate::services::observability::METRICS.refresh_duration(
+        crate::infrastructure::observability::METRICS
+            .refresh(refresh_scope(&input.scope), "completed");
+        crate::infrastructure::observability::METRICS.refresh_duration(
             refresh_scope(&input.scope),
             "completed",
             started.elapsed().as_secs_f64(),

@@ -1,4 +1,7 @@
-use super::{
+pub use crate::domain::lake::{
+    normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
+};
+use crate::infrastructure::storage::{
     object_storage,
     raw::{raw_dir, ROOT},
 };
@@ -36,19 +39,6 @@ pub fn environment_db_path(environment_id: Uuid, provider: &str) -> Result<PathB
 
 pub fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
-}
-
-pub fn sql_name(name: &str) -> Result<String, String> {
-    let cleaned = name
-        .trim()
-        .replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "_");
-    (!cleaned.is_empty() && cleaned.len() <= 255)
-        .then_some(format!("\"{}\"", cleaned.replace('"', "\"\"")))
-        .ok_or_else(|| "Invalid lake table name".to_string())
-}
-
-pub fn normalized_lake_table_name(name: &str) -> Result<String, String> {
-    sql_name(name).map(|name| name.trim_matches('"').to_string())
 }
 
 fn lake_table_exists_query() -> &'static str {
@@ -138,11 +128,9 @@ pub fn import_dbt_relation(
     let backup_name = format!("__dbt_backup_{}_{}", lake_table_name, run_id.simple());
     let backup = sql_name(&backup_name)?;
     let has_existing: bool = lake
-        .query_row(
-            lake_table_exists_query(),
-            [lake_table_name],
-            |row| row.get(0),
-        )
+        .query_row(lake_table_exists_query(), [lake_table_name], |row| {
+            row.get(0)
+        })
         .map_err(|error| error.to_string())?;
     if has_existing {
         lake.execute_batch(&format!(

@@ -136,9 +136,12 @@ pub(super) async fn read(
                     .and_then(Value::as_str)
                     .ok_or_else(|| mcp_error("Environment database path is missing"))?;
                 serde_json::to_value(
-                    crate::services::sql_engine::schema(environment.provider_type, path.into())
-                        .await
-                        .map_err(mcp_error)?,
+                    crate::infrastructure::duckdb::sql_engine::schema(
+                        environment.provider_type,
+                        path.into(),
+                    )
+                    .await
+                    .map_err(mcp_error)?,
                 )
                 .map_err(|e| mcp_error(e.to_string()))?
             }

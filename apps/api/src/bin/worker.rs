@@ -43,16 +43,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(10)
         .connect(&database_url)
         .await?;
-    learnsql_api::services::object_storage::ensure_bucket()
+    learnsql_api::infrastructure::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    let dispatcher_client = learnsql_api::services::temporal_client::TemporalClient::connect(
-        &temporal_address,
-        &temporal_namespace,
-    )
-    .await
-    .map_err(std::io::Error::other)?;
-    let dispatcher = learnsql_api::services::lake_change_dispatcher::LakeChangeDispatcher::new(
+    let dispatcher_client =
+        learnsql_api::infrastructure::temporal::client::TemporalClient::connect(
+            &temporal_address,
+            &temporal_namespace,
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+    let dispatcher = learnsql_api::application::lake_change_dispatcher::LakeChangeDispatcher::new(
         Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone())),
         Arc::new(
             learnsql_api::repositories::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
@@ -68,18 +69,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let retention_interval = learnsql_api::services::dbt_retention::configured_retention_interval()
-        .map_err(std::io::Error::other)?;
+    let retention_interval =
+        learnsql_api::application::dbt_retention::configured_retention_interval()
+            .map_err(std::io::Error::other)?;
     info!(
         retention_interval_seconds = retention_interval.as_secs(),
         "dbt retention scheduler configured"
     );
-    let retention = learnsql_api::services::dbt_retention::DbtRetentionService::new(
+    let retention = learnsql_api::application::dbt_retention::DbtRetentionService::new(
         Arc::new(
-            learnsql_api::repositories::PostgresDbtMaterializationRepository::new(pool.clone()),
+            learnsql_api::infrastructure::postgres::PostgresDbtMaterializationRepository::new(
+                pool.clone(),
+            ),
         ),
-        Arc::new(learnsql_api::repositories::PostgresDbtProjectRepository::new(pool.clone())),
-        learnsql_api::services::dbt_project_store::configured_store(),
+        Arc::new(
+            learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
+        ),
+        learnsql_api::infrastructure::storage::dbt_project_store::configured_store(),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(retention_interval);
@@ -121,7 +127,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let app = Router::new().route(
             "/metrics",
-            get(|| async { learnsql_api::services::observability::encode() }),
+            get(|| async { learnsql_api::infrastructure::observability::encode() }),
         );
         if let Err(error) = axum::serve(application_metrics_listener, app).await {
             error!(%error, "application Prometheus metrics server stopped");

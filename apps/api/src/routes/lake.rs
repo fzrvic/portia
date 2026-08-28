@@ -9,10 +9,10 @@ use uuid::Uuid;
 
 use super::{start_reconciliation, valid_name};
 use crate::{
+    infrastructure::{duckdb::lake, storage::raw},
     models::CreateLakeImportReq,
     repositories::*,
     routes::{internal, io, service, ApiResult},
-    services::{lake, raw},
     AppState,
 };
 
@@ -196,7 +196,8 @@ pub async fn create_table_from_query(
     Json(payload): Json<crate::models::CreateLakeTableFromQueryReq>,
 ) -> ApiResult<Json<crate::models::CreateLakeTableFromQueryRes>> {
     let requested_name = valid_name(payload.name)?;
-    let table_name = lake::normalized_lake_table_name(&requested_name).map_err(service)?;
+    let table_name =
+        crate::domain::lake::normalized_table_name(&requested_name).map_err(service)?;
 
     let execution = state
         .lake_repo
@@ -267,7 +268,7 @@ pub async fn create_table_from_query(
     let file_id = Uuid::new_v4();
     let raw_dir = raw::raw_dir(asset_id);
     let parquet_filename = format!("{table_name}.parquet");
-    raw::safe_name(&parquet_filename).map_err(service)?;
+    crate::domain::raw_assets::safe_file_name(&parquet_filename).map_err(service)?;
     let parquet_path = raw_dir.join("files").join(&parquet_filename);
     let parquet_path_str = parquet_path.to_string_lossy().to_string();
     let export_provider = environment.provider_type.clone();

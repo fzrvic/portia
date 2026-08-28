@@ -9,9 +9,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
+    infrastructure::{duckdb::lake, storage::raw},
     models::CreateWorkspaceReq,
     repositories::*,
-    services::{lake, raw},
     AppState,
 };
 
@@ -98,7 +98,7 @@ pub async fn delete(
         .expect("lake catalog has a workspace directory")
         .to_owned();
     let _ = tokio::fs::remove_dir_all(lake_dir).await;
-    crate::services::object_storage::delete_prefix(&format!("lake/{id}"))
+    crate::infrastructure::storage::object_storage::delete_prefix(&format!("lake/{id}"))
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     for environment_id in files.environment_ids {

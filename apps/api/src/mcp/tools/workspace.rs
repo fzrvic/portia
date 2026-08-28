@@ -1,7 +1,7 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
 
-use crate::services::{lake, raw};
+use crate::infrastructure::{duckdb::lake, storage::raw};
 
 use super::super::{
     error::{invalid, mcp_error, structured},
@@ -58,9 +58,12 @@ impl McpServer {
             .expect("lake workspace directory")
             .to_owned();
         let _ = tokio::fs::remove_dir_all(lake_dir).await;
-        crate::services::object_storage::delete_prefix(&format!("lake/{}", p.workspace_id))
-            .await
-            .map_err(mcp_error)?;
+        crate::infrastructure::storage::object_storage::delete_prefix(&format!(
+            "lake/{}",
+            p.workspace_id
+        ))
+        .await
+        .map_err(mcp_error)?;
         structured(json!({"deleted": true, "workspaceId": p.workspace_id}))
     }
 }

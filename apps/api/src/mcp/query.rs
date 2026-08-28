@@ -51,7 +51,7 @@ pub(super) async fn submit(
         .submit(input.workspace_id, &environment, input.sql, "EDITOR".into())
         .await
         .map_err(|e| match e {
-            crate::services::execution::SubmitError::Database(error) => {
+            crate::infrastructure::postgres::execution::SubmitError::Database(error) => {
                 mcp_error(error.to_string())
             }
         })?;

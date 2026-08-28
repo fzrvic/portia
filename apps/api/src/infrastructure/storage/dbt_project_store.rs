@@ -6,20 +6,8 @@ use std::{
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::object_storage;
-
-#[async_trait]
-pub trait DbtProjectStore: Send + Sync {
-    async fn put_model_sql(
-        &self,
-        revision_prefix: &str,
-        path: &str,
-        sql: &str,
-    ) -> Result<(), String>;
-    async fn get_model_sql(&self, revision_prefix: &str, path: &str) -> Result<String, String>;
-    async fn delete_revision(&self, revision_prefix: &str) -> Result<(), String>;
-    async fn delete_project(&self, project_prefix: &str) -> Result<(), String>;
-}
+pub use crate::application::ports::dbt_project_store::DbtProjectStore;
+use crate::infrastructure::storage::object_storage;
 
 pub fn project_prefix(workspace_id: Uuid, project_id: Uuid) -> String {
     format!("dbt/projects/{workspace_id}/{project_id}")

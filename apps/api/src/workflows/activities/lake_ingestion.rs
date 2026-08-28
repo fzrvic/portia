@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
+    infrastructure::{duckdb::lake, storage::raw},
     repositories::{LakeJobRepository, LakeRepository, RawRepository},
-    services::{lake, raw},
     workflows::lake_ingestion::LakeIngestionOutput,
 };
 

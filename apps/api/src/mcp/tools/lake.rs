@@ -4,7 +4,7 @@ use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorDat
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::services::lake;
+use crate::infrastructure::duckdb::lake;
 
 use super::super::{
     error::{invalid, mcp_error, structured},
@@ -39,7 +39,7 @@ impl McpServer {
             let name = p.table_names.get(&file.id).cloned().unwrap_or(default);
             names.insert(
                 file.id,
-                crate::services::dataset::validate_dataset_name(&name).map_err(invalid)?,
+                crate::domain::datasets::validate_name(&name).map_err(invalid)?,
             );
         }
         let id = Uuid::new_v4();

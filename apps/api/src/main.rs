@@ -4,12 +4,12 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    repositories::{EnvironmentRepository, WorkspaceRepository},
-    routes, services,
-    services::{
-        execution::JobManager, kaggle::KaggleImportManager, temporal_client::TemporalClient,
+    infrastructure::postgres::execution::JobManager,
+    infrastructure::{
+        self, imports::kaggle::KaggleImportManager, temporal::client::TemporalClient,
     },
-    AppState,
+    repositories::{EnvironmentRepository, WorkspaceRepository},
+    routes, AppState,
 };
 
 #[tokio::main]
@@ -38,10 +38,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
-    services::object_storage::ensure_bucket()
+    infrastructure::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    services::reconciliation::remove_legacy_warehouse_files()?;
+    infrastructure::duckdb::reconciliation::remove_legacy_warehouse_files()?;
     let workspace_repo =
         Arc::new(learnsql_api::repositories::PostgresWorkspaceRepository::new(pool.clone()));
     let environment_repo =
@@ -67,11 +67,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(learnsql_api::repositories::PostgresDatasetJobRepository::new(pool.clone()));
     let google_drive_job_repo =
         Arc::new(learnsql_api::repositories::PostgresGoogleDriveJobRepository::new(pool.clone()));
-    let dbt_project_repo =
-        Arc::new(learnsql_api::repositories::PostgresDbtProjectRepository::new(pool.clone()));
-    let dbt_project_store = learnsql_api::services::dbt_project_store::configured_store();
+    let dbt_project_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
+    );
+    let dbt_project_store =
+        learnsql_api::infrastructure::storage::dbt_project_store::configured_store();
     let dbt_materialization_repo = Arc::new(
-        learnsql_api::repositories::PostgresDbtMaterializationRepository::new(pool.clone()),
+        learnsql_api::infrastructure::postgres::PostgresDbtMaterializationRepository::new(
+            pool.clone(),
+        ),
     );
     let lake_change_outbox_repo =
         Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone()));
@@ -101,7 +105,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let google_drive_imports =
-        learnsql_api::services::google_drive::GoogleDriveImportManager::new(pool.clone());
+        learnsql_api::infrastructure::imports::google_drive::GoogleDriveImportManager::new(
+            pool.clone(),
+        );
     if google_drive_imports.configured() {
         println!("📚 Google Drive import is configured");
     } else {

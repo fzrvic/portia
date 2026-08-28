@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 use super::lake::{attach_lake, environment_db_path, quote, sql_name};
-use super::raw::ROOT;
+use crate::infrastructure::storage::raw::ROOT;
 
 pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
     let path = environment_db_path(environment_id, provider)?;

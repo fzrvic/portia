@@ -3,9 +3,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
+    application::ports::dbt::{DbtModel, DbtProject, DbtProjectRepository},
+    application::ports::dbt_project_store::DbtProjectStore,
     domain::transformation::ModelDefinition,
-    repositories::{DbtModel, DbtProject, DbtProjectRepository},
-    services::dbt_project_store::{project_prefix, revision_prefix, DbtProjectStore},
+    infrastructure::storage::dbt_project_store::{project_prefix, revision_prefix},
 };
 
 #[derive(Clone)]

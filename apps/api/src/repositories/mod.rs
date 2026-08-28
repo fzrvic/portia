@@ -1,7 +1,5 @@
 mod dataset;
 mod dataset_job;
-mod dbt_materialization;
-mod dbt_project;
 mod environment;
 mod execution;
 mod google_drive_job;
@@ -16,8 +14,6 @@ mod workspace_lake_refresh;
 
 pub use dataset::*;
 pub use dataset_job::*;
-pub use dbt_materialization::*;
-pub use dbt_project::*;
 pub use environment::*;
 pub use execution::*;
 pub use google_drive_job::*;

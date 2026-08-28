@@ -1,9 +1,11 @@
 use super::{bad, internal_error_string, ApiResult};
 use crate::{
-    application::dbt::DbtProjectApplicationService,
+    application::{
+        dbt::DbtProjectApplicationService,
+        ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject},
+    },
     domain::transformation::ModelDefinition,
     models::{CreateDbtModelReq, CreateDbtProjectReq, UpdateDbtProjectReq},
-    repositories::{DbtModel, DbtProject},
     AppState,
 };
 use axum::{
@@ -56,7 +58,7 @@ async fn list_projects(
         .list_projects(workspace_id)
         .await
         .map(Json)
-        .map_err(super::internal)
+        .map_err(|error| internal_error_string(error.to_string()))
 }
 async fn create_project(
     State(state): State<Arc<AppState>>,
@@ -77,7 +79,7 @@ async fn get_project(
         .dbt_project_repo
         .find_project(workspace_id, project_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "dbt project not found".to_string()))
 }
@@ -101,7 +103,7 @@ async fn delete_project(
         .dbt_project_repo
         .project_has_active_materialization(workspace_id, project_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
     {
         return Err((
             StatusCode::CONFLICT,
@@ -127,7 +129,7 @@ async fn list_models(
         .list_models(workspace_id, project_id)
         .await
         .map(Json)
-        .map_err(super::internal)
+        .map_err(|error| internal_error_string(error.to_string()))
 }
 async fn create_model(
     State(state): State<Arc<AppState>>,
@@ -156,7 +158,7 @@ async fn get_model(
         .dbt_project_repo
         .find_model(workspace_id, project_id, model_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "dbt model not found".to_string()))
 }
@@ -168,7 +170,7 @@ async fn delete_model(
         .dbt_project_repo
         .has_active_materialization(workspace_id, project_id, model_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
     {
         return Err((
             StatusCode::CONFLICT,
@@ -210,12 +212,12 @@ async fn update_model(
 async fn start_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> ApiResult<(StatusCode, Json<crate::repositories::DbtMaterializationRun>)> {
+) -> ApiResult<(StatusCode, Json<DbtMaterializationRun>)> {
     let model = state
         .dbt_project_repo
         .find_model(workspace_id, project_id, model_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "dbt model not found".to_string()))?;
     let revision_id = model.revision_id.ok_or((
         StatusCode::CONFLICT,
@@ -233,7 +235,7 @@ async fn start_materialization(
             &format!("dbt-materialization-{run_id}"),
         )
         .await
-        .map_err(super::internal)?;
+        .map_err(|error| internal_error_string(error.to_string()))?;
     if run.id != run_id {
         return Err((
             StatusCode::CONFLICT,
@@ -262,12 +264,12 @@ async fn start_materialization(
 async fn get_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<crate::repositories::DbtMaterializationRun>> {
+) -> ApiResult<Json<DbtMaterializationRun>> {
     state
         .dbt_materialization_repo
         .find(workspace_id, run_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,
@@ -278,12 +280,12 @@ async fn get_materialization(
 async fn cancel_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<crate::repositories::DbtMaterializationRun>> {
+) -> ApiResult<Json<DbtMaterializationRun>> {
     let run = state
         .dbt_materialization_repo
         .find(workspace_id, run_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .ok_or((
             StatusCode::NOT_FOUND,
             "dbt materialization run not found".to_string(),
@@ -303,12 +305,12 @@ async fn cancel_materialization(
         .dbt_materialization_repo
         .cancel(run_id, "dbt materialization cancelled by request")
         .await
-        .map_err(super::internal)?;
+        .map_err(|error| internal_error_string(error.to_string()))?;
     state
         .dbt_materialization_repo
         .find(workspace_id, run_id)
         .await
-        .map_err(super::internal)?
+        .map_err(|error| internal_error_string(error.to_string()))?
         .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,

@@ -13,9 +13,9 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
+    infrastructure::storage::raw,
     models::{KaggleFile, KaggleSearchResult},
     repositories::{DatasetImportJob, RawJobRepository, RawRepository},
-    services::raw,
 };
 
 const SEARCH_LIMIT: usize = 10;

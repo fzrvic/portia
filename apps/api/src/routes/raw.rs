@@ -10,10 +10,10 @@ use uuid::Uuid;
 
 use super::valid_name;
 use crate::{
+    infrastructure::storage::raw,
     models::{CreateKaggleImportReq, KaggleSearchResult},
     repositories::*,
     routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
-    services::raw,
     AppState,
 };
 
@@ -92,7 +92,7 @@ pub async fn upload_raw(
                         )
                     })?
                     .to_string();
-                raw::safe_name(&file_name).map_err(service)?;
+                crate::domain::raw_assets::safe_file_name(&file_name).map_err(service)?;
                 let target = raw::original_path(asset_id, &file_name).map_err(service)?;
                 let parent = target.parent().unwrap();
                 tokio::fs::create_dir_all(parent).await.map_err(io)?;

@@ -13,8 +13,9 @@ use chrono::{DateTime, Duration, Utc};
 use tracing::{info, warn};
 
 use crate::{
-    repositories::{DbtMaterializationRepository, DbtProjectRepository},
-    services::{dbt_project_store::DbtProjectStore, object_storage},
+    application::ports::dbt::{DbtMaterializationRepository, DbtProjectRepository},
+    application::ports::dbt_project_store::DbtProjectStore,
+    infrastructure::storage::object_storage,
 };
 
 pub const DBT_RETENTION_DAYS: i64 = 7;
@@ -168,17 +169,21 @@ impl DbtRetentionService {
             cutoff = %cutoff,
             "dbt retention cleanup pass completed"
         );
-        crate::services::observability::METRICS.retention(
+        crate::infrastructure::observability::METRICS.retention(
             "artifact",
             "purged",
             summary.artifacts_purged as u64,
         );
-        crate::services::observability::METRICS.retention(
+        crate::infrastructure::observability::METRICS.retention(
             "revision",
             "purged",
             summary.revisions_purged as u64,
         );
-        crate::services::observability::METRICS.retention("all", "failed", summary.failures as u64);
+        crate::infrastructure::observability::METRICS.retention(
+            "all",
+            "failed",
+            summary.failures as u64,
+        );
         Ok(summary)
     }
 }

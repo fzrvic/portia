@@ -4,9 +4,9 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::{
+    application::ports::workspace_lake_refresh::WorkspaceLakeRefreshStarter,
     domain::lake_refresh_scope::{LakeChange, LakeRefreshScope},
     repositories::{LakeChangeOutboxRepository, WorkspaceLakeRefreshRepository},
-    services::temporal_client::WorkspaceLakeRefreshStarter,
     workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
 

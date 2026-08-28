@@ -78,6 +78,9 @@ mod tests {
         let options = dbt_runner_activity_options();
         assert_eq!(options.task_queue.as_deref(), Some(DBT_RUNNER_TASK_QUEUE));
         assert_eq!(options.heartbeat_timeout, Some(Duration::from_secs(60)));
-        assert_eq!(options.retry_policy.expect("retry policy").maximum_attempts, 1);
+        assert_eq!(
+            options.retry_policy.expect("retry policy").maximum_attempts,
+            1
+        );
     }
 }

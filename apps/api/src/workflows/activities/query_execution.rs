@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    models::QueryResult, services::sql_engine, workflows::query_execution::QueryExecutionOutput,
+    infrastructure::duckdb::sql_engine, models::QueryResult,
+    workflows::query_execution::QueryExecutionOutput,
 };
 
 pub(super) async fn run(

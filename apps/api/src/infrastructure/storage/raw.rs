@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-use super::object_storage;
+pub use crate::domain::raw_assets::{safe_file_name as safe_name, supported_format as format_for};
+use crate::infrastructure::storage::object_storage;
 
 pub const MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 pub const ROOT: &str = "./data/env_storage/repository";
@@ -29,27 +30,6 @@ pub async fn delete_asset(asset_id: Uuid) -> Result<(), String> {
 
 pub fn original_path(asset_id: Uuid, name: &str) -> Result<PathBuf, String> {
     Ok(raw_dir(asset_id).join("original").join(safe_name(name)?))
-}
-
-pub fn safe_name(name: &str) -> Result<&str, String> {
-    (!name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..")
-        .then_some(name)
-        .ok_or_else(|| "Invalid file name".to_string())
-}
-
-pub fn format_for(path: &Path) -> Option<&'static str> {
-    match path
-        .extension()?
-        .to_string_lossy()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "csv" => Some("CSV"),
-        "jsonl" | "ndjson" => Some("JSONL"),
-        "parquet" => Some("PARQUET"),
-        "sqlite" | "sqlite3" | "db" => Some("SQLITE"),
-        _ => None,
-    }
 }
 
 pub fn discover_raw_files(asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String> {

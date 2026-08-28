@@ -6,6 +6,7 @@ use temporalio_client::{
 };
 use temporalio_sdk_core::Url;
 
+use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshStarter;
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
     dbt_materialization::{DbtMaterializationInput, DbtMaterializationWorkflow},
@@ -16,16 +17,6 @@ use crate::workflows::{
     workspace_lake_refresh::{WorkspaceLakeRefreshInput, WorkspaceLakeRefreshWorkflow},
     JOB_TASK_QUEUE,
 };
-
-/// Port used by the lake-change application service.  It keeps orchestration
-/// infrastructure replaceable in unit tests and at the bounded-context edge.
-#[async_trait::async_trait]
-pub trait WorkspaceLakeRefreshStarter: Send + Sync {
-    async fn start_workspace_lake_refresh(
-        &self,
-        input: WorkspaceLakeRefreshInput,
-    ) -> Result<String, String>;
-}
 
 #[derive(Clone)]
 pub struct TemporalClient {

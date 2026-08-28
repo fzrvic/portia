@@ -6,11 +6,13 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    repositories::{DbtMaterializationRepository, DbtProjectRepository, LakeRepository},
-    services::{
-        dbt_runner::{DbtRunRequest, DbtRunResult},
-        lake, object_storage,
+    application::ports::dbt::{DbtMaterializationRepository, DbtProjectRepository},
+    infrastructure::postgres::{
+        PostgresDbtMaterializationRepository, PostgresDbtProjectRepository,
     },
+    infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult},
+    infrastructure::{duckdb::lake, storage::object_storage},
+    repositories::LakeRepository,
 };
 
 pub(super) async fn prepare(
@@ -18,8 +20,7 @@ pub(super) async fn prepare(
     ctx: ActivityContext,
     run_id: Uuid,
 ) -> Result<DbtRunRequest, ActivityError> {
-    let repo =
-        crate::repositories::PostgresDbtMaterializationRepository::new(activities.pool.clone());
+    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
     let run = match repo.start(run_id).await.map_err(activity_error)? {
         Some(run) => run,
         None => {
@@ -43,7 +44,7 @@ pub(super) async fn prepare(
         return Err(ActivityError::cancelled());
     }
     ctx.record_heartbeat(vec![]);
-    let projects = crate::repositories::PostgresDbtProjectRepository::new(activities.pool.clone());
+    let projects = PostgresDbtProjectRepository::new(activities.pool.clone());
     let model = projects
         .find_model(run.workspace_id, run.project_id, run.model_id)
         .await
@@ -66,8 +67,7 @@ pub(super) async fn promote(
     input: (Uuid, DbtRunResult),
 ) -> Result<(), ActivityError> {
     let (run_id, result) = input;
-    let repo =
-        crate::repositories::PostgresDbtMaterializationRepository::new(activities.pool.clone());
+    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
     let run = repo
         .find_by_id(run_id)
         .await
@@ -76,7 +76,7 @@ pub(super) async fn promote(
     if run.status == "CANCELLED" {
         return Err(ActivityError::cancelled());
     }
-    let projects = crate::repositories::PostgresDbtProjectRepository::new(activities.pool.clone());
+    let projects = PostgresDbtProjectRepository::new(activities.pool.clone());
     let model = projects
         .find_model(run.workspace_id, run.project_id, run.model_id)
         .await
@@ -102,7 +102,7 @@ pub(super) async fn promote(
     let promotion = match imported {
         Ok(promotion) => promotion,
         Err(error) => {
-            crate::services::observability::METRICS.promotion("failed");
+            crate::infrastructure::observability::METRICS.promotion("failed");
             return Err(activity_error(error));
         }
     };
@@ -138,7 +138,7 @@ pub(super) async fn promote(
             },
         );
         let _ = repo.fail(run_id, &message).await;
-        crate::services::observability::METRICS.promotion("failed");
+        crate::infrastructure::observability::METRICS.promotion("failed");
         return Err(activity_error(message));
     }
     repo.complete(
@@ -162,7 +162,7 @@ pub(super) async fn promote(
         error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
     }
     info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
-    crate::services::observability::METRICS.promotion("completed");
+    crate::infrastructure::observability::METRICS.promotion("completed");
     Ok(())
 }
 
@@ -172,8 +172,7 @@ pub(super) async fn fail(
     input: (Uuid, String),
 ) -> Result<(), ActivityError> {
     let (run_id, error_message) = input;
-    let repo =
-        crate::repositories::PostgresDbtMaterializationRepository::new(activities.pool.clone());
+    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
     if repo
         .find_by_id(run_id)
         .await

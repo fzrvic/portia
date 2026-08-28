@@ -5,7 +5,9 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
-use crate::{services::google_drive, workflows::google_drive_import::GoogleDriveImportOutput};
+use crate::{
+    infrastructure::imports::google_drive, workflows::google_drive_import::GoogleDriveImportOutput,
+};
 
 pub(super) async fn run(
     activities: Arc<JobActivities>,

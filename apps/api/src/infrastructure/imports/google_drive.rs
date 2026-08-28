@@ -14,8 +14,8 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
+    infrastructure::storage::raw,
     repositories::{GoogleDriveImportJob, GoogleDriveJobRepository, RawRepository},
-    services::raw,
 };
 
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB

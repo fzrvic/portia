@@ -5,7 +5,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
-use crate::{services::kaggle, workflows::kaggle_import::KaggleImportOutput};
+use crate::{infrastructure::imports::kaggle, workflows::kaggle_import::KaggleImportOutput};
 
 pub(super) async fn run(
     activities: Arc<JobActivities>,

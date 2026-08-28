@@ -12,7 +12,7 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<DatasetCreateInput>,
     ) -> Result<CallToolResult, McpError> {
-        let name = crate::services::dataset::validate_dataset_name(&p.name).map_err(invalid)?;
+        let name = crate::domain::datasets::validate_name(&p.name).map_err(invalid)?;
         let (_, job) = crate::routes::start_reconciliation(
             &self.state,
             p.workspace_id,

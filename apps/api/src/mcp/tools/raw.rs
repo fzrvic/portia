@@ -1,7 +1,7 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
 
-use crate::services::raw;
+use crate::infrastructure::storage::raw;
 
 use super::super::{
     error::{invalid, mcp_error, structured},
@@ -39,7 +39,7 @@ impl McpServer {
             .map(|x| x.0)
             .unwrap_or(&p.file_name)
             .to_string();
-        let name = crate::services::dataset::validate_dataset_name(&p.name.unwrap_or(default_name))
+        let name = crate::domain::datasets::validate_name(&p.name.unwrap_or(default_name))
             .map_err(invalid)?;
         let job = self
             .state
@@ -80,7 +80,7 @@ impl McpServer {
             .map(|x| x.0)
             .unwrap_or(&p.file_name)
             .to_string();
-        let name = crate::services::dataset::validate_dataset_name(&p.name.unwrap_or(default_name))
+        let name = crate::domain::datasets::validate_name(&p.name.unwrap_or(default_name))
             .map_err(invalid)?;
         let job = self
             .state

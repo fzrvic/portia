@@ -12,7 +12,7 @@ use super::{
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
     workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
-use crate::services::dbt_runner::{DbtRunRequest, DbtRunResult};
+use crate::infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 mod dataset_reconciliation;
 mod dbt_materialization;
