@@ -1,0 +1,198 @@
+use std::sync::Arc;
+use uuid::Uuid;
+
+use crate::application::ports::query_execution::{QueryExecutionRecord, QueryExecutionRepository};
+
+#[derive(Clone)]
+pub struct QueryExecutionApplicationService {
+    query_execution_repo: Arc<dyn QueryExecutionRepository>,
+}
+
+impl QueryExecutionApplicationService {
+    pub fn new(query_execution_repo: Arc<dyn QueryExecutionRepository>) -> Self {
+        Self {
+            query_execution_repo,
+        }
+    }
+
+    pub async fn list_executions(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Vec<QueryExecutionRecord>, String> {
+        self.query_execution_repo.list(workspace_id).await
+    }
+
+    pub async fn get_execution(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<QueryExecutionRecord>, String> {
+        self.query_execution_repo.get(workspace_id, job_id).await
+    }
+
+    pub async fn ensure_execution(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<QueryExecutionRecord, String> {
+        self.query_execution_repo
+            .get(workspace_id, job_id)
+            .await?
+            .ok_or_else(|| "Query job not found".to_string())
+    }
+
+    pub async fn get_result(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<(String, Option<serde_json::Value>, Option<String>)>, String> {
+        self.query_execution_repo.result(workspace_id, job_id).await
+    }
+
+    pub async fn cancel_execution(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<QueryExecutionRecord>, String> {
+        self.query_execution_repo.cancel(workspace_id, job_id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use uuid::Uuid;
+
+    use super::QueryExecutionApplicationService;
+    use crate::application::ports::query_execution::{
+        QueryExecutionRecord, QueryExecutionRepository,
+    };
+
+    #[derive(Default)]
+    struct MockQueryExecutionRepository {
+        executions: Mutex<Vec<QueryExecutionRecord>>,
+    }
+
+    #[async_trait::async_trait]
+    impl QueryExecutionRepository for MockQueryExecutionRepository {
+        async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String> {
+            Ok(self
+                .executions
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| e.workspace_id == workspace_id)
+                .cloned()
+                .collect())
+        }
+
+        async fn get(
+            &self,
+            workspace_id: Uuid,
+            job_id: Uuid,
+        ) -> Result<Option<QueryExecutionRecord>, String> {
+            Ok(self
+                .executions
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|e| e.workspace_id == workspace_id && e.id == job_id)
+                .cloned())
+        }
+
+        async fn result(
+            &self,
+            workspace_id: Uuid,
+            job_id: Uuid,
+        ) -> Result<Option<(String, Option<serde_json::Value>, Option<String>)>, String> {
+            let executions = self.executions.lock().unwrap();
+            let exec = executions
+                .iter()
+                .find(|e| e.workspace_id == workspace_id && e.id == job_id);
+            Ok(exec.map(|e| (e.status.clone(), Some(serde_json::json!([])), None)))
+        }
+
+        async fn cancel(
+            &self,
+            workspace_id: Uuid,
+            job_id: Uuid,
+        ) -> Result<Option<QueryExecutionRecord>, String> {
+            let mut executions = self.executions.lock().unwrap();
+            if let Some(exec) = executions
+                .iter_mut()
+                .find(|e| e.workspace_id == workspace_id && e.id == job_id)
+            {
+                exec.status = "CANCELLED".to_string();
+                exec.cancel_requested = true;
+                Ok(Some(exec.clone()))
+            } else {
+                Ok(None)
+            }
+        }
+
+        async fn submit(
+            &self,
+            workspace_id: Uuid,
+            environment_id: Uuid,
+            _provider: &str,
+            _db_path: &str,
+            sql: &str,
+            purpose: &str,
+        ) -> Result<QueryExecutionRecord, String> {
+            let record = QueryExecutionRecord {
+                id: Uuid::new_v4(),
+                workspace_id,
+                environment_id: Some(environment_id),
+                query_engine_id: None,
+                sql_text: sql.to_string(),
+                purpose: purpose.to_string(),
+                status: "QUEUED".to_string(),
+                execution_time_ms: None,
+                row_count: None,
+                error_message: None,
+                cancel_requested: false,
+                executed_at: chrono::Utc::now(),
+                started_at: None,
+                completed_at: None,
+            };
+            self.executions.lock().unwrap().push(record.clone());
+            Ok(record)
+        }
+    }
+
+    #[tokio::test]
+    async fn query_execution_service_lists_gets_and_cancels() {
+        let repo = Arc::new(MockQueryExecutionRepository::default());
+        let service = QueryExecutionApplicationService::new(repo.clone());
+        let workspace_id = Uuid::new_v4();
+        let env_id = Uuid::new_v4();
+
+        let job = repo
+            .submit(
+                workspace_id,
+                env_id,
+                "DUCKDB",
+                "/tmp/duck.db",
+                "SELECT 42",
+                "EDITOR",
+            )
+            .await
+            .unwrap();
+
+        let list = service.list_executions(workspace_id).await.unwrap();
+        assert_eq!(list.len(), 1);
+
+        let fetched = service
+            .ensure_execution(workspace_id, job.id)
+            .await
+            .unwrap();
+        assert_eq!(fetched.id, job.id);
+
+        let cancelled = service
+            .cancel_execution(workspace_id, job.id)
+            .await
+            .unwrap();
+        assert!(cancelled.is_some());
+        assert_eq!(cancelled.unwrap().status, "CANCELLED");
+    }
+}

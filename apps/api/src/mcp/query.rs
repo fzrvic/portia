@@ -38,12 +38,13 @@ pub(super) async fn submit(
     if input.sql.trim().is_empty() {
         return Err(invalid("SQL text cannot be empty"));
     }
-    let environment = server
-        .state
-        .environment_repo
-        .find(input.workspace_id, input.environment_id)
+    let service = crate::application::EnvironmentApplicationService::new(
+        server.state.environment_repo.clone(),
+    );
+    let environment = service
+        .find_environment(input.workspace_id, input.environment_id)
         .await
-        .map_err(|e| mcp_error(e.to_string()))?
+        .map_err(mcp_error)?
         .ok_or_else(|| invalid("Data environment not found"))?;
     let job = server
         .state

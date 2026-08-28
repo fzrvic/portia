@@ -10,7 +10,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::ports::environment::DataEnvironmentRecord as DataEnvironment,
+    application::{
+        ports::environment::{CreateEnvironmentInput, DataEnvironmentRecord as DataEnvironment},
+        EnvironmentApplicationService,
+    },
     infrastructure::duckdb::sql_engine::{self, TableSchema},
     infrastructure::postgres::execution::SubmitError,
     AppState,
@@ -31,6 +34,10 @@ pub struct ExecuteQueryReq {
     pub purpose: Option<String>,
 }
 
+fn service(state: &AppState) -> EnvironmentApplicationService {
+    EnvironmentApplicationService::new(state.environment_repo.clone())
+}
+
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/workspaces/:id/environments", get(list).post(create))
@@ -48,9 +55,8 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<DataEnvironment>>> {
-    state
-        .environment_repo
-        .list(workspace_id)
+    service(&state)
+        .list_environments(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error_string)
@@ -61,11 +67,10 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateEnvironmentReq>,
 ) -> ApiResult<Json<DataEnvironment>> {
-    state
-        .environment_repo
-        .create(
+    service(&state)
+        .create_environment(
             workspace_id,
-            crate::application::ports::environment::CreateEnvironmentInput {
+            CreateEnvironmentInput {
                 name: payload.name,
                 provider_type: payload.provider_type,
                 config: payload.config,
@@ -157,13 +162,14 @@ async fn find(
     workspace_id: Uuid,
     environment_id: Uuid,
 ) -> ApiResult<DataEnvironment> {
-    state
-        .environment_repo
-        .find(workspace_id, environment_id)
+    service(state)
+        .ensure_environment(workspace_id, environment_id)
         .await
-        .map_err(internal_error_string)?
-        .ok_or((
-            StatusCode::NOT_FOUND,
-            "Data Environment not found".to_string(),
-        ))
+        .map_err(|e| {
+            if e.contains("not found") {
+                (StatusCode::NOT_FOUND, e)
+            } else {
+                internal_error_string(e)
+            }
+        })
 }
