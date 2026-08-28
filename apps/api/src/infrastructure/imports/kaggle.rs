@@ -512,13 +512,6 @@ fn is_importable_name(name: &str) -> bool {
     .any(|extension| lower.ends_with(&**extension))
 }
 
-fn is_sqlite_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".sqlite", ".sqlite3", ".db"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
-}
-
 fn importable_files(value: &Value) -> Vec<KaggleFile> {
     value_array(value, &["datasetFiles", "files"])
         .unwrap_or_default()
@@ -573,16 +566,15 @@ fn kaggle_error(error: reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        importable_files, is_importable_name, is_sqlite_name, is_zip_download, source_key,
-        validate_dataset_ref,
+        importable_files, is_importable_name, is_zip_download, source_key, validate_dataset_ref,
     };
     use serde_json::json;
     use std::io::Write;
 
     #[test]
     fn accepts_broad_dataset_file_formats_and_safe_refs() {
-        assert!(is_sqlite_name("analytics.SQLITE3"));
-        assert!(is_sqlite_name("data.db"));
+        assert!(is_importable_name("analytics.SQLITE3"));
+        assert!(is_importable_name("data.db"));
         assert!(is_importable_name("archive.zip"));
         assert!(is_importable_name("data.csv"));
         assert!(is_importable_name("transactions.parquet"));
