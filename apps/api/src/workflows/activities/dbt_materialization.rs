@@ -6,13 +6,6 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::ports::{
-        dbt::{DbtMaterializationRepository, DbtProjectRepository},
-        lake::LakeRepository,
-    },
-    infrastructure::postgres::{
-        PostgresDbtMaterializationRepository, PostgresDbtProjectRepository, PostgresLakeRepository,
-    },
     infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult},
     infrastructure::{duckdb::lake, storage::object_storage},
 };
@@ -22,11 +15,16 @@ pub(super) async fn prepare(
     ctx: ActivityContext,
     run_id: Uuid,
 ) -> Result<DbtRunRequest, ActivityError> {
-    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
-    let run = match repo.start(run_id).await.map_err(activity_error)? {
+    let run = match activities
+        .dbt_materialization_repo
+        .start(run_id)
+        .await
+        .map_err(activity_error)?
+    {
         Some(run) => run,
         None => {
-            let existing = repo
+            let existing = activities
+                .dbt_materialization_repo
                 .find_by_id(run_id)
                 .await
                 .map_err(activity_error)?
@@ -46,8 +44,8 @@ pub(super) async fn prepare(
         return Err(ActivityError::cancelled());
     }
     ctx.record_heartbeat(vec![]);
-    let projects = PostgresDbtProjectRepository::new(activities.pool.clone());
-    let model = projects
+    let model = activities
+        .dbt_project_repo
         .find_model(run.workspace_id, run.project_id, run.model_id)
         .await
         .map_err(activity_error)?
@@ -69,8 +67,8 @@ pub(super) async fn promote(
     input: (Uuid, DbtRunResult),
 ) -> Result<(), ActivityError> {
     let (run_id, result) = input;
-    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
-    let run = repo
+    let run = activities
+        .dbt_materialization_repo
         .find_by_id(run_id)
         .await
         .map_err(activity_error)?
@@ -78,8 +76,8 @@ pub(super) async fn promote(
     if run.status == "CANCELLED" {
         return Err(ActivityError::cancelled());
     }
-    let projects = PostgresDbtProjectRepository::new(activities.pool.clone());
-    let model = projects
+    let model = activities
+        .dbt_project_repo
         .find_model(run.workspace_id, run.project_id, run.model_id)
         .await
         .map_err(activity_error)?
@@ -108,8 +106,8 @@ pub(super) async fn promote(
             return Err(activity_error(error));
         }
     };
-    let lake_repo = PostgresLakeRepository::new(activities.pool.clone());
-    if let Err(error) = lake_repo
+    if let Err(error) = activities
+        .lake_repo
         .register_dbt_materialization(
             run.workspace_id,
             run.model_id,
@@ -139,20 +137,25 @@ pub(super) async fn promote(
                 format!("{error}; restoring prior Lake table failed: {rollback_error}")
             },
         );
-        let _ = repo.fail(run_id, &message).await;
+        let _ = activities
+            .dbt_materialization_repo
+            .fail(run_id, &message)
+            .await;
         crate::infrastructure::observability::METRICS.promotion("failed");
         return Err(activity_error(message));
     }
-    repo.complete(
-        run_id,
-        &result.relation_name,
-        &result.target_database_path,
-        &result.manifest_key,
-        &result.run_results_key,
-        &result.logs_key,
-    )
-    .await
-    .map_err(activity_error)?;
+    activities
+        .dbt_materialization_repo
+        .complete(
+            run_id,
+            &result.relation_name,
+            &result.target_database_path,
+            &result.manifest_key,
+            &result.run_results_key,
+            &result.logs_key,
+        )
+        .await
+        .map_err(activity_error)?;
     let backup = promotion.backup_table_name.clone();
     if let Err(cleanup_error) = tokio::task::spawn_blocking(move || {
         lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
@@ -174,14 +177,16 @@ pub(super) async fn fail(
     input: (Uuid, String),
 ) -> Result<(), ActivityError> {
     let (run_id, error_message) = input;
-    let repo = PostgresDbtMaterializationRepository::new(activities.pool.clone());
-    if repo
+    if activities
+        .dbt_materialization_repo
         .find_by_id(run_id)
         .await
         .map_err(activity_error)?
         .is_some_and(|run| run.status != "CANCELLED")
     {
-        repo.fail(run_id, &error_message)
+        activities
+            .dbt_materialization_repo
+            .fail(run_id, &error_message)
             .await
             .map_err(activity_error)?;
         error!(run_id = %run_id, %error_message, "dbt materialization failed");

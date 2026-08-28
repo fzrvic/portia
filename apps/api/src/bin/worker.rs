@@ -157,6 +157,67 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     let client = Client::new(connection, ClientOptions::new(&temporal_namespace).build())?;
+    let dataset_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDatasetRepository::new(pool.clone()),
+    );
+    let dataset_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDatasetJobRepository::new(pool.clone()),
+    );
+    let dbt_materialization_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDbtMaterializationRepository::new(
+            pool.clone(),
+        ),
+    );
+    let dbt_project_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
+    );
+    let environment_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresEnvironmentRepository::new(pool.clone()),
+    );
+    let google_drive_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(pool.clone()),
+    );
+    let lake_repo =
+        Arc::new(learnsql_api::infrastructure::postgres::PostgresLakeRepository::new(pool.clone()));
+    let lake_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresLakeJobRepository::new(pool.clone()),
+    );
+    let lake_change_outbox_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresLakeChangeOutboxRepository::new(
+            pool.clone(),
+        ),
+    );
+    let query_execution_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresQueryExecutionRepository::new(pool.clone()),
+    );
+    let raw_repo =
+        Arc::new(learnsql_api::infrastructure::postgres::PostgresRawRepository::new(pool.clone()));
+    let raw_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresRawJobRepository::new(pool.clone()),
+    );
+    let workspace_lake_refresh_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
+            pool.clone(),
+        ),
+    );
+
+    let activities = JobActivities::new(
+        pool,
+        dataset_repo,
+        dataset_job_repo,
+        dbt_materialization_repo,
+        dbt_project_repo,
+        environment_repo,
+        google_drive_job_repo,
+        lake_repo,
+        lake_job_repo,
+        lake_change_outbox_repo,
+        query_execution_repo,
+        raw_repo,
+        raw_job_repo,
+        workspace_lake_refresh_repo,
+    );
+
     let options = WorkerOptions::new(JOB_TASK_QUEUE)
         .register_workflow::<KaggleImportWorkflow>()?
         .register_workflow::<GoogleDriveImportWorkflow>()?
@@ -165,8 +226,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_workflow::<DbtMaterializationWorkflow>()?
         .register_workflow::<WorkspaceLakeRefreshWorkflow>()?
         .register_workflow::<QueryExecutionWorkflow>()?
-        .register_activities(JobActivities::new(pool))
+        .register_activities(activities)
         .build();
+
     let mut worker = Worker::new(&runtime, client, options)?;
     info!(task_queue = JOB_TASK_QUEUE, %temporal_address, %temporal_namespace, "Temporal worker started");
     worker.run().await?;

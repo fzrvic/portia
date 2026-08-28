@@ -162,6 +162,18 @@ impl GoogleDriveJobRepository for PostgresGoogleDriveJobRepository {
         .map_err(|e| e.to_string())?;
         Ok(())
     }
+
+    async fn get_imported_file_count(&self, job_id: Uuid) -> Result<Option<(Uuid, usize)>, String> {
+        let result: Option<(Uuid, i64)> = sqlx::query_as(
+            "SELECT gdj.raw_asset_id, COUNT(rf.id) FROM google_drive_import_jobs gdj JOIN raw_files rf ON rf.raw_asset_id = gdj.raw_asset_id WHERE gdj.id = $1 GROUP BY gdj.raw_asset_id",
+        )
+        .bind(job_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(result.map(|(raw_asset_id, count)| (raw_asset_id, count as usize)))
+    }
 }
 
 #[cfg(test)]

@@ -12,6 +12,18 @@ use super::{
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
     workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
+use crate::application::ports::{
+    dataset::{DatasetJobRepository, DatasetRepository},
+    dbt::{DbtMaterializationRepository, DbtProjectRepository},
+    environment::EnvironmentRepository,
+    google_drive_job::GoogleDriveJobRepository,
+    lake::{LakeJobRepository, LakeRepository},
+    lake_change_outbox::LakeChangeOutboxRepository,
+    query_execution::QueryExecutionRepository,
+    raw::RawRepository,
+    raw_job::RawJobRepository,
+    workspace_lake_refresh::WorkspaceLakeRefreshRepository,
+};
 use crate::infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 mod dataset_reconciliation;
@@ -24,15 +36,57 @@ mod workspace_lake_refresh;
 
 pub struct JobActivities {
     pub(super) pool: PgPool,
+    pub(super) dataset_repo: Arc<dyn DatasetRepository>,
+    pub(super) dataset_job_repo: Arc<dyn DatasetJobRepository>,
+    pub(super) dbt_materialization_repo: Arc<dyn DbtMaterializationRepository>,
+    pub(super) dbt_project_repo: Arc<dyn DbtProjectRepository>,
+    pub(super) environment_repo: Arc<dyn EnvironmentRepository>,
+    pub(super) google_drive_job_repo: Arc<dyn GoogleDriveJobRepository>,
+    pub(super) lake_repo: Arc<dyn LakeRepository>,
+    pub(super) lake_job_repo: Arc<dyn LakeJobRepository>,
+    pub(super) lake_change_outbox_repo: Arc<dyn LakeChangeOutboxRepository>,
+    pub(super) query_execution_repo: Arc<dyn QueryExecutionRepository>,
+    pub(super) raw_repo: Arc<dyn RawRepository>,
+    pub(super) raw_job_repo: Arc<dyn RawJobRepository>,
+    pub(super) workspace_lake_refresh_repo: Arc<dyn WorkspaceLakeRefreshRepository>,
     pub(super) kaggle_slots: Arc<Semaphore>,
     pub(super) repository_slots: Arc<Semaphore>,
     pub(super) query_slots: Arc<Semaphore>,
 }
 
 impl JobActivities {
-    pub fn new(pool: PgPool) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        pool: PgPool,
+        dataset_repo: Arc<dyn DatasetRepository>,
+        dataset_job_repo: Arc<dyn DatasetJobRepository>,
+        dbt_materialization_repo: Arc<dyn DbtMaterializationRepository>,
+        dbt_project_repo: Arc<dyn DbtProjectRepository>,
+        environment_repo: Arc<dyn EnvironmentRepository>,
+        google_drive_job_repo: Arc<dyn GoogleDriveJobRepository>,
+        lake_repo: Arc<dyn LakeRepository>,
+        lake_job_repo: Arc<dyn LakeJobRepository>,
+        lake_change_outbox_repo: Arc<dyn LakeChangeOutboxRepository>,
+        query_execution_repo: Arc<dyn QueryExecutionRepository>,
+        raw_repo: Arc<dyn RawRepository>,
+        raw_job_repo: Arc<dyn RawJobRepository>,
+        workspace_lake_refresh_repo: Arc<dyn WorkspaceLakeRefreshRepository>,
+    ) -> Self {
         Self {
             pool,
+            dataset_repo,
+            dataset_job_repo,
+            dbt_materialization_repo,
+            dbt_project_repo,
+            environment_repo,
+            google_drive_job_repo,
+            lake_repo,
+            lake_job_repo,
+            lake_change_outbox_repo,
+            query_execution_repo,
+            raw_repo,
+            raw_job_repo,
+            workspace_lake_refresh_repo,
             kaggle_slots: Arc::new(Semaphore::new(1)),
             repository_slots: Arc::new(Semaphore::new(1)),
             query_slots: Arc::new(Semaphore::new(2)),

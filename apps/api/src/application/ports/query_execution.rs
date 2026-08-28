@@ -22,6 +22,17 @@ pub struct QueryExecutionRecord {
     pub completed_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryExecutionTaskRecord {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub environment_provider: Option<String>,
+    pub environment_db_path: Option<String>,
+    pub sql_text: String,
+    pub status: String,
+    pub cancel_requested: bool,
+}
+
 #[async_trait::async_trait]
 pub trait QueryExecutionRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String>;
@@ -49,6 +60,25 @@ pub trait QueryExecutionRepository: Send + Sync {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecutionRecord, String>;
+    async fn find_task(
+        &self,
+        execution_id: Uuid,
+    ) -> Result<Option<QueryExecutionTaskRecord>, String>;
+    async fn get_result_value(
+        &self,
+        execution_id: Uuid,
+    ) -> Result<Option<serde_json::Value>, String>;
+    async fn start_execution(&self, execution_id: Uuid) -> Result<(), String>;
+    async fn complete_execution(
+        &self,
+        execution_id: Uuid,
+        status: &str,
+        result: Option<serde_json::Value>,
+        error_message: Option<&str>,
+    ) -> Result<(), String>;
+    async fn cancel_execution(&self, execution_id: Uuid) -> Result<(), String>;
+    async fn fail_execution(&self, execution_id: Uuid, error_message: &str) -> Result<(), String>;
+    async fn prune_historical(&self, workspace_id: Uuid) -> Result<(), String>;
 }
 
 #[cfg(test)]

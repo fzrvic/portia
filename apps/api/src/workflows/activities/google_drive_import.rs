@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use sqlx::PgPool;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
@@ -26,21 +25,15 @@ pub(super) async fn run(
     google_drive::execute_import(&activities.pool, job_id)
         .await
         .map_err(activity_error)?;
-    let (raw_asset_id, files_imported) = imported_file_count(&activities.pool, job_id).await?;
+    let (raw_asset_id, files_imported) = activities
+        .google_drive_job_repo
+        .get_imported_file_count(job_id)
+        .await
+        .map_err(activity_error)?
+        .ok_or_else(|| activity_error("Google Drive import job not found"))?;
     Ok(GoogleDriveImportOutput {
         job_id,
         raw_asset_id,
         files_imported,
     })
-}
-
-async fn imported_file_count(pool: &PgPool, job_id: Uuid) -> Result<(Uuid, usize), ActivityError> {
-    let (raw_asset_id, files_imported): (Uuid, i64) = sqlx::query_as(
-        "SELECT gdj.raw_asset_id, COUNT(rf.id) FROM google_drive_import_jobs gdj JOIN raw_files rf ON rf.raw_asset_id = gdj.raw_asset_id WHERE gdj.id = $1 GROUP BY gdj.raw_asset_id",
-    )
-    .bind(job_id)
-    .fetch_one(pool)
-    .await
-    .map_err(activity_error)?;
-    Ok((raw_asset_id, files_imported as usize))
 }

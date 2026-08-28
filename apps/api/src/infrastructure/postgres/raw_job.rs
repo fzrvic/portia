@@ -162,6 +162,18 @@ impl RawJobRepository for PostgresRawJobRepository {
         .map_err(|e| e.to_string())?;
         Ok(())
     }
+
+    async fn get_imported_file_count(&self, job_id: Uuid) -> Result<Option<(Uuid, usize)>, String> {
+        let result: Option<(Uuid, i64)> = sqlx::query_as(
+            "SELECT dij.raw_asset_id, COUNT(rf.id) FROM dataset_import_jobs dij JOIN raw_files rf ON rf.raw_asset_id = dij.raw_asset_id WHERE dij.id = $1 GROUP BY dij.raw_asset_id",
+        )
+        .bind(job_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(result.map(|(raw_asset_id, count)| (raw_asset_id, count as usize)))
+    }
 }
 
 #[cfg(test)]

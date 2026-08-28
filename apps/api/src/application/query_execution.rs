@@ -158,6 +158,87 @@ mod tests {
             self.executions.lock().unwrap().push(record.clone());
             Ok(record)
         }
+
+        async fn find_task(
+            &self,
+            execution_id: Uuid,
+        ) -> Result<
+            Option<crate::application::ports::query_execution::QueryExecutionTaskRecord>,
+            String,
+        > {
+            let executions = self.executions.lock().unwrap();
+            Ok(executions.iter().find(|e| e.id == execution_id).map(|e| {
+                crate::application::ports::query_execution::QueryExecutionTaskRecord {
+                    id: e.id,
+                    workspace_id: e.workspace_id,
+                    environment_provider: Some("duckdb".to_string()),
+                    environment_db_path: Some("/tmp/db.duckdb".to_string()),
+                    sql_text: e.sql_text.clone(),
+                    status: e.status.clone(),
+                    cancel_requested: e.cancel_requested,
+                }
+            }))
+        }
+
+        async fn get_result_value(
+            &self,
+            execution_id: Uuid,
+        ) -> Result<Option<serde_json::Value>, String> {
+            let executions = self.executions.lock().unwrap();
+            Ok(executions
+                .iter()
+                .find(|e| e.id == execution_id)
+                .map(|_| serde_json::json!([])))
+        }
+
+        async fn start_execution(&self, execution_id: Uuid) -> Result<(), String> {
+            let mut executions = self.executions.lock().unwrap();
+            if let Some(exec) = executions.iter_mut().find(|e| e.id == execution_id) {
+                exec.status = "RUNNING".to_string();
+            }
+            Ok(())
+        }
+
+        async fn complete_execution(
+            &self,
+            execution_id: Uuid,
+            status: &str,
+            _result: Option<serde_json::Value>,
+            error_message: Option<&str>,
+        ) -> Result<(), String> {
+            let mut executions = self.executions.lock().unwrap();
+            if let Some(exec) = executions.iter_mut().find(|e| e.id == execution_id) {
+                exec.status = status.to_string();
+                exec.error_message = error_message.map(|s| s.to_string());
+            }
+            Ok(())
+        }
+
+        async fn cancel_execution(&self, execution_id: Uuid) -> Result<(), String> {
+            let mut executions = self.executions.lock().unwrap();
+            if let Some(exec) = executions.iter_mut().find(|e| e.id == execution_id) {
+                exec.status = "CANCELLED".to_string();
+                exec.cancel_requested = true;
+            }
+            Ok(())
+        }
+
+        async fn fail_execution(
+            &self,
+            execution_id: Uuid,
+            error_message: &str,
+        ) -> Result<(), String> {
+            let mut executions = self.executions.lock().unwrap();
+            if let Some(exec) = executions.iter_mut().find(|e| e.id == execution_id) {
+                exec.status = "FAILED".to_string();
+                exec.error_message = Some(error_message.to_string());
+            }
+            Ok(())
+        }
+
+        async fn prune_historical(&self, _workspace_id: Uuid) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     #[tokio::test]

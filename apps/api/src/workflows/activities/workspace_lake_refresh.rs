@@ -9,17 +9,7 @@ use tracing::{error, info};
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::ports::{
-        dataset::DatasetRepository, environment::EnvironmentRepository, lake::LakeRepository,
-        lake_change_outbox::LakeChangeOutboxRepository,
-        workspace_lake_refresh::WorkspaceLakeRefreshRepository,
-    },
     domain::lake_refresh_scope::LakeRefreshScope,
-    infrastructure::postgres::{
-        PostgresDatasetRepository, PostgresEnvironmentRepository,
-        PostgresLakeChangeOutboxRepository, PostgresLakeRepository,
-        PostgresWorkspaceLakeRefreshRepository,
-    },
     workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
 
@@ -28,8 +18,8 @@ pub(super) async fn run(
     ctx: ActivityContext,
     input: WorkspaceLakeRefreshInput,
 ) -> Result<(), ActivityError> {
-    let jobs = PostgresWorkspaceLakeRefreshRepository::new(activities.pool.clone());
-    if jobs
+    if activities
+        .workspace_lake_refresh_repo
         .start(input.job_id)
         .await
         .map_err(activity_error)?
@@ -42,7 +32,10 @@ pub(super) async fn run(
     let mut workspace_lock = match activities.pool.begin().await {
         Ok(lock) => lock,
         Err(error) => {
-            let _ = jobs.fail(input.job_id, &error.to_string()).await;
+            let _ = activities
+                .workspace_lake_refresh_repo
+                .fail(input.job_id, &error.to_string())
+                .await;
             return Err(activity_error(error));
         }
     };
@@ -52,7 +45,10 @@ pub(super) async fn run(
         .await
     {
         let _ = workspace_lock.rollback().await;
-        let _ = jobs.fail(input.job_id, &error.to_string()).await;
+        let _ = activities
+            .workspace_lake_refresh_repo
+            .fail(input.job_id, &error.to_string())
+            .await;
         return Err(activity_error(error));
     }
     let backups = Arc::new(Mutex::new(Vec::<(PathBuf, Option<PathBuf>)>::new()));
@@ -60,11 +56,13 @@ pub(super) async fn run(
         if ctx.is_cancelled() {
             return Err(ActivityError::cancelled());
         }
-        let datasets = PostgresDatasetRepository::new(activities.pool.clone())
+        let datasets = activities
+            .dataset_repo
             .list(input.workspace_id)
             .await
             .map_err(activity_error)?;
-        let tables = PostgresLakeRepository::new(activities.pool.clone())
+        let tables = activities
+            .lake_repo
             .list_lake_tables(input.workspace_id)
             .await
             .map_err(activity_error)?;
@@ -90,7 +88,8 @@ pub(super) async fn run(
                 }
             }
         }
-        let environments = PostgresEnvironmentRepository::new(activities.pool.clone())
+        let environments = activities
+            .environment_repo
             .list(input.workspace_id)
             .await
             .map_err(activity_error)?;
@@ -129,7 +128,10 @@ pub(super) async fn run(
                 if backup.exists() {
                     let _ = std::fs::rename(&backup, &stable);
                 }
-                let _ = jobs.fail(input.job_id, &error.to_string()).await;
+                let _ = activities
+                    .workspace_lake_refresh_repo
+                    .fail(input.job_id, &error.to_string())
+                    .await;
                 return Err(activity_error(error));
             }
             backups
@@ -137,13 +139,26 @@ pub(super) async fn run(
                 .expect("refresh backup lock poisoned")
                 .push((stable, if backup.exists() { Some(backup) } else { None }));
         }
-        let outbox = PostgresLakeChangeOutboxRepository::new(activities.pool.clone());
-        let lake_revision = outbox.max_revision(&input.event_ids).await.map_err(activity_error)?;
-        jobs.record_applied_revision(input.job_id, &environment_ids, lake_revision)
+        let lake_revision = activities
+            .lake_change_outbox_repo
+            .max_revision(&input.event_ids)
             .await
             .map_err(activity_error)?;
-        outbox.acknowledge(&input.event_ids).await.map_err(activity_error)?;
-        jobs.complete(input.job_id).await.map_err(activity_error)
+        activities
+            .workspace_lake_refresh_repo
+            .record_applied_revision(input.job_id, &environment_ids, lake_revision)
+            .await
+            .map_err(activity_error)?;
+        activities
+            .lake_change_outbox_repo
+            .acknowledge(&input.event_ids)
+            .await
+            .map_err(activity_error)?;
+        activities
+            .workspace_lake_refresh_repo
+            .complete(input.job_id)
+            .await
+            .map_err(activity_error)
     }
     .await;
     let _ = workspace_lock.rollback().await;
@@ -154,7 +169,11 @@ pub(super) async fn run(
         }
         error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
         error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
-        let _ = jobs.fail(input.job_id, &format!("{error:?}")).await;
+        let _ = activities
+            .workspace_lake_refresh_repo
+            .fail(input.job_id, &format!("{error:?}"))
+            .await;
+
         crate::infrastructure::observability::METRICS
             .refresh(refresh_scope(&input.scope), "failed");
         crate::infrastructure::observability::METRICS.refresh_duration(

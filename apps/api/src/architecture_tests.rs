@@ -172,4 +172,42 @@ mod tests {
             all_violations.join("\n")
         );
     }
+
+    #[test]
+    fn activity_modules_do_not_import_concrete_postgres_repositories() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let activities_dir = manifest_dir.join("src/workflows/activities");
+        assert!(
+            activities_dir.exists(),
+            "src/workflows/activities directory must exist"
+        );
+
+        let files = collect_rs_files(&activities_dir);
+        assert!(
+            !files.is_empty(),
+            "src/workflows/activities must contain rust files"
+        );
+
+        let forbidden = ["crate::infrastructure::postgres"];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in workflow activities -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Workflow activities architecture violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
 }

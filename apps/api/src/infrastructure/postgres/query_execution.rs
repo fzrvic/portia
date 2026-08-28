@@ -2,7 +2,9 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::query_execution::{QueryExecutionRecord, QueryExecutionRepository};
+use crate::application::ports::query_execution::{
+    QueryExecutionRecord, QueryExecutionRepository, QueryExecutionTaskRecord,
+};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct QueryExecutionRow {
@@ -142,6 +144,135 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
         Ok(row.into())
     }
+
+    async fn find_task(
+        &self,
+        execution_id: Uuid,
+    ) -> Result<Option<QueryExecutionTaskRecord>, String> {
+        #[derive(FromRow)]
+        struct TaskRow {
+            id: Uuid,
+            workspace_id: Uuid,
+            environment_provider: Option<String>,
+            environment_db_path: Option<String>,
+            sql_text: String,
+            status: String,
+            cancel_requested: bool,
+        }
+
+        let row = sqlx::query_as::<_, TaskRow>(
+            "SELECT id, workspace_id, environment_provider, environment_db_path, sql_text, status, cancel_requested FROM query_executions WHERE id = $1",
+        )
+        .bind(execution_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(row.map(|r| QueryExecutionTaskRecord {
+            id: r.id,
+            workspace_id: r.workspace_id,
+            environment_provider: r.environment_provider,
+            environment_db_path: r.environment_db_path,
+            sql_text: r.sql_text,
+            status: r.status,
+            cancel_requested: r.cancel_requested,
+        }))
+    }
+
+    async fn get_result_value(
+        &self,
+        execution_id: Uuid,
+    ) -> Result<Option<serde_json::Value>, String> {
+        let value: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT result FROM query_executions WHERE id = $1")
+                .bind(execution_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+
+        Ok(value)
+    }
+
+    async fn start_execution(&self, execution_id: Uuid) -> Result<(), String> {
+        sqlx::query(
+            "UPDATE query_executions SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), error_message = NULL WHERE id = $1",
+        )
+        .bind(execution_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        notify_query(&self.pool, execution_id).await;
+        Ok(())
+    }
+
+    async fn complete_execution(
+        &self,
+        execution_id: Uuid,
+        status: &str,
+        result: Option<serde_json::Value>,
+        error_message: Option<&str>,
+    ) -> Result<(), String> {
+        sqlx::query(
+            "UPDATE query_executions SET status = $2, result = $3, error_message = $4, completed_at = NOW() WHERE id = $1",
+        )
+        .bind(execution_id)
+        .bind(status)
+        .bind(result)
+        .bind(error_message)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        notify_query(&self.pool, execution_id).await;
+        Ok(())
+    }
+
+    async fn cancel_execution(&self, execution_id: Uuid) -> Result<(), String> {
+        sqlx::query(
+            "UPDATE query_executions SET status = 'CANCELLED', error_message = 'Query cancelled', completed_at = NOW() WHERE id = $1",
+        )
+        .bind(execution_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        notify_query(&self.pool, execution_id).await;
+        Ok(())
+    }
+
+    async fn fail_execution(&self, execution_id: Uuid, error_message: &str) -> Result<(), String> {
+        sqlx::query(
+            "UPDATE query_executions SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1 AND status NOT IN ('COMPLETED', 'CANCELLED')",
+        )
+        .bind(execution_id)
+        .bind(error_message)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        notify_query(&self.pool, execution_id).await;
+        Ok(())
+    }
+
+    async fn prune_historical(&self, workspace_id: Uuid) -> Result<(), String> {
+        sqlx::query(
+            "DELETE FROM query_executions WHERE id IN (SELECT id FROM query_executions WHERE workspace_id = $1 AND status IN ('COMPLETED', 'FAILED', 'CANCELLED') ORDER BY executed_at DESC OFFSET 100)"
+        )
+        .bind(workspace_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(())
+    }
+}
+
+async fn notify_query(pool: &PgPool, execution_id: Uuid) {
+    let _ = sqlx::query("SELECT pg_notify('query_execution_events', $1)")
+        .bind(execution_id.to_string())
+        .execute(pool)
+        .await;
 }
 
 #[cfg(test)]

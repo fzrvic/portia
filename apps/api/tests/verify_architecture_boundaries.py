@@ -75,6 +75,14 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         violations = find_violations(app_dir, forbidden)
         self.assertEqual(violations, [], f"Application service violations found:\n" + "\n".join(violations))
 
+    def test_workflow_activities_inward_dependencies(self):
+        activities_dir = ROOT / "apps/api/src/workflows/activities"
+        forbidden = [
+            "crate::infrastructure::postgres",
+        ]
+        violations = find_violations(activities_dir, forbidden)
+        self.assertEqual(violations, [], f"Workflow activities violations found:\n" + "\n".join(violations))
+
     def test_legacy_repositories_storage_and_models_files_are_deleted(self):
         legacy_repositories_dir = ROOT / "apps/api/src/repositories"
         legacy_storage_file = ROOT / "apps/api/src/storage.rs"
@@ -82,6 +90,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         self.assertFalse(legacy_repositories_dir.exists(), "src/repositories/ must be permanently deleted")
         self.assertFalse(legacy_storage_file.exists(), "src/storage.rs must be permanently deleted")
         self.assertFalse(legacy_models_file.exists(), "src/models.rs must be permanently deleted")
+
 
 
 if __name__ == "__main__":

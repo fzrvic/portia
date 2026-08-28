@@ -57,6 +57,7 @@ pub trait GoogleDriveJobRepository: Send + Sync {
         raw_asset_id: Uuid,
         source_metadata: serde_json::Value,
     ) -> Result<(), String>;
+    async fn get_imported_file_count(&self, job_id: Uuid) -> Result<Option<(Uuid, usize)>, String>;
 }
 
 #[cfg(test)]
