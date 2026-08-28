@@ -111,10 +111,10 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<EntityDeleteInput>,
     ) -> Result<CallToolResult, McpError> {
-        let item = self
-            .state
-            .raw_repo
-            .find_raw_asset(p.workspace_id, p.id)
+        let service =
+            crate::application::RawAssetApplicationService::new(self.state.raw_repo.clone());
+        let item = service
+            .find_asset(p.workspace_id, p.id)
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Raw asset not found"))?;

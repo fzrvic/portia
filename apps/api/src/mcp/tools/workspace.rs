@@ -14,13 +14,12 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<CreateWorkspaceInput>,
     ) -> Result<CallToolResult, McpError> {
-        let item = self
-            .state
-            .workspace_repo
-            .create_for_default_user(&p.name, p.description.as_deref())
+        let service =
+            crate::application::WorkspaceApplicationService::new(self.state.workspace_repo.clone());
+        let item = service
+            .create_workspace(&p.name, p.description.as_deref())
             .await
-            .map_err(mcp_error)?
-            .ok_or_else(|| mcp_error("No default user found"))?;
+            .map_err(mcp_error)?;
         structured(item)
     }
 

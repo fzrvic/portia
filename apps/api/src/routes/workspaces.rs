@@ -9,8 +9,11 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::ports::workspace::{
-        WorkspaceDetailsRecord as WorkspaceDetails, WorkspaceRecord as Workspace,
+    application::{
+        ports::workspace::{
+            WorkspaceDetailsRecord as WorkspaceDetails, WorkspaceRecord as Workspace,
+        },
+        WorkspaceApplicationService,
     },
     infrastructure::{duckdb::lake, storage::raw},
     AppState,
@@ -24,6 +27,10 @@ pub struct CreateWorkspaceReq {
     pub description: Option<String>,
 }
 
+fn service(state: &AppState) -> WorkspaceApplicationService {
+    WorkspaceApplicationService::new(state.workspace_repo.clone())
+}
+
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/auth/me", get(get_me))
@@ -32,9 +39,9 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 pub async fn get_me(State(state): State<Arc<AppState>>) -> ApiResult<Json<serde_json::Value>> {
-    let user = state
-        .workspace_repo
-        .default_user()
+    let service = service(&state);
+    let user = service
+        .get_default_user()
         .await
         .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "No default user found".to_string()))?;
@@ -50,9 +57,8 @@ pub async fn get_me(State(state): State<Arc<AppState>>) -> ApiResult<Json<serde_
 }
 
 pub async fn list(State(state): State<Arc<AppState>>) -> ApiResult<Json<Vec<Workspace>>> {
-    state
-        .workspace_repo
-        .list()
+    service(&state)
+        .list_workspaces()
         .await
         .map(Json)
         .map_err(internal_error_string)
@@ -62,22 +68,19 @@ pub async fn create(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<CreateWorkspaceReq>,
 ) -> ApiResult<Json<Workspace>> {
-    state
-        .workspace_repo
-        .create_for_default_user(&payload.name, payload.description.as_deref())
+    service(&state)
+        .create_workspace(&payload.name, payload.description.as_deref())
         .await
-        .map_err(internal_error_string)?
         .map(Json)
-        .ok_or((StatusCode::NOT_FOUND, "No default user found".to_string()))
+        .map_err(internal_error_string)
 }
 
 pub async fn details(
     State(state): State<Arc<AppState>>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<WorkspaceDetails>> {
-    state
-        .workspace_repo
-        .details(id)
+    service(&state)
+        .get_details(id)
         .await
         .map_err(internal_error_string)?
         .map(Json)

@@ -11,10 +11,13 @@ use uuid::Uuid;
 
 use super::valid_name;
 use crate::{
-    application::ports::{
-        google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
-        raw::{RawAssetRecord as RawAsset, RawFileRecord as RawFile},
-        raw_job::DatasetImportJobRecord as DatasetImportJob,
+    application::{
+        ports::{
+            google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
+            raw::{RawAssetRecord as RawAsset, RawFileRecord as RawFile},
+            raw_job::DatasetImportJobRecord as DatasetImportJob,
+        },
+        RawAssetApplicationService,
     },
     infrastructure::{imports::kaggle::KaggleSearchResult, storage::raw},
     routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
@@ -28,6 +31,10 @@ pub struct CreateKaggleImportReq {
     pub name: Option<String>,
     pub description: Option<String>,
     pub terms_acknowledged: bool,
+}
+
+fn raw_service(state: &AppState) -> RawAssetApplicationService {
+    RawAssetApplicationService::new(state.raw_repo.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -61,8 +68,7 @@ pub async fn list_raw(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<RawAsset>>> {
-    state
-        .raw_repo
+    raw_service(&state)
         .list_assets(workspace_id)
         .await
         .map(Json)
@@ -73,13 +79,17 @@ pub async fn raw_files(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<RawFile>>> {
-    ensure_asset(&state, workspace_id, asset_id).await?;
-    state
-        .raw_repo
-        .list_files(asset_id)
+    raw_service(&state)
+        .list_files(workspace_id, asset_id)
         .await
         .map(Json)
-        .map_err(internal_error_string)
+        .map_err(|e| {
+            if e.contains("not found") {
+                (StatusCode::NOT_FOUND, e)
+            } else {
+                internal_error_string(e)
+            }
+        })
 }
 
 pub async fn upload_raw(
@@ -153,8 +163,7 @@ pub async fn upload_raw(
         .map_err(|e| service(e.to_string()))?
         .map_err(service)?;
 
-    let asset = state
-        .raw_repo
+    let asset = raw_service(&state)
         .create_raw_asset(
             asset_id,
             workspace_id,
@@ -201,12 +210,16 @@ pub async fn delete_raw(
 }
 
 async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {
-    state
-        .raw_repo
-        .find_raw_asset(workspace_id, asset_id)
+    raw_service(state)
+        .ensure_asset(workspace_id, asset_id)
         .await
-        .map_err(internal_error_string)?
-        .ok_or((StatusCode::NOT_FOUND, "Raw asset not found".to_string()))
+        .map_err(|e| {
+            if e.contains("not found") {
+                (StatusCode::NOT_FOUND, e)
+            } else {
+                internal_error_string(e)
+            }
+        })
 }
 
 #[derive(serde::Deserialize)]
