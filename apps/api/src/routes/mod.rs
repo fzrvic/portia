@@ -72,41 +72,66 @@ pub async fn start_reconciliation(
     description: Option<String>,
     table_ids: Vec<Uuid>,
 ) -> ApiResult<(StatusCode, Json<DatasetReconciliationJob>)> {
-    if operation != "DELETE" && !table_ids.is_empty() {
-        let exists = state
-            .lake_repo
-            .verify_lake_tables_exist(workspace_id, &table_ids)
+    let service = crate::application::DatasetApplicationService::new(
+        state.dataset_repo.clone(),
+        state.lake_repo.clone(),
+        state.dataset_job_repo.clone(),
+    );
+
+    let job = match operation {
+        "CREATE" => {
+            let n = name.ok_or((
+                StatusCode::BAD_REQUEST,
+                "Dataset name is required".to_string(),
+            ))?;
+            service
+                .prepare_create_reconciliation(workspace_id, n, description, table_ids)
+                .await
+                .map_err(|err| {
+                    if err.contains("already exists") {
+                        (StatusCode::CONFLICT, err)
+                    } else if err.contains("valid") || err.contains("invalid") {
+                        (StatusCode::BAD_REQUEST, err)
+                    } else {
+                        internal_error_string(err)
+                    }
+                })?
+        }
+        "UPDATE" => service
+            .prepare_update_reconciliation(workspace_id, dataset_id, description, table_ids)
             .await
-            .map_err(internal_error_string)?;
-        if !exists {
+            .map_err(|err| {
+                if err.contains("not found") {
+                    (StatusCode::NOT_FOUND, err)
+                } else if err.contains("valid") || err.contains("invalid") {
+                    (StatusCode::BAD_REQUEST, err)
+                } else {
+                    internal_error_string(err)
+                }
+            })?,
+        "DELETE" => service
+            .prepare_delete_reconciliation(workspace_id, dataset_id)
+            .await
+            .map_err(|err| {
+                if err.contains("not found") {
+                    (StatusCode::NOT_FOUND, err)
+                } else {
+                    internal_error_string(err)
+                }
+            })?,
+        _ => {
             return Err((
                 StatusCode::BAD_REQUEST,
-                "Select valid lake tables".to_string(),
-            ));
+                format!("Invalid operation: {operation}"),
+            ))
         }
-    }
-    let id = Uuid::new_v4();
-    let workflow_id = format!("dataset-reconciliation-{id}");
-    let job = state
-        .dataset_job_repo
-        .create_reconciliation_job(
-            id,
-            workspace_id,
-            dataset_id,
-            operation,
-            name,
-            description,
-            table_ids,
-            workflow_id.clone(),
-        )
-        .await
-        .map_err(internal_error_string)?;
+    };
 
     if let Err(error) = state
         .temporal
         .start_dataset_reconciliation(
             crate::workflows::dataset_reconciliation::DatasetReconciliationInput {
-                job_id: id,
+                job_id: job.id,
                 workspace_id,
             },
         )
@@ -114,7 +139,7 @@ pub async fn start_reconciliation(
     {
         let _ = state
             .dataset_job_repo
-            .fail_reconciliation_job(id, &error.to_string())
+            .fail_reconciliation_job(job.id, &error.to_string())
             .await
             .map_err(internal_error_string);
         return Err((

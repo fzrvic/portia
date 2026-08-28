@@ -10,14 +10,17 @@ use uuid::Uuid;
 
 use super::{start_reconciliation, valid_name};
 use crate::{
-    application::ports::{
-        dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
-        lake::{
-            LakeImportJobRecord as LakeImportJob, LakeTableOriginRecord as LakeTableOrigin,
-            LakeTableRecord as LakeTable,
+    application::{
+        ports::{
+            dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
+            lake::{
+                LakeImportJobRecord as LakeImportJob, LakeTableOriginRecord as LakeTableOrigin,
+                LakeTableRecord as LakeTable,
+            },
+            raw::RawFileRecord as RawFile,
+            workspace_lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshRepository},
         },
-        raw::RawFileRecord as RawFile,
-        workspace_lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshRepository},
+        LakeApplicationService,
     },
     infrastructure::{duckdb::lake, storage::raw},
     routes::{internal_error_string, io, service, ApiResult},
@@ -41,6 +44,10 @@ pub struct CreateLakeTableFromQueryRes {
 pub struct CreateLakeImportReq {
     pub raw_file_ids: Vec<Uuid>,
     pub table_names: std::collections::HashMap<Uuid, String>,
+}
+
+fn lake_service(state: &AppState) -> LakeApplicationService {
+    LakeApplicationService::new(state.lake_repo.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -73,9 +80,8 @@ pub async fn list_lake(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<LakeTable>>> {
-    state
-        .lake_repo
-        .list_lake_tables(workspace_id)
+    lake_service(&state)
+        .list_tables(workspace_id)
         .await
         .map(Json)
         .map_err(internal_error_string)
@@ -174,9 +180,8 @@ pub async fn delete_lake(
     Path((workspace_id, table_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     let table = find_lake(&state, workspace_id, table_id).await?;
-    state
-        .lake_repo
-        .delete_lake_table(workspace_id, table_id)
+    lake_service(&state)
+        .delete_table(workspace_id, table_id)
         .await
         .map_err(internal_error_string)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
@@ -194,9 +199,8 @@ pub async fn get_lake_origin(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, table_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<LakeTableOrigin>> {
-    state
-        .lake_repo
-        .find_lake_table_origin(workspace_id, table_id)
+    lake_service(&state)
+        .get_table_origin(workspace_id, table_id)
         .await
         .map_err(internal_error_string)?
         .map(Json)
@@ -411,18 +415,21 @@ async fn cleanup_created_query_table(
     let cleanup_name = table_name.to_string();
     let _ = tokio::task::spawn_blocking(move || lake::drop_lake_table(workspace_id, &cleanup_name))
         .await;
-    let _ = state
-        .lake_repo
+    let _ = lake_service(state)
         .cleanup_query_table(workspace_id, asset_id, table_name)
         .await;
     let _ = tokio::fs::remove_dir_all(raw_dir).await;
 }
 
 async fn find_lake(state: &AppState, workspace_id: Uuid, table_id: Uuid) -> ApiResult<LakeTable> {
-    state
-        .lake_repo
-        .find_lake_table(workspace_id, table_id)
+    lake_service(state)
+        .ensure_table(workspace_id, table_id)
         .await
-        .map_err(internal_error_string)?
-        .ok_or((StatusCode::NOT_FOUND, "Lake table not found".to_string()))
+        .map_err(|e| {
+            if e.contains("not found") {
+                (StatusCode::NOT_FOUND, e)
+            } else {
+                internal_error_string(e)
+            }
+        })
 }

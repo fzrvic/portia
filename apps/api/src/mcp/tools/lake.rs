@@ -70,10 +70,9 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<EntityDeleteInput>,
     ) -> Result<CallToolResult, McpError> {
-        let item = self
-            .state
-            .lake_repo
-            .find_lake_table(p.workspace_id, p.id)
+        let service = crate::application::LakeApplicationService::new(self.state.lake_repo.clone());
+        let item = service
+            .find_table(p.workspace_id, p.id)
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Lake table not found"))?;
@@ -82,9 +81,8 @@ impl McpServer {
                 "confirm must be true and expected_name must exactly match",
             ));
         }
-        self.state
-            .lake_repo
-            .delete_lake_table(p.workspace_id, p.id)
+        service
+            .delete_table(p.workspace_id, p.id)
             .await
             .map_err(mcp_error)?
             .map_err(invalid)?;

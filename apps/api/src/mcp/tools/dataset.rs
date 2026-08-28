@@ -31,19 +31,12 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<DatasetUpdateInput>,
     ) -> Result<CallToolResult, McpError> {
-        let dataset = self
-            .state
-            .dataset_repo
-            .find(p.workspace_id, p.dataset_id)
-            .await
-            .map_err(mcp_error)?
-            .ok_or_else(|| invalid("Dataset not found"))?;
         let (_, job) = crate::routes::start_reconciliation(
             &self.state,
             p.workspace_id,
             p.dataset_id,
             "UPDATE",
-            Some(dataset.name),
+            None,
             p.description,
             p.lake_table_ids,
         )
@@ -56,10 +49,13 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<EntityDeleteInput>,
     ) -> Result<CallToolResult, McpError> {
-        let dataset = self
-            .state
-            .dataset_repo
-            .find(p.workspace_id, p.id)
+        let service = crate::application::DatasetApplicationService::new(
+            self.state.dataset_repo.clone(),
+            self.state.lake_repo.clone(),
+            self.state.dataset_job_repo.clone(),
+        );
+        let dataset = service
+            .find_dataset(p.workspace_id, p.id)
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Dataset not found"))?;
