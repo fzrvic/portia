@@ -21,7 +21,10 @@ use axum::{
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
-use crate::{repositories::DatasetReconciliationJob, AppState};
+use crate::{
+    application::ports::dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
+    AppState,
+};
 
 pub fn router(state: Arc<AppState>) -> Router {
     let rest = Router::new()

@@ -2,7 +2,7 @@ use rmcp::{model::*, ErrorData as McpError};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::repositories::WorkspaceLakeRefreshRepository;
+use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshRepository;
 
 use super::{
     error::{invalid, mcp_error},
@@ -197,12 +197,12 @@ pub(super) async fn read(
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "lake", "refresh-state"] => serde_json::to_value(
-                crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(
+                crate::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
                     server.state.pool.clone(),
                 )
                 .list_applied_revisions(workspace_id)
                 .await
-                .map_err(|e| mcp_error(e.to_string()))?,
+                .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "datasets"] => serde_json::to_value(

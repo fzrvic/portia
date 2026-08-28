@@ -6,13 +6,15 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::ports::dbt::{DbtMaterializationRepository, DbtProjectRepository},
+    application::ports::{
+        dbt::{DbtMaterializationRepository, DbtProjectRepository},
+        lake::LakeRepository,
+    },
     infrastructure::postgres::{
-        PostgresDbtMaterializationRepository, PostgresDbtProjectRepository,
+        PostgresDbtMaterializationRepository, PostgresDbtProjectRepository, PostgresLakeRepository,
     },
     infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult},
     infrastructure::{duckdb::lake, storage::object_storage},
-    repositories::LakeRepository,
 };
 
 pub(super) async fn prepare(
@@ -106,7 +108,7 @@ pub(super) async fn promote(
             return Err(activity_error(error));
         }
     };
-    let lake_repo = crate::repositories::PostgresLakeRepository::new(activities.pool.clone());
+    let lake_repo = PostgresLakeRepository::new(activities.pool.clone());
     if let Err(error) = lake_repo
         .register_dbt_materialization(
             run.workspace_id,

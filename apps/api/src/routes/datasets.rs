@@ -8,8 +8,10 @@ use uuid::Uuid;
 
 use super::{start_reconciliation, valid_name};
 use crate::{
+    application::ports::dataset::{
+        DatasetReconciliationJobRecord as DatasetReconciliationJob, DatasetRecord as Dataset,
+    },
     models::{CreateDatasetReq, UpdateDatasetReq},
-    repositories::*,
     routes::{internal_error_string, ApiResult},
     AppState,
 };

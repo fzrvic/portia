@@ -75,6 +75,12 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         violations = find_violations(app_dir, forbidden)
         self.assertEqual(violations, [], f"Application service violations found:\n" + "\n".join(violations))
 
+    def test_legacy_repositories_and_storage_files_are_deleted(self):
+        legacy_repositories_dir = ROOT / "apps/api/src/repositories"
+        legacy_storage_file = ROOT / "apps/api/src/storage.rs"
+        self.assertFalse(legacy_repositories_dir.exists(), "src/repositories/ must be permanently deleted")
+        self.assertFalse(legacy_storage_file.exists(), "src/storage.rs must be permanently deleted")
+
 
 if __name__ == "__main__":
     unittest.main()

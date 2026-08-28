@@ -1,9 +1,13 @@
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::domain::dbt::DbtTestDefinition;
-use crate::repositories::*;
+use crate::{
+    application::ports::{
+        dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
+        lake::LakeTableRecord as LakeTable,
+    },
+    domain::dbt::DbtTestDefinition,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateDbtProjectReq {
@@ -53,7 +57,7 @@ pub struct CreateDatasetReq {
     pub lake_table_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct UpdateDatasetReq {
     pub description: Option<String>,
     pub lake_table_ids: Vec<Uuid>,

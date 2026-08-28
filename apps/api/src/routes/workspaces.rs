@@ -9,9 +9,11 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
+    application::ports::workspace::{
+        WorkspaceDetailsRecord as WorkspaceDetails, WorkspaceRecord as Workspace,
+    },
     infrastructure::{duckdb::lake, storage::raw},
     models::CreateWorkspaceReq,
-    repositories::*,
     AppState,
 };
 

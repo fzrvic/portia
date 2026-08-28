@@ -231,7 +231,8 @@ pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(error) => {
             cleanup_temporary_files(job_id).await;
-            let raw_job_repo = crate::repositories::PostgresRawJobRepository::new(pool.clone());
+            let raw_job_repo =
+                crate::infrastructure::postgres::PostgresRawJobRepository::new(pool.clone());
             let _ = raw_job_repo.fail_kaggle_import_job(job_id, &error).await;
             Err(error)
         }

@@ -9,9 +9,16 @@ use uuid::Uuid;
 
 use super::{start_reconciliation, valid_name};
 use crate::{
+    application::ports::{
+        lake::{
+            LakeImportJobRecord as LakeImportJob, LakeTableOriginRecord as LakeTableOrigin,
+            LakeTableRecord as LakeTable,
+        },
+        raw::RawFileRecord as RawFile,
+        workspace_lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshRepository},
+    },
     infrastructure::{duckdb::lake, storage::raw},
     models::CreateLakeImportReq,
-    repositories::*,
     routes::{internal_error_string, io, service, ApiResult},
     AppState,
 };

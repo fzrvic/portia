@@ -5,9 +5,7 @@ pub mod domain;
 pub mod infrastructure;
 pub mod mcp;
 pub mod models;
-pub mod repositories;
 pub mod routes;
-pub mod storage;
 pub mod workflows;
 
 #[cfg(test)]

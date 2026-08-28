@@ -12,7 +12,10 @@ use axum::{
 use futures_util::stream;
 use uuid::Uuid;
 
-use crate::{models::QueryResult, repositories::*, AppState};
+use crate::{
+    application::ports::query_execution::QueryExecutionRecord as QueryExecution,
+    models::QueryResult, AppState,
+};
 
 use super::{internal_error, internal_error_string, ApiResult};
 

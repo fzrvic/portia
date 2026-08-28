@@ -10,9 +10,13 @@ use uuid::Uuid;
 
 use super::valid_name;
 use crate::{
+    application::ports::{
+        google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
+        raw::{RawAssetRecord as RawAsset, RawFileRecord as RawFile},
+        raw_job::DatasetImportJobRecord as DatasetImportJob,
+    },
     infrastructure::storage::raw,
     models::{CreateKaggleImportReq, KaggleSearchResult},
-    repositories::*,
     routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
     AppState,
 };

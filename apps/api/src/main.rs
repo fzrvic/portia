@@ -4,11 +4,11 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    infrastructure::postgres::execution::JobManager,
+    application::ports::{environment::EnvironmentRepository, workspace::WorkspaceRepository},
     infrastructure::{
-        self, imports::kaggle::KaggleImportManager, temporal::client::TemporalClient,
+        self, imports::kaggle::KaggleImportManager, postgres::execution::JobManager,
+        temporal::client::TemporalClient,
     },
-    repositories::{EnvironmentRepository, WorkspaceRepository},
     routes, AppState,
 };
 

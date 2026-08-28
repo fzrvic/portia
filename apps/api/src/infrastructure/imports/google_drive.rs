@@ -267,7 +267,9 @@ pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(error) => {
             cleanup_temporary_files(job_id).await;
-            let job_repo = crate::repositories::PostgresGoogleDriveJobRepository::new(pool.clone());
+            let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+                pool.clone(),
+            );
             let _ = job_repo.fail_google_drive_import_job(job_id, &error).await;
             Err(error)
         }
