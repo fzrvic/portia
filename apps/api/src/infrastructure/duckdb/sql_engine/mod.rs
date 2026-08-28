@@ -1,9 +1,37 @@
 mod duckdb;
 mod sqlite;
 
+use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Instant};
 
-use crate::models::{QueryResult, TableSchema};
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnSchema {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
+    pub primary_key: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TableSchema {
+    pub name: String,
+    pub row_count: i64,
+    pub columns: Vec<ColumnSchema>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<serde_json::Value>,
+    pub execution_time_ms: f64,
+    pub row_count: usize,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
 
 pub const MAX_RESULT_ROWS: usize = 1_000;
 

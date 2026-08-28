@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     application::ports::query_execution::QueryExecutionRecord as QueryExecution,
-    models::QueryResult, AppState,
+    infrastructure::duckdb::sql_engine::QueryResult, AppState,
 };
 
 use super::{internal_error, internal_error_string, ApiResult};

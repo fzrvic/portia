@@ -1,6 +1,7 @@
-use crate::models::{ColumnSchema, TableSchema};
-
-use super::{quote_identifier, require_database_file, EngineInterrupt, QueryRows, MAX_RESULT_ROWS};
+use super::{
+    quote_identifier, require_database_file, ColumnSchema, EngineInterrupt, QueryRows, TableSchema,
+    MAX_RESULT_ROWS,
+};
 
 fn open_read_only(db_path: &str) -> Result<::duckdb::Connection, String> {
     require_database_file(db_path)?;

@@ -14,7 +14,7 @@ OPENAPI = yaml.safe_load((ROOT / "docs/openapi.yaml").read_text())
 ROUTES = (ROOT / "apps/api/src/routes/dbt.rs").read_text()
 MCP_TOOLS = (ROOT / "apps/api/src/mcp/tools/mod.rs").read_text()
 MCP_TYPES = (ROOT / "apps/api/src/mcp/types.rs").read_text()
-REST_MODELS = (ROOT / "apps/api/src/models.rs").read_text()
+REST_MODELS = ROUTES
 
 
 class DbtApiContractTests(unittest.TestCase):

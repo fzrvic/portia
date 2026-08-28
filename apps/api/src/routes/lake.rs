@@ -4,12 +4,14 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::{start_reconciliation, valid_name};
 use crate::{
     application::ports::{
+        dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
         lake::{
             LakeImportJobRecord as LakeImportJob, LakeTableOriginRecord as LakeTableOrigin,
             LakeTableRecord as LakeTable,
@@ -18,10 +20,28 @@ use crate::{
         workspace_lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshRepository},
     },
     infrastructure::{duckdb::lake, storage::raw},
-    models::CreateLakeImportReq,
     routes::{internal_error_string, io, service, ApiResult},
     AppState,
 };
+
+#[derive(Debug, Deserialize)]
+pub struct CreateLakeTableFromQueryReq {
+    pub name: String,
+    pub execution_id: Uuid,
+    pub dataset_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateLakeTableFromQueryRes {
+    pub lake_table: LakeTable,
+    pub reconciliation_job: Option<DatasetReconciliationJob>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateLakeImportReq {
+    pub raw_file_ids: Vec<Uuid>,
+    pub table_names: std::collections::HashMap<Uuid, String>,
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -200,8 +220,8 @@ pub async fn get_refresh_state(
 pub async fn create_table_from_query(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
-    Json(payload): Json<crate::models::CreateLakeTableFromQueryReq>,
-) -> ApiResult<Json<crate::models::CreateLakeTableFromQueryRes>> {
+    Json(payload): Json<CreateLakeTableFromQueryReq>,
+) -> ApiResult<Json<CreateLakeTableFromQueryRes>> {
     let requested_name = valid_name(payload.name)?;
     let table_name =
         crate::domain::lake::normalized_table_name(&requested_name).map_err(service)?;
@@ -375,7 +395,7 @@ pub async fn create_table_from_query(
         None
     };
 
-    Ok(Json(crate::models::CreateLakeTableFromQueryRes {
+    Ok(Json(CreateLakeTableFromQueryRes {
         lake_table,
         reconciliation_job,
     }))

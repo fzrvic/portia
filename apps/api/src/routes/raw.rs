@@ -4,6 +4,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use serde::Deserialize;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
@@ -15,11 +16,19 @@ use crate::{
         raw::{RawAssetRecord as RawAsset, RawFileRecord as RawFile},
         raw_job::DatasetImportJobRecord as DatasetImportJob,
     },
-    infrastructure::storage::raw,
-    models::{CreateKaggleImportReq, KaggleSearchResult},
+    infrastructure::{imports::kaggle::KaggleSearchResult, storage::raw},
     routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
     AppState,
 };
+
+#[derive(Debug, Deserialize)]
+pub struct CreateKaggleImportReq {
+    pub dataset_ref: String,
+    pub file_name: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub terms_acknowledged: bool,
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()

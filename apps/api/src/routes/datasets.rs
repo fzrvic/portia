@@ -3,6 +3,7 @@ use axum::{
     http::StatusCode,
     Json, Router,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -11,10 +12,22 @@ use crate::{
     application::ports::dataset::{
         DatasetReconciliationJobRecord as DatasetReconciliationJob, DatasetRecord as Dataset,
     },
-    models::{CreateDatasetReq, UpdateDatasetReq},
     routes::{internal_error_string, ApiResult},
     AppState,
 };
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDatasetReq {
+    pub name: String,
+    pub description: Option<String>,
+    pub lake_table_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct UpdateDatasetReq {
+    pub description: Option<String>,
+    pub lake_table_ids: Vec<Uuid>,
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()

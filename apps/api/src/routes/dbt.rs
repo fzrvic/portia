@@ -4,8 +4,7 @@ use crate::{
         dbt::DbtProjectApplicationService,
         ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject},
     },
-    domain::dbt::ModelDefinition,
-    models::{CreateDbtModelReq, CreateDbtProjectReq, UpdateDbtProjectReq},
+    domain::dbt::{DbtTestDefinition, ModelDefinition},
     AppState,
 };
 use axum::{
@@ -15,10 +14,32 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDbtProjectReq {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateDbtProjectReq {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDbtModelReq {
+    pub name: String,
+    pub path: String,
+    pub lake_table_name: String,
+    pub sql: String,
+    #[serde(default)]
+    pub tests: Vec<DbtTestDefinition>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DbtProjectResponse {

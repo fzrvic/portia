@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    infrastructure::duckdb::sql_engine, models::QueryResult,
+    infrastructure::duckdb::sql_engine::{self, QueryResult},
     workflows::query_execution::QueryExecutionOutput,
 };
 

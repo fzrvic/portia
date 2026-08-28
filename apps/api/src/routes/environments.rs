@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -7,17 +5,31 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use serde::Deserialize;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
     application::ports::environment::DataEnvironmentRecord as DataEnvironment,
-    infrastructure::duckdb::sql_engine,
+    infrastructure::duckdb::sql_engine::{self, TableSchema},
     infrastructure::postgres::execution::SubmitError,
-    models::{CreateEnvironmentReq, ExecuteQueryReq, TableSchema},
     AppState,
 };
 
 use super::{internal_error, internal_error_string, service_error, ApiResult};
+
+#[derive(Debug, Deserialize)]
+pub struct CreateEnvironmentReq {
+    pub name: String,
+    pub provider_type: String, // 'DUCKDB', 'SQLITE'
+    pub config: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExecuteQueryReq {
+    pub sql_text: String,
+    pub purpose: Option<String>,
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()

@@ -7,6 +7,7 @@ use std::{
 use chrono::Utc;
 use futures_util::StreamExt;
 use reqwest::{Client, Url};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
@@ -15,8 +16,26 @@ use uuid::Uuid;
 use crate::{
     application::ports::raw_job::{DatasetImportJobRecord as DatasetImportJob, RawJobRepository},
     infrastructure::storage::raw,
-    models::{KaggleFile, KaggleSearchResult},
 };
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleFile {
+    pub name: String,
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleSearchResult {
+    pub dataset_ref: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub url: String,
+    pub license_name: Option<String>,
+    pub version: Option<String>,
+    pub files: Vec<KaggleFile>,
+}
 
 const SEARCH_LIMIT: usize = 10;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;

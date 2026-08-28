@@ -1,11 +1,11 @@
-use std::sync::Arc;
-
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
     Json, Router,
 };
+use serde::Deserialize;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
@@ -13,11 +13,16 @@ use crate::{
         WorkspaceDetailsRecord as WorkspaceDetails, WorkspaceRecord as Workspace,
     },
     infrastructure::{duckdb::lake, storage::raw},
-    models::CreateWorkspaceReq,
     AppState,
 };
 
 use super::{internal_error_string, ApiResult};
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWorkspaceReq {
+    pub name: String,
+    pub description: Option<String>,
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()

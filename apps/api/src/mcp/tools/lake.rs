@@ -103,7 +103,7 @@ impl McpServer {
         let response = crate::routes::lake::create_table_from_query(
             axum::extract::State(self.state.clone()),
             axum::extract::Path(p.workspace_id),
-            axum::Json(crate::models::CreateLakeTableFromQueryReq {
+            axum::Json(crate::routes::lake::CreateLakeTableFromQueryReq {
                 name: p.name,
                 execution_id: p.execution_id,
                 dataset_id: p.dataset_id,

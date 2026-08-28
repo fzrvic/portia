@@ -4,7 +4,6 @@ pub mod application;
 pub mod domain;
 pub mod infrastructure;
 pub mod mcp;
-pub mod models;
 pub mod routes;
 pub mod workflows;
 
