@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::{
     application::ports::dbt::{DbtModel, DbtProject, DbtProjectRepository},
     application::ports::dbt_project_store::DbtProjectStore,
-    domain::transformation::ModelDefinition,
+    domain::dbt::{validate_project_name, ModelDefinition},
     infrastructure::storage::dbt_project_store::{project_prefix, revision_prefix},
 };
 
@@ -308,24 +308,5 @@ impl DbtProjectApplicationService {
         {
             tracing::warn!(%project_id, %revision_id, %error, "failed to discard unsuccessful dbt draft revision");
         }
-    }
-}
-
-fn validate_project_name(value: String) -> Result<String, String> {
-    let value = value.trim().to_string();
-    if value.is_empty() || value.len() > 255 {
-        Err("dbt project name must be between 1 and 255 characters".to_string())
-    } else {
-        Ok(value)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_project_name;
-    #[test]
-    fn validates_project_names() {
-        assert!(validate_project_name(" ".to_string()).is_err());
-        assert!(validate_project_name("analytics".to_string()).is_ok());
     }
 }

@@ -1,0 +1,102 @@
+//! Dataset persistence and reconciliation jobs application port.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatasetRecord {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub table_ids: Vec<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatasetReconciliationJobRecord {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub dataset_id: Uuid,
+    pub operation: String,
+    pub requested_name: Option<String>,
+    pub requested_description: Option<String>,
+    pub requested_table_ids: serde_json::Value,
+    pub workflow_id: String,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[async_trait::async_trait]
+pub trait DatasetRepository: Send + Sync {
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String>;
+    async fn find(
+        &self,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+    ) -> Result<Option<DatasetRecord>, String>;
+    async fn exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String>;
+    async fn create(
+        &self,
+        id: Uuid,
+        workspace_id: Uuid,
+        name: String,
+        description: Option<String>,
+        lake_table_ids: Vec<Uuid>,
+    ) -> Result<DatasetRecord, String>;
+    async fn update(
+        &self,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+        description: Option<String>,
+        lake_table_ids: Vec<Uuid>,
+    ) -> Result<DatasetRecord, String>;
+    async fn delete(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<(), String>;
+}
+
+#[async_trait::async_trait]
+pub trait DatasetJobRepository: Send + Sync {
+    async fn create_reconciliation_job(
+        &self,
+        id: Uuid,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+        operation: &str,
+        name: Option<String>,
+        description: Option<String>,
+        table_ids: Vec<Uuid>,
+        workflow_id: String,
+    ) -> Result<DatasetReconciliationJobRecord, String>;
+    async fn fail_reconciliation_job(&self, id: Uuid, error: &str) -> Result<(), String>;
+    async fn get_dataset_reconciliation_job(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+    async fn start_reconciliation_job(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+    async fn complete_reconciliation_job(&self, id: Uuid) -> Result<(), String>;
+    async fn find_reconciliation_job_by_id(
+        &self,
+        job_id: Uuid,
+    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DatasetJobRepository, DatasetRepository};
+
+    #[test]
+    fn repository_contracts_support_trait_object_injection() {
+        fn accepts_dataset_repo(_: Option<&dyn DatasetRepository>) {}
+        fn accepts_job_repo(_: Option<&dyn DatasetJobRepository>) {}
+        accepts_dataset_repo(None);
+        accepts_job_repo(None);
+    }
+}

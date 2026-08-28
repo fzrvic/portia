@@ -1,7 +1,8 @@
 use super::super::{
     error::{invalid, mcp_error, structured},
     types::{
-        CancelDbtMaterializationInput, CreateDbtProjectInput, DbtModelInput, DeleteDbtModelInput,
+        CancelDbtMaterializationInput, CreateDbtProjectInput, DbtMaterializationRunResult,
+        DbtModelInput, DbtModelResult, DbtProjectResult, DeleteDbtModelInput,
         DeleteDbtProjectInput, GetDbtMaterializationInput, StartDbtMaterializationInput,
         UpdateDbtProjectInput,
     },
@@ -9,7 +10,7 @@ use super::super::{
 };
 use crate::{
     application::dbt::DbtProjectApplicationService,
-    domain::transformation::{DbtTestDefinition, ModelDefinition},
+    domain::dbt::{DbtTestDefinition, ModelDefinition},
 };
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use uuid::Uuid;
@@ -45,25 +46,25 @@ impl McpServer {
             .cancel(run.id, "dbt materialization cancelled by MCP request")
             .await
             .map_err(|error| mcp_error(error.to_string()))?;
-        structured(
+        structured(DbtMaterializationRunResult::from(
             self.state
                 .dbt_materialization_repo
                 .find(input.workspace_id, run.id)
                 .await
                 .map_err(|error| mcp_error(error.to_string()))?
                 .ok_or_else(|| invalid("dbt materialization run not found"))?,
-        )
+        ))
     }
     pub(super) async fn create_dbt_project_impl(
         &self,
         Parameters(input): Parameters<CreateDbtProjectInput>,
     ) -> Result<CallToolResult, McpError> {
-        structured(
+        structured(DbtProjectResult::from(
             service(self)
                 .create_project(input.workspace_id, input.name, input.description)
                 .await
                 .map_err(mcp_error)?,
-        )
+        ))
     }
     pub(super) async fn create_dbt_model_impl(
         &self,
@@ -85,12 +86,12 @@ impl McpServer {
                 .collect(),
         )
         .map_err(invalid)?;
-        structured(
+        structured(DbtModelResult::from(
             service(self)
                 .create_model(input.workspace_id, input.project_id, definition)
                 .await
                 .map_err(mcp_error)?,
-        )
+        ))
     }
     pub(super) async fn delete_dbt_project_impl(
         &self,
@@ -139,7 +140,7 @@ impl McpServer {
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("dbt project not found"))?;
-        structured(project)
+        structured(DbtProjectResult::from(project))
     }
     pub(super) async fn update_dbt_model_impl(
         &self,
@@ -169,7 +170,7 @@ impl McpServer {
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("dbt model not found"))?;
-        structured(model)
+        structured(DbtModelResult::from(model))
     }
     pub(super) async fn delete_dbt_model_impl(
         &self,
@@ -256,7 +257,7 @@ impl McpServer {
                 "Unable to start dbt materialization: {error}"
             )));
         }
-        structured(run)
+        structured(DbtMaterializationRunResult::from(run))
     }
 
     pub(super) async fn get_dbt_materialization_impl(
@@ -270,6 +271,6 @@ impl McpServer {
             .await
             .map_err(|error| mcp_error(error.to_string()))?
             .ok_or_else(|| invalid("dbt materialization run not found"))?;
-        structured(run)
+        structured(DbtMaterializationRunResult::from(run))
     }
 }

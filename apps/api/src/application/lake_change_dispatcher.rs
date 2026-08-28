@@ -4,9 +4,11 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::{
-    application::ports::workspace_lake_refresh::WorkspaceLakeRefreshStarter,
+    application::ports::{
+        lake_change_outbox::LakeChangeOutboxRepository,
+        workspace_lake_refresh::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
+    },
     domain::lake_refresh_scope::{LakeChange, LakeRefreshScope},
-    repositories::{LakeChangeOutboxRepository, WorkspaceLakeRefreshRepository},
     workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
 
@@ -105,33 +107,33 @@ impl LakeChangeDispatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repositories::{LakeChangeOutboxEvent, WorkspaceLakeRefreshJob};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::application::ports::{
+        lake_change_outbox::LakeChangeOutboxEvent, workspace_lake_refresh::WorkspaceLakeRefreshJob,
+    };
 
     struct EmptyOutbox;
 
     #[async_trait::async_trait]
     impl LakeChangeOutboxRepository for EmptyOutbox {
-        async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, sqlx::Error> {
+        async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, String> {
             Ok(Vec::new())
         }
 
-        async fn claim_workspace(
-            &self,
-            _: Uuid,
-        ) -> Result<Vec<LakeChangeOutboxEvent>, sqlx::Error> {
+        async fn claim_workspace(&self, _: Uuid) -> Result<Vec<LakeChangeOutboxEvent>, String> {
             panic!("an empty outbox must not be claimed")
         }
 
-        async fn release(&self, _: &[Uuid]) -> Result<(), sqlx::Error> {
+        async fn release(&self, _: &[Uuid]) -> Result<(), String> {
             Ok(())
         }
 
-        async fn acknowledge(&self, _: &[Uuid]) -> Result<(), sqlx::Error> {
+        async fn acknowledge(&self, _: &[Uuid]) -> Result<(), String> {
             Ok(())
         }
 
-        async fn max_revision(&self, _: &[Uuid]) -> Result<i64, sqlx::Error> {
+        async fn max_revision(&self, _: &[Uuid]) -> Result<i64, String> {
             Ok(0)
         }
     }
@@ -143,7 +145,7 @@ mod tests {
         async fn active_for_workspace(
             &self,
             _: Uuid,
-        ) -> Result<Option<WorkspaceLakeRefreshJob>, sqlx::Error> {
+        ) -> Result<Option<WorkspaceLakeRefreshJob>, String> {
             panic!("no workspace should be inspected")
         }
 
@@ -152,35 +154,33 @@ mod tests {
             _: Uuid,
             _: Uuid,
             _: &str,
-        ) -> Result<WorkspaceLakeRefreshJob, sqlx::Error> {
+        ) -> Result<WorkspaceLakeRefreshJob, String> {
             panic!("no refresh job should be created")
         }
 
-        async fn start(&self, _: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, sqlx::Error> {
+        async fn start(&self, _: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, String> {
             Ok(None)
         }
 
-        async fn complete(&self, _: Uuid) -> Result<(), sqlx::Error> {
+        async fn complete(&self, _: Uuid) -> Result<(), String> {
             Ok(())
         }
 
-        async fn fail(&self, _: Uuid, _: &str) -> Result<(), sqlx::Error> {
+        async fn fail(&self, _: Uuid, _: &str) -> Result<(), String> {
             Ok(())
         }
 
-        async fn record_applied_revision(
-            &self,
-            _: Uuid,
-            _: &[Uuid],
-            _: i64,
-        ) -> Result<(), sqlx::Error> {
+        async fn record_applied_revision(&self, _: Uuid, _: &[Uuid], _: i64) -> Result<(), String> {
             Ok(())
         }
 
         async fn list_applied_revisions(
             &self,
             _: Uuid,
-        ) -> Result<Vec<crate::repositories::EnvironmentLakeRefreshState>, sqlx::Error> {
+        ) -> Result<
+            Vec<crate::application::ports::workspace_lake_refresh::EnvironmentLakeRefreshState>,
+            String,
+        > {
             Ok(Vec::new())
         }
     }
@@ -215,27 +215,24 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LakeChangeOutboxRepository for PendingWorkspaceOutbox {
-        async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, sqlx::Error> {
+        async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, String> {
             Ok(vec![self.workspace_id])
         }
 
-        async fn claim_workspace(
-            &self,
-            _: Uuid,
-        ) -> Result<Vec<LakeChangeOutboxEvent>, sqlx::Error> {
+        async fn claim_workspace(&self, _: Uuid) -> Result<Vec<LakeChangeOutboxEvent>, String> {
             self.claims.fetch_add(1, Ordering::SeqCst);
             Ok(Vec::new())
         }
 
-        async fn release(&self, _: &[Uuid]) -> Result<(), sqlx::Error> {
+        async fn release(&self, _: &[Uuid]) -> Result<(), String> {
             Ok(())
         }
 
-        async fn acknowledge(&self, _: &[Uuid]) -> Result<(), sqlx::Error> {
+        async fn acknowledge(&self, _: &[Uuid]) -> Result<(), String> {
             Ok(())
         }
 
-        async fn max_revision(&self, _: &[Uuid]) -> Result<i64, sqlx::Error> {
+        async fn max_revision(&self, _: &[Uuid]) -> Result<i64, String> {
             Ok(0)
         }
     }
@@ -247,7 +244,7 @@ mod tests {
         async fn active_for_workspace(
             &self,
             workspace_id: Uuid,
-        ) -> Result<Option<WorkspaceLakeRefreshJob>, sqlx::Error> {
+        ) -> Result<Option<WorkspaceLakeRefreshJob>, String> {
             Ok(Some(WorkspaceLakeRefreshJob {
                 id: Uuid::new_v4(),
                 workspace_id,
@@ -265,35 +262,33 @@ mod tests {
             _: Uuid,
             _: Uuid,
             _: &str,
-        ) -> Result<WorkspaceLakeRefreshJob, sqlx::Error> {
+        ) -> Result<WorkspaceLakeRefreshJob, String> {
             panic!("an active refresh must not create another job")
         }
 
-        async fn start(&self, _: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, sqlx::Error> {
+        async fn start(&self, _: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, String> {
             Ok(None)
         }
 
-        async fn complete(&self, _: Uuid) -> Result<(), sqlx::Error> {
+        async fn complete(&self, _: Uuid) -> Result<(), String> {
             Ok(())
         }
 
-        async fn fail(&self, _: Uuid, _: &str) -> Result<(), sqlx::Error> {
+        async fn fail(&self, _: Uuid, _: &str) -> Result<(), String> {
             Ok(())
         }
 
-        async fn record_applied_revision(
-            &self,
-            _: Uuid,
-            _: &[Uuid],
-            _: i64,
-        ) -> Result<(), sqlx::Error> {
+        async fn record_applied_revision(&self, _: Uuid, _: &[Uuid], _: i64) -> Result<(), String> {
             Ok(())
         }
 
         async fn list_applied_revisions(
             &self,
             _: Uuid,
-        ) -> Result<Vec<crate::repositories::EnvironmentLakeRefreshState>, sqlx::Error> {
+        ) -> Result<
+            Vec<crate::application::ports::workspace_lake_refresh::EnvironmentLakeRefreshState>,
+            String,
+        > {
             Ok(Vec::new())
         }
     }

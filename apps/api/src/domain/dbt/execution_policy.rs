@@ -49,18 +49,19 @@ fn validate_expression(expression: &str) -> Result<(), String> {
         return Err("dbt template expression must be a macro call".to_string());
     }
     if SAFE_BUILTINS.contains(&name) {
-        return Ok(());
+        Ok(())
+    } else if name == "config" {
+        validate_materialization_config(expression)
+    } else {
+        let Some((package, macro_name)) = name.split_once('.') else {
+            return Err("only approved dbt package macros are allowed".to_string());
+        };
+        if APPROVED_PACKAGES.contains(&package) && is_identifier(macro_name) {
+            Ok(())
+        } else {
+            Err("dbt package macro is not approved".to_string())
+        }
     }
-    if name == "config" {
-        return validate_materialization_config(expression);
-    }
-    let Some((package, macro_name)) = name.split_once('.') else {
-        return Err("only approved dbt package macros are allowed".to_string());
-    };
-    if APPROVED_PACKAGES.contains(&package) && is_identifier(macro_name) {
-        return Ok(());
-    }
-    Err("dbt package macro is not approved".to_string())
 }
 
 fn validate_materialization_config(expression: &str) -> Result<(), String> {

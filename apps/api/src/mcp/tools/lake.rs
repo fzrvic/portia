@@ -25,7 +25,7 @@ impl McpServer {
             .raw_repo
             .get_raw_files_by_ids(p.workspace_id, &p.raw_file_ids)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?;
+            .map_err(mcp_error)?;
         if files.len() != p.raw_file_ids.len() {
             return Err(invalid("A selected Raw file was not found"));
         }
@@ -54,7 +54,7 @@ impl McpServer {
                 names,
             )
             .await
-            .map_err(|e| mcp_error(e.to_string()))?;
+            .map_err(mcp_error)?;
         self.state
             .temporal
             .start_lake_ingestion(crate::workflows::lake_ingestion::LakeIngestionInput {
@@ -75,7 +75,7 @@ impl McpServer {
             .lake_repo
             .find_lake_table(p.workspace_id, p.id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Lake table not found"))?;
         if !p.confirm || item.name != p.expected_name {
             return Err(invalid(
@@ -86,7 +86,7 @@ impl McpServer {
             .lake_repo
             .delete_lake_table(p.workspace_id, p.id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .map_err(invalid)?;
         let name = item.name;
         tokio::task::spawn_blocking(move || lake::drop_lake_table(p.workspace_id, &name))

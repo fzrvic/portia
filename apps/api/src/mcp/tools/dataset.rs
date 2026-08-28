@@ -36,7 +36,7 @@ impl McpServer {
             .dataset_repo
             .find(p.workspace_id, p.dataset_id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Dataset not found"))?;
         let (_, job) = crate::routes::start_reconciliation(
             &self.state,
@@ -61,7 +61,7 @@ impl McpServer {
             .dataset_repo
             .find(p.workspace_id, p.id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Dataset not found"))?;
         if !p.confirm || dataset.name != p.expected_name {
             return Err(invalid(

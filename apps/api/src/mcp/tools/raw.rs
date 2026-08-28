@@ -116,7 +116,7 @@ impl McpServer {
             .raw_repo
             .find_raw_asset(p.workspace_id, p.id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Raw asset not found"))?;
         if !p.confirm || item.name != p.expected_name {
             return Err(invalid(
@@ -127,7 +127,7 @@ impl McpServer {
             .raw_repo
             .delete_raw_asset(p.workspace_id, p.id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .map_err(invalid)?;
         raw::delete_asset(p.id).await.map_err(mcp_error)?;
         structured(json!({"deleted": true, "rawAssetId": p.id}))

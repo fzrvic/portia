@@ -233,6 +233,22 @@ pub async fn get_object(key: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+pub async fn delete_object(key: &str) -> Result<(), String> {
+    let config = S3Config::from_env()?;
+    let response = bucket(&config)?
+        .delete_object(key)
+        .await
+        .map_err(|error| error.to_string())?;
+    if (200..300).contains(&response.status_code()) || response.status_code() == 404 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Unable to delete S3 object: HTTP {}",
+            response.status_code()
+        ))
+    }
+}
+
 fn files_in(directory: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     collect_files(directory, &mut files)?;
@@ -253,4 +269,24 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), Strin
 
 fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct S3ObjectStore;
+
+impl S3ObjectStore {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::object_store::ObjectStore for S3ObjectStore {
+    async fn delete_prefix(&self, prefix: &str) -> Result<(), String> {
+        delete_prefix(prefix).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        delete_object(key).await
+    }
 }

@@ -2,7 +2,7 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
-use super::dbt_execution_policy::validate_model_template;
+use super::execution_policy::validate_model_template;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelDefinition {

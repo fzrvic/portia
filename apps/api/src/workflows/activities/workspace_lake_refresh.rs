@@ -9,10 +9,16 @@ use tracing::{error, info};
 
 use super::{activity_error, JobActivities};
 use crate::{
+    application::ports::{
+        dataset::DatasetRepository, environment::EnvironmentRepository, lake::LakeRepository,
+        lake_change_outbox::LakeChangeOutboxRepository,
+        workspace_lake_refresh::WorkspaceLakeRefreshRepository,
+    },
     domain::lake_refresh_scope::LakeRefreshScope,
-    repositories::{
-        DatasetRepository, EnvironmentRepository, LakeChangeOutboxRepository, LakeRepository,
-        WorkspaceLakeRefreshRepository,
+    infrastructure::postgres::{
+        PostgresDatasetRepository, PostgresEnvironmentRepository,
+        PostgresLakeChangeOutboxRepository, PostgresLakeRepository,
+        PostgresWorkspaceLakeRefreshRepository,
     },
     workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
@@ -22,8 +28,7 @@ pub(super) async fn run(
     ctx: ActivityContext,
     input: WorkspaceLakeRefreshInput,
 ) -> Result<(), ActivityError> {
-    let jobs =
-        crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(activities.pool.clone());
+    let jobs = PostgresWorkspaceLakeRefreshRepository::new(activities.pool.clone());
     if jobs
         .start(input.job_id)
         .await
@@ -55,11 +60,11 @@ pub(super) async fn run(
         if ctx.is_cancelled() {
             return Err(ActivityError::cancelled());
         }
-        let datasets = crate::repositories::PostgresDatasetRepository::new(activities.pool.clone())
+        let datasets = PostgresDatasetRepository::new(activities.pool.clone())
             .list(input.workspace_id)
             .await
             .map_err(activity_error)?;
-        let tables = crate::repositories::PostgresLakeRepository::new(activities.pool.clone())
+        let tables = PostgresLakeRepository::new(activities.pool.clone())
             .list_lake_tables(input.workspace_id)
             .await
             .map_err(activity_error)?;
@@ -85,7 +90,7 @@ pub(super) async fn run(
                 }
             }
         }
-        let environments = crate::repositories::PostgresEnvironmentRepository::new(activities.pool.clone())
+        let environments = PostgresEnvironmentRepository::new(activities.pool.clone())
             .list(input.workspace_id)
             .await
             .map_err(activity_error)?;
@@ -132,7 +137,7 @@ pub(super) async fn run(
                 .expect("refresh backup lock poisoned")
                 .push((stable, if backup.exists() { Some(backup) } else { None }));
         }
-        let outbox = crate::repositories::PostgresLakeChangeOutboxRepository::new(activities.pool.clone());
+        let outbox = PostgresLakeChangeOutboxRepository::new(activities.pool.clone());
         let lake_revision = outbox.max_revision(&input.event_ids).await.map_err(activity_error)?;
         jobs.record_applied_revision(input.job_id, &environment_ids, lake_revision)
             .await

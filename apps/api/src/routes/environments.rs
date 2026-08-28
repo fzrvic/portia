@@ -17,7 +17,7 @@ use crate::{
     AppState,
 };
 
-use super::{internal_error, service_error, ApiResult};
+use super::{internal_error, internal_error_string, service_error, ApiResult};
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -41,7 +41,7 @@ pub async fn list(
         .list(workspace_id)
         .await
         .map(Json)
-        .map_err(internal_error)
+        .map_err(internal_error_string)
 }
 
 pub async fn create(
@@ -51,7 +51,14 @@ pub async fn create(
 ) -> ApiResult<Json<DataEnvironment>> {
     state
         .environment_repo
-        .create(workspace_id, payload)
+        .create(
+            workspace_id,
+            crate::application::ports::environment::CreateEnvironmentInput {
+                name: payload.name,
+                provider_type: payload.provider_type,
+                config: payload.config,
+            },
+        )
         .await
         .map(Json)
         .map_err(service_error)
@@ -142,7 +149,7 @@ async fn find(
         .environment_repo
         .find(workspace_id, environment_id)
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .ok_or((
             StatusCode::NOT_FOUND,
             "Data Environment not found".to_string(),

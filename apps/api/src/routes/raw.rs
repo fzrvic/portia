@@ -13,7 +13,7 @@ use crate::{
     infrastructure::storage::raw,
     models::{CreateKaggleImportReq, KaggleSearchResult},
     repositories::*,
-    routes::{bad, bad_request, internal, io, kaggle_error, service, ApiResult},
+    routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
     AppState,
 };
 
@@ -53,7 +53,7 @@ pub async fn list_raw(
         .list_assets(workspace_id)
         .await
         .map(Json)
-        .map_err(internal)
+        .map_err(internal_error_string)
 }
 
 pub async fn raw_files(
@@ -66,7 +66,7 @@ pub async fn raw_files(
         .list_files(asset_id)
         .await
         .map(Json)
-        .map_err(internal)
+        .map_err(internal_error_string)
 }
 
 pub async fn upload_raw(
@@ -153,7 +153,7 @@ pub async fn upload_raw(
             files,
         )
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
     raw::upload_asset(asset_id).await.map_err(service)?;
     tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
         .await
@@ -171,7 +171,7 @@ pub async fn delete_raw(
         .raw_repo
         .delete_raw_asset(workspace_id, asset_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
     raw::delete_asset(asset_id).await.map_err(service)?;
 
@@ -192,7 +192,7 @@ async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> A
         .raw_repo
         .find_raw_asset(workspace_id, asset_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "Raw asset not found".to_string()))
 }
 
@@ -278,7 +278,7 @@ pub async fn create_kaggle_import(
             .kaggle_imports
             .fail(job.id, &error.to_string())
             .await
-            .map_err(internal)?;
+            .map_err(internal_error_string)?;
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start Kaggle import: {error}"),
@@ -296,7 +296,7 @@ pub async fn get_kaggle_import(
         .kaggle_imports
         .get(workspace_id, job_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((
             StatusCode::NOT_FOUND,
             "Kaggle import job not found".to_string(),
@@ -352,7 +352,7 @@ pub async fn create_google_drive_import(
             .google_drive_imports
             .fail(job.id, &error.to_string())
             .await
-            .map_err(internal)?;
+            .map_err(internal_error_string)?;
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start Google Drive import: {error}"),
@@ -370,7 +370,7 @@ pub async fn get_google_drive_import(
         .google_drive_imports
         .get(workspace_id, job_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((
             StatusCode::NOT_FOUND,
             "Google Drive import job not found".to_string(),

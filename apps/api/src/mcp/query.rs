@@ -4,7 +4,7 @@ use rmcp::{model::CallToolResult, ErrorData as McpError};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::repositories::QueryExecutionRepository;
+use crate::application::ports::query_execution::QueryExecutionRepository;
 
 use super::{
     error::{invalid, mcp_error},
@@ -82,7 +82,7 @@ pub(super) async fn submit(
 }
 
 fn map_repository_result(
-    result: Result<Option<(String, Option<Value>, Option<String>)>, sqlx::Error>,
+    result: Result<Option<(String, Option<Value>, Option<String>)>, String>,
 ) -> Result<QueryStatus, McpError> {
     match result {
         Ok(Some((status, result, _))) if status == "COMPLETED" => {
@@ -93,7 +93,7 @@ fn map_repository_result(
         }
         Ok(Some((status, _, _))) => Ok(QueryStatus::Pending(status)),
         Ok(None) => Err(mcp_error("Query execution disappeared")),
-        Err(error) => Err(mcp_error(error.to_string())),
+        Err(error) => Err(mcp_error(error)),
     }
 }
 
@@ -199,6 +199,6 @@ mod tests {
 
     #[test]
     fn repository_failure_is_an_error() {
-        assert!(map_repository_result(Err(sqlx::Error::RowNotFound)).is_err());
+        assert!(map_repository_result(Err("repository error".to_string())).is_err());
     }
 }

@@ -94,7 +94,7 @@ pub(super) async fn read(
                 .workspace_repo
                 .list()
                 .await
-                .map_err(|e| mcp_error(e.to_string()))?,
+                .map_err(mcp_error)?,
         )
         .map_err(|e| mcp_error(e.to_string()))?
     } else if parts.first() == Some(&"workspaces") && parts.len() >= 2 {
@@ -107,7 +107,7 @@ pub(super) async fn read(
                     .workspace_repo
                     .details(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(mcp_error)?
                     .ok_or_else(|| invalid("Workspace not found"))?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
@@ -117,7 +117,7 @@ pub(super) async fn read(
                     .environment_repo
                     .list(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
+                    .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "environments", env_id, "schema"] => {
@@ -128,7 +128,7 @@ pub(super) async fn read(
                     .environment_repo
                     .find(workspace_id, env_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(mcp_error)?
                     .ok_or_else(|| invalid("Environment not found"))?;
                 let path = environment
                     .config
@@ -151,7 +151,7 @@ pub(super) async fn read(
                     .raw_repo
                     .list_assets(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
+                    .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "raw", asset_id, "files"] => {
@@ -162,7 +162,7 @@ pub(super) async fn read(
                     .raw_repo
                     .find_raw_asset(workspace_id, asset_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(mcp_error)?
                     .ok_or_else(|| invalid("Raw asset not found"))?;
                 serde_json::to_value(
                     server
@@ -170,7 +170,7 @@ pub(super) async fn read(
                         .raw_repo
                         .list_files(asset_id)
                         .await
-                        .map_err(|e| mcp_error(e.to_string()))?,
+                        .map_err(mcp_error)?,
                 )
                 .map_err(|e| mcp_error(e.to_string()))?
             }
@@ -180,7 +180,7 @@ pub(super) async fn read(
                     .lake_repo
                     .list_lake_tables(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
+                    .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "lake", table_id, "origin"] => serde_json::to_value(
@@ -192,7 +192,7 @@ pub(super) async fn read(
                         Uuid::parse_str(table_id).map_err(|_| invalid("Invalid Lake table ID"))?,
                     )
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(mcp_error)?
                     .ok_or_else(|| invalid("Lake table origin not found"))?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
@@ -211,20 +211,22 @@ pub(super) async fn read(
                     .dataset_repo
                     .list(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
+                    .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
-            ["workspaces", _, "dbt", "projects"] => serde_json::to_value(
-                server
+            ["workspaces", _, "dbt", "projects"] => {
+                let projects = server
                     .state
                     .dbt_project_repo
                     .list_projects(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
-            )
-            .map_err(|e| mcp_error(e.to_string()))?,
-            ["workspaces", _, "dbt", "projects", project_id, "models"] => serde_json::to_value(
-                server
+                    .map_err(|e| mcp_error(e.to_string()))?;
+                let results: Vec<super::types::DbtProjectResult> =
+                    projects.into_iter().map(Into::into).collect();
+                serde_json::to_value(results).map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "dbt", "projects", project_id, "models"] => {
+                let models = server
                     .state
                     .dbt_project_repo
                     .list_models(
@@ -233,29 +235,29 @@ pub(super) async fn read(
                             .map_err(|_| invalid("Invalid dbt project ID"))?,
                     )
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
-            )
-            .map_err(|e| mcp_error(e.to_string()))?,
-            ["workspaces", _, "dbt", "projects", project_id, "models", model_id] => {
-                serde_json::to_value(
-                    server
-                        .state
-                        .dbt_project_repo
-                        .find_model(
-                            workspace_id,
-                            Uuid::parse_str(project_id)
-                                .map_err(|_| invalid("Invalid dbt project ID"))?,
-                            Uuid::parse_str(model_id)
-                                .map_err(|_| invalid("Invalid dbt model ID"))?,
-                        )
-                        .await
-                        .map_err(|e| mcp_error(e.to_string()))?
-                        .ok_or_else(|| invalid("dbt model not found"))?,
-                )
-                .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(|e| mcp_error(e.to_string()))?;
+                let results: Vec<super::types::DbtModelResult> =
+                    models.into_iter().map(Into::into).collect();
+                serde_json::to_value(results).map_err(|e| mcp_error(e.to_string()))?
             }
-            ["workspaces", _, "dbt", "projects", project_id, "revisions"] => serde_json::to_value(
-                server
+            ["workspaces", _, "dbt", "projects", project_id, "models", model_id] => {
+                let model = server
+                    .state
+                    .dbt_project_repo
+                    .find_model(
+                        workspace_id,
+                        Uuid::parse_str(project_id)
+                            .map_err(|_| invalid("Invalid dbt project ID"))?,
+                        Uuid::parse_str(model_id).map_err(|_| invalid("Invalid dbt model ID"))?,
+                    )
+                    .await
+                    .map_err(|e| mcp_error(e.to_string()))?
+                    .ok_or_else(|| invalid("dbt model not found"))?;
+                let result = super::types::DbtModelResult::from(model);
+                serde_json::to_value(result).map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "dbt", "projects", project_id, "revisions"] => {
+                let revisions = server
                     .state
                     .dbt_project_repo
                     .list_revisions(
@@ -264,20 +266,24 @@ pub(super) async fn read(
                             .map_err(|_| invalid("Invalid dbt project ID"))?,
                     )
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
-            )
-            .map_err(|e| mcp_error(e.to_string()))?,
-            ["workspaces", _, "dbt", "materializations"] => serde_json::to_value(
-                server
+                    .map_err(|e| mcp_error(e.to_string()))?;
+                let results: Vec<super::types::DbtProjectRevisionResult> =
+                    revisions.into_iter().map(Into::into).collect();
+                serde_json::to_value(results).map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "dbt", "materializations"] => {
+                let runs = server
                     .state
                     .dbt_materialization_repo
                     .list(workspace_id)
                     .await
-                    .map_err(|e| mcp_error(e.to_string()))?,
-            )
-            .map_err(|e| mcp_error(e.to_string()))?,
-            ["workspaces", _, "dbt", "materializations", run_id] => serde_json::to_value(
-                server
+                    .map_err(|e| mcp_error(e.to_string()))?;
+                let results: Vec<super::types::DbtMaterializationRunResult> =
+                    runs.into_iter().map(Into::into).collect();
+                serde_json::to_value(results).map_err(|e| mcp_error(e.to_string()))?
+            }
+            ["workspaces", _, "dbt", "materializations", run_id] => {
+                let run = server
                     .state
                     .dbt_materialization_repo
                     .find(
@@ -287,9 +293,10 @@ pub(super) async fn read(
                     )
                     .await
                     .map_err(|e| mcp_error(e.to_string()))?
-                    .ok_or_else(|| invalid("dbt materialization run not found"))?,
-            )
-            .map_err(|e| mcp_error(e.to_string()))?,
+                    .ok_or_else(|| invalid("dbt materialization run not found"))?;
+                let result = super::types::DbtMaterializationRunResult::from(run);
+                serde_json::to_value(result).map_err(|e| mcp_error(e.to_string()))?
+            }
             ["workspaces", _, "executions"] => serde_json::to_value(
                 server
                     .state

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::domain::transformation::DbtTestDefinition;
+use crate::domain::dbt::DbtTestDefinition;
 use crate::repositories::*;
 
 #[derive(Debug, Deserialize)]

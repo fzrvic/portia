@@ -10,7 +10,7 @@ use super::{start_reconciliation, valid_name};
 use crate::{
     models::{CreateDatasetReq, UpdateDatasetReq},
     repositories::*,
-    routes::{internal, ApiResult},
+    routes::{internal_error_string, ApiResult},
     AppState,
 };
 
@@ -39,7 +39,7 @@ pub async fn list_datasets(
         .list(workspace_id)
         .await
         .map(Json)
-        .map_err(internal)
+        .map_err(internal_error_string)
 }
 
 pub async fn create_dataset(
@@ -52,7 +52,7 @@ pub async fn create_dataset(
         .dataset_repo
         .exists(workspace_id, &name)
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     if exists_in_repo {
         return Err((
@@ -81,7 +81,7 @@ pub async fn update_dataset(
         .dataset_repo
         .find(workspace_id, dataset_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?;
 
     start_reconciliation(
@@ -104,7 +104,7 @@ pub async fn delete_dataset(
         .dataset_repo
         .find(workspace_id, dataset_id)
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     if dataset.is_none() {
         return Err((StatusCode::NOT_FOUND, "Dataset not found".to_string()));
@@ -129,7 +129,7 @@ pub async fn get_dataset_reconciliation_job(
         .dataset_job_repo
         .get_dataset_reconciliation_job(workspace_id, job_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,

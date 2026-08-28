@@ -42,31 +42,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(std::io::Error::other)?;
     infrastructure::duckdb::reconciliation::remove_legacy_warehouse_files()?;
-    let workspace_repo =
-        Arc::new(learnsql_api::repositories::PostgresWorkspaceRepository::new(pool.clone()));
-    let environment_repo =
-        Arc::new(learnsql_api::repositories::PostgresEnvironmentRepository::new(pool.clone()));
-    let query_execution_repo =
-        Arc::new(learnsql_api::repositories::PostgresQueryExecutionRepository::new(pool.clone()));
-    let raw_repo = Arc::new(learnsql_api::repositories::PostgresRawRepository::new(
-        pool.clone(),
-    ));
-    let lake_repo = Arc::new(learnsql_api::repositories::PostgresLakeRepository::new(
-        pool.clone(),
-    ));
-    let dataset_repo = Arc::new(learnsql_api::repositories::PostgresDatasetRepository::new(
-        pool.clone(),
-    ));
-    let raw_job_repo = Arc::new(learnsql_api::repositories::PostgresRawJobRepository::new(
-        pool.clone(),
-    ));
-    let lake_job_repo = Arc::new(learnsql_api::repositories::PostgresLakeJobRepository::new(
-        pool.clone(),
-    ));
-    let dataset_job_repo =
-        Arc::new(learnsql_api::repositories::PostgresDatasetJobRepository::new(pool.clone()));
-    let google_drive_job_repo =
-        Arc::new(learnsql_api::repositories::PostgresGoogleDriveJobRepository::new(pool.clone()));
+    let workspace_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkspaceRepository::new(pool.clone()),
+    );
+    let environment_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresEnvironmentRepository::new(pool.clone()),
+    );
+    let query_execution_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresQueryExecutionRepository::new(pool.clone()),
+    );
+    let raw_repo =
+        Arc::new(learnsql_api::infrastructure::postgres::PostgresRawRepository::new(pool.clone()));
+    let lake_repo =
+        Arc::new(learnsql_api::infrastructure::postgres::PostgresLakeRepository::new(pool.clone()));
+    let dataset_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDatasetRepository::new(pool.clone()),
+    );
+    let raw_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresRawJobRepository::new(pool.clone()),
+    );
+    let lake_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresLakeJobRepository::new(pool.clone()),
+    );
+    let dataset_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresDatasetJobRepository::new(pool.clone()),
+    );
+    let google_drive_job_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(pool.clone()),
+    );
     let dbt_project_repo = Arc::new(
         learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
     );
@@ -77,8 +80,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.clone(),
         ),
     );
-    let lake_change_outbox_repo =
-        Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone()));
+    let lake_change_outbox_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresLakeChangeOutboxRepository::new(
+            pool.clone(),
+        ),
+    );
 
     environment_repo.provision_stable_databases().await?;
     let removed = environment_repo.reconcile_legacy_environments().await?;

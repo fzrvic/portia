@@ -5,8 +5,15 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    infrastructure::{duckdb::lake, storage::raw},
-    repositories::{LakeJobRepository, LakeRepository, RawRepository},
+    application::ports::{
+        lake::{LakeJobRepository, LakeRepository},
+        raw::RawRepository,
+    },
+    infrastructure::{
+        duckdb::lake,
+        postgres::{PostgresLakeJobRepository, PostgresLakeRepository, PostgresRawRepository},
+        storage::raw,
+    },
     workflows::lake_ingestion::LakeIngestionOutput,
 };
 
@@ -23,7 +30,7 @@ pub(super) async fn run(
     match run_inner(&activities, &ctx, job_id).await {
         Ok(output) => Ok(output),
         Err(error) => {
-            let repo = crate::repositories::PostgresLakeJobRepository::new(activities.pool.clone());
+            let repo = PostgresLakeJobRepository::new(activities.pool.clone());
             let _ = repo.fail_lake_import_job(job_id, &error).await;
             Err(activity_error(error))
         }
@@ -35,7 +42,7 @@ async fn run_inner(
     ctx: &ActivityContext,
     job_id: Uuid,
 ) -> Result<LakeIngestionOutput, String> {
-    let job_repo = crate::repositories::PostgresLakeJobRepository::new(activities.pool.clone());
+    let job_repo = PostgresLakeJobRepository::new(activities.pool.clone());
     let job = job_repo
         .start_lake_import_job(job_id)
         .await
@@ -61,7 +68,7 @@ async fn run_inner(
         serde_json::from_value(job.raw_file_ids).map_err(|e| e.to_string())?;
     let names: HashMap<Uuid, String> =
         serde_json::from_value(job.table_names).map_err(|e| e.to_string())?;
-    let raw_repo = crate::repositories::PostgresRawRepository::new(activities.pool.clone());
+    let raw_repo = PostgresRawRepository::new(activities.pool.clone());
     let files = raw_repo
         .get_raw_files_by_ids(job.workspace_id, &raw_file_ids)
         .await
@@ -91,7 +98,7 @@ async fn run_inner(
         .await
         .map_err(|e| e.to_string())??;
         for (name, row_count, schema_json, source_table_name) in imported {
-            let table = crate::repositories::PostgresLakeRepository::new(activities.pool.clone())
+            let table = PostgresLakeRepository::new(activities.pool.clone())
                 .register_raw_file_table(
                     job.workspace_id,
                     file.id,

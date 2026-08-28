@@ -1,10 +1,9 @@
 use chrono::{DateTime, Utc};
-use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
 
-#[derive(Debug, Clone, FromRow, serde::Serialize)]
+#[derive(Debug, Clone)]
 pub struct DbtMaterializationRun {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -74,7 +73,7 @@ pub trait DbtMaterializationRepository: Send + Sync {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
-    use serde_json::Value;
+    use uuid::Uuid;
 
     use super::{DbtMaterializationRepository, DbtMaterializationRun};
 
@@ -86,9 +85,10 @@ mod tests {
     }
 
     #[test]
-    fn materialization_run_preserves_its_serialized_contract() {
+    fn materialization_run_record_preserves_its_fields() {
+        let id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
         let run = DbtMaterializationRun {
-            id: "11111111-1111-1111-1111-111111111111".parse().unwrap(),
+            id,
             workspace_id: "22222222-2222-2222-2222-222222222222".parse().unwrap(),
             project_id: "33333333-3333-3333-3333-333333333333".parse().unwrap(),
             revision_id: "44444444-4444-4444-4444-444444444444".parse().unwrap(),
@@ -107,21 +107,8 @@ mod tests {
             artifacts_purged_at: None,
         };
 
-        let value = serde_json::to_value(run).unwrap();
-        let object = value.as_object().unwrap();
-
-        assert_eq!(object.len(), 17);
-        assert_eq!(
-            object.get("id"),
-            Some(&Value::String(
-                "11111111-1111-1111-1111-111111111111".to_string()
-            ))
-        );
-        assert_eq!(
-            object.get("created_at"),
-            Some(&Value::String("2026-08-28T12:00:00Z".to_string()))
-        );
-        assert_eq!(object.get("target_database_path"), Some(&Value::Null));
-        assert_eq!(object.get("artifacts_purged_at"), Some(&Value::Null));
+        assert_eq!(run.id, id);
+        assert_eq!(run.status, "COMPLETED");
+        assert_eq!(run.relation_name.as_deref(), Some("orders"));
     }
 }

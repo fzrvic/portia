@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{models::QueryResult, repositories::*, AppState};
 
-use super::{internal_error, ApiResult};
+use super::{internal_error, internal_error_string, ApiResult};
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -46,7 +46,7 @@ pub async fn list(
         .list(workspace_id)
         .await
         .map(Json)
-        .map_err(internal_error)
+        .map_err(internal_error_string)
 }
 
 pub async fn get(
@@ -57,7 +57,7 @@ pub async fn get(
         .query_execution_repo
         .get(workspace_id, job_id)
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "Query job not found".to_string()))?;
 
     Ok(Json(job))

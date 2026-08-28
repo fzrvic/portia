@@ -14,8 +14,10 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::{
+    application::ports::google_drive_job::{
+        GoogleDriveImportJobRecord as GoogleDriveImportJob, GoogleDriveJobRepository,
+    },
     infrastructure::storage::raw,
-    repositories::{GoogleDriveImportJob, GoogleDriveJobRepository, RawRepository},
 };
 
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
@@ -101,8 +103,10 @@ impl GoogleDriveImportManager {
             "imported_at": Utc::now(),
         });
 
-        let job_repo =
-            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+            self.pool.clone(),
+        );
+        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
         let job = job_repo
             .create_google_drive_import_job(
                 Uuid::new_v4(),
@@ -124,17 +128,21 @@ impl GoogleDriveImportManager {
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<GoogleDriveImportJob>, sqlx::Error> {
-        let job_repo =
-            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+    ) -> Result<Option<GoogleDriveImportJob>, String> {
+        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+            self.pool.clone(),
+        );
+        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
         job_repo
             .get_google_drive_import_job(workspace_id, job_id)
             .await
     }
 
-    pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
-        let job_repo =
-            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+    pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), String> {
+        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+            self.pool.clone(),
+        );
+        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
         job_repo.fail_google_drive_import_job(job_id, error).await
     }
 
@@ -146,8 +154,10 @@ impl GoogleDriveImportManager {
     }
 
     async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let job_repo =
-            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+            self.pool.clone(),
+        );
+        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
         let job = job_repo
             .start_google_drive_import_job(job_id)
             .await
@@ -164,7 +174,8 @@ impl GoogleDriveImportManager {
         let progress_callback = move |bytes_downloaded| {
             let pool = pool_for_progress.clone();
             tokio::spawn(async move {
-                let repo = crate::repositories::PostgresGoogleDriveJobRepository::new(pool);
+                let repo =
+                    crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(pool);
                 let _ = repo
                     .update_google_drive_import_progress(job_id, bytes_downloaded as i64)
                     .await;
@@ -216,7 +227,9 @@ impl GoogleDriveImportManager {
             source_metadata["archive"] = Value::Bool(true);
         }
 
-        let raw_repo = crate::repositories::PostgresRawRepository::new(self.pool.clone());
+        let raw_repo =
+            crate::infrastructure::postgres::PostgresRawRepository::new(self.pool.clone());
+        use crate::application::ports::raw::RawRepository;
         raw_repo
             .create_raw_asset(
                 raw_asset_id,
@@ -236,8 +249,9 @@ impl GoogleDriveImportManager {
             .await
             .map_err(|error| error.to_string())?;
 
-        let job_repo =
-            crate::repositories::PostgresGoogleDriveJobRepository::new(self.pool.clone());
+        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+            self.pool.clone(),
+        );
         job_repo
             .complete_google_drive_import_job(job.id, raw_asset_id, source_metadata)
             .await

@@ -12,7 +12,7 @@ use crate::{
     infrastructure::{duckdb::lake, storage::raw},
     models::CreateLakeImportReq,
     repositories::*,
-    routes::{internal, io, service, ApiResult},
+    routes::{internal_error_string, io, service, ApiResult},
     AppState,
 };
 
@@ -51,7 +51,7 @@ pub async fn list_lake(
         .list_lake_tables(workspace_id)
         .await
         .map(Json)
-        .map_err(internal)
+        .map_err(internal_error_string)
 }
 
 pub async fn import_lake(
@@ -69,7 +69,7 @@ pub async fn import_lake(
         .raw_repo
         .get_raw_files_by_ids(workspace_id, &payload.raw_file_ids)
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     if files.len() != payload.raw_file_ids.len() {
         return Err((
@@ -106,7 +106,7 @@ pub async fn import_lake(
             table_names,
         )
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     let input = crate::workflows::lake_ingestion::LakeIngestionInput {
         job_id,
@@ -117,7 +117,7 @@ pub async fn import_lake(
             .lake_job_repo
             .fail_lake_import_job(job_id, &error.to_string())
             .await
-            .map_err(internal)?;
+            .map_err(internal_error_string)?;
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start lake import: {error}"),
@@ -134,7 +134,7 @@ pub async fn get_lake_import(
         .lake_job_repo
         .get_lake_import_job(workspace_id, job_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,
@@ -151,7 +151,7 @@ pub async fn delete_lake(
         .lake_repo
         .delete_lake_table(workspace_id, table_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
 
     let path_name = table.name.clone();
@@ -171,7 +171,7 @@ pub async fn get_lake_origin(
         .lake_repo
         .find_lake_table_origin(workspace_id, table_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .map(Json)
         .ok_or((
             StatusCode::NOT_FOUND,
@@ -183,11 +183,11 @@ pub async fn get_refresh_state(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<EnvironmentLakeRefreshState>>> {
-    crate::repositories::PostgresWorkspaceLakeRefreshRepository::new(state.pool.clone())
+    crate::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(state.pool.clone())
         .list_applied_revisions(workspace_id)
         .await
         .map(Json)
-        .map_err(internal)
+        .map_err(internal_error_string)
 }
 
 pub async fn create_table_from_query(
@@ -203,7 +203,7 @@ pub async fn create_table_from_query(
         .lake_repo
         .get_completed_query_execution_info(workspace_id, payload.execution_id)
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     let (sql_query, status, purpose, environment_id) = execution.ok_or((
         StatusCode::NOT_FOUND,
@@ -223,7 +223,7 @@ pub async fn create_table_from_query(
         .environment_repo
         .find(workspace_id, environment_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((
             StatusCode::NOT_FOUND,
             "The query data environment no longer exists".to_string(),
@@ -244,7 +244,7 @@ pub async fn create_table_from_query(
                 .dataset_repo
                 .find(workspace_id, dataset_id)
                 .await
-                .map_err(internal)?
+                .map_err(internal_error_string)?
                 .ok_or((StatusCode::NOT_FOUND, "Dataset not found".to_string()))?,
         )
     } else {
@@ -255,7 +255,7 @@ pub async fn create_table_from_query(
         .lake_repo
         .lake_table_name_exists(workspace_id, &table_name)
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     if name_exists {
         return Err((
@@ -329,7 +329,7 @@ pub async fn create_table_from_query(
                 schema_json,
             )
             .await
-            .map_err(internal)?;
+            .map_err(internal_error_string)?;
         raw::upload_asset(asset_id).await.map_err(service)?;
         tokio::fs::remove_dir_all(&raw_dir).await.map_err(io)?;
         Ok(lake_table)
@@ -396,6 +396,6 @@ async fn find_lake(state: &AppState, workspace_id: Uuid, table_id: Uuid) -> ApiR
         .lake_repo
         .find_lake_table(workspace_id, table_id)
         .await
-        .map_err(internal)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "Lake table not found".to_string()))
 }

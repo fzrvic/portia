@@ -19,7 +19,7 @@ impl McpServer {
             .workspace_repo
             .create_for_default_user(&p.name, p.description.as_deref())
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| mcp_error("No default user found"))?;
         structured(item)
     }
@@ -33,7 +33,7 @@ impl McpServer {
             .workspace_repo
             .details(p.workspace_id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Workspace not found"))?;
         if !p.confirm || details.workspace.name != p.expected_name {
             return Err(invalid(
@@ -45,7 +45,7 @@ impl McpServer {
             .workspace_repo
             .delete(p.workspace_id)
             .await
-            .map_err(|e| mcp_error(e.to_string()))?
+            .map_err(mcp_error)?
             .ok_or_else(|| invalid("Workspace not found"))?;
         for asset_id in files.raw_asset_ids {
             raw::delete_asset(asset_id).await.map_err(mcp_error)?;

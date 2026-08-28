@@ -15,7 +15,7 @@ use crate::{
     AppState,
 };
 
-use super::{internal_error, ApiResult};
+use super::{internal_error_string, ApiResult};
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -29,13 +29,13 @@ pub async fn get_me(State(state): State<Arc<AppState>>) -> ApiResult<Json<serde_
         .workspace_repo
         .default_user()
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "No default user found".to_string()))?;
     let workspaces = state
         .workspace_repo
         .list_for_user(user.id)
         .await
-        .map_err(internal_error)?;
+        .map_err(internal_error_string)?;
     Ok(Json(serde_json::json!({
         "user": user,
         "workspaces": workspaces,
@@ -48,7 +48,7 @@ pub async fn list(State(state): State<Arc<AppState>>) -> ApiResult<Json<Vec<Work
         .list()
         .await
         .map(Json)
-        .map_err(internal_error)
+        .map_err(internal_error_string)
 }
 
 pub async fn create(
@@ -59,7 +59,7 @@ pub async fn create(
         .workspace_repo
         .create_for_default_user(&payload.name, payload.description.as_deref())
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "No default user found".to_string()))
 }
@@ -72,7 +72,7 @@ pub async fn details(
         .workspace_repo
         .details(id)
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))
 }
@@ -85,7 +85,7 @@ pub async fn delete(
         .workspace_repo
         .delete(id)
         .await
-        .map_err(internal_error)?
+        .map_err(internal_error_string)?
         .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
     for asset_id in files.raw_asset_ids {
         raw::delete_asset(asset_id)

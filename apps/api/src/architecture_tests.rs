@@ -1,0 +1,175 @@
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn collect_rs_files(dir: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        if dir.is_dir() {
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    files.extend(collect_rs_files(&path));
+                } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files
+    }
+
+    fn check_file_forbidden_tokens(
+        path: &Path,
+        forbidden_tokens: &[&str],
+    ) -> Vec<(usize, String, String)> {
+        let content = fs::read_to_string(path).unwrap();
+        let mut violations = Vec::new();
+        let mut in_test_module = false;
+
+        for (line_idx, line) in content.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("#[cfg(test)]") {
+                in_test_module = true;
+            }
+            if in_test_module {
+                continue;
+            }
+            // Check use statements or direct references outside comments
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                continue;
+            }
+            for &token in forbidden_tokens {
+                if trimmed.contains(token) {
+                    violations.push((line_idx + 1, token.to_string(), line.to_string()));
+                }
+            }
+        }
+        violations
+    }
+
+    #[test]
+    fn domain_layer_has_no_infrastructure_or_delivery_dependencies() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let domain_dir = manifest_dir.join("src/domain");
+        assert!(domain_dir.exists(), "src/domain directory must exist");
+
+        let files = collect_rs_files(&domain_dir);
+        assert!(!files.is_empty(), "src/domain must contain rust files");
+
+        let forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure",
+            "crate::repositories",
+            "crate::routes",
+            "crate::mcp",
+            "crate::storage",
+            "temporal_sdk",
+        ];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in domain layer -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Domain layer architecture violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn application_ports_have_no_infrastructure_or_framework_dependencies() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let ports_dir = manifest_dir.join("src/application/ports");
+        assert!(
+            ports_dir.exists(),
+            "src/application/ports directory must exist"
+        );
+
+        let files = collect_rs_files(&ports_dir);
+        assert!(
+            !files.is_empty(),
+            "src/application/ports must contain rust files"
+        );
+
+        let forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure",
+            "crate::repositories",
+            "crate::routes",
+            "crate::mcp",
+        ];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in application ports layer -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Application ports architecture violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn application_services_have_no_direct_infrastructure_or_framework_dependencies() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let app_dir = manifest_dir.join("src/application");
+        assert!(app_dir.exists(), "src/application directory must exist");
+
+        let files = collect_rs_files(&app_dir);
+        assert!(!files.is_empty(), "src/application must contain rust files");
+
+        let forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure::storage",
+            "crate::infrastructure::postgres",
+        ];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in application service layer -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Application service architecture violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+}

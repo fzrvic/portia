@@ -105,16 +105,19 @@ pub(super) async fn start_backend_task(
                                     TaskExit::Error(mcp_error("Dataset job not found"))
                                 })?,
                         ),
-                        "dbt-materialization" => serde_json::to_value(
-                            state
+                        "dbt-materialization" => {
+                            let run = state
                                 .dbt_materialization_repo
                                 .find(workspace_id, job_id)
                                 .await
                                 .map_err(|e| TaskExit::Error(mcp_error(e.to_string())))?
                                 .ok_or_else(|| {
                                     TaskExit::Error(mcp_error("dbt materialization run not found"))
-                                })?,
-                        ),
+                                })?;
+                            serde_json::to_value(super::types::DbtMaterializationRunResult::from(
+                                run,
+                            ))
+                        }
                         _ => return Err(TaskExit::Error(mcp_error("Unknown backend job kind"))),
                     }
                     .map_err(|e| TaskExit::Error(mcp_error(e.to_string())))?;

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Architecture boundary verifier for DDD layers.
+
+Asserts that:
+1. `src/domain/` does not import infrastructure, storage, temporal, routes, mcp, or framework crates (sqlx, axum, rmcp).
+2. `src/application/ports/` does not import infrastructure, repositories, routes, mcp, sqlx, axum, or rmcp.
+
+Run with: python3 apps/api/tests/verify_architecture_boundaries.py
+"""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+DOMAIN_DIR = ROOT / "apps/api/src/domain"
+PORTS_DIR = ROOT / "apps/api/src/application/ports"
+
+
+def find_violations(directory: Path, forbidden_tokens: list[str]) -> list[str]:
+    violations = []
+    for rs_file in sorted(directory.rglob("*.rs")):
+        lines = rs_file.read_text().splitlines()
+        in_test_module = False
+        for idx, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if stripped.startswith("#[cfg(test)]"):
+                in_test_module = True
+            if in_test_module:
+                continue
+            if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+                continue
+            for token in forbidden_tokens:
+                if token in stripped:
+                    violations.append(f"{rs_file.relative_to(ROOT)}:{idx}: forbidden token '{token}' in '{stripped}'")
+    return violations
+
+
+class ArchitectureBoundaryTests(unittest.TestCase):
+    def test_domain_layer_inward_dependencies(self):
+        forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure",
+            "crate::repositories",
+            "crate::routes",
+            "crate::mcp",
+            "crate::storage",
+            "temporal_sdk",
+        ]
+        violations = find_violations(DOMAIN_DIR, forbidden)
+        self.assertEqual(violations, [], f"Domain layer violations found:\n" + "\n".join(violations))
+
+    def test_application_ports_layer_inward_dependencies(self):
+        forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure",
+            "crate::repositories",
+            "crate::routes",
+            "crate::mcp",
+        ]
+        violations = find_violations(PORTS_DIR, forbidden)
+        self.assertEqual(violations, [], f"Application ports violations found:\n" + "\n".join(violations))
+
+    def test_application_services_inward_dependencies(self):
+        app_dir = ROOT / "apps/api/src/application"
+        forbidden = [
+            "sqlx",
+            "axum",
+            "rmcp",
+            "crate::infrastructure::storage",
+            "crate::infrastructure::postgres",
+        ]
+        violations = find_violations(app_dir, forbidden)
+        self.assertEqual(violations, [], f"Application service violations found:\n" + "\n".join(violations))
+
+
+if __name__ == "__main__":
+    unittest.main()
+

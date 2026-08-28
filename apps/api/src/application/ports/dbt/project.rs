@@ -1,11 +1,10 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
 
-#[derive(Debug, Clone, FromRow, serde::Serialize)]
+#[derive(Debug, Clone)]
 pub struct DbtProject {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -16,7 +15,7 @@ pub struct DbtProject {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, FromRow, serde::Serialize)]
+#[derive(Debug, Clone)]
 pub struct DbtProjectRevision {
     pub id: Uuid,
     pub project_id: Uuid,
@@ -28,7 +27,7 @@ pub struct DbtProjectRevision {
     pub storage_purged_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, FromRow, serde::Serialize)]
+#[derive(Debug, Clone)]
 pub struct DbtModel {
     pub id: Uuid,
     pub project_id: Uuid,
@@ -194,7 +193,7 @@ pub trait DbtProjectRepository: Send + Sync {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
-    use serde::Serialize;
+    use uuid::Uuid;
 
     use super::{DbtModel, DbtProject, DbtProjectRepository, DbtProjectRevision};
 
@@ -205,94 +204,53 @@ mod tests {
         accepts_repository(None);
     }
 
-    fn assert_serialized_fields(value: impl Serialize, expected: &[&str]) {
-        let value = serde_json::to_value(value).unwrap();
-        let object = value.as_object().unwrap();
-
-        assert_eq!(object.len(), expected.len());
-        for field in expected {
-            assert!(
-                object.contains_key(*field),
-                "missing serialized field {field}"
-            );
-        }
-    }
-
     #[test]
-    fn project_records_preserve_their_serialized_contracts() {
-        let project_id = "11111111-1111-1111-1111-111111111111".parse().unwrap();
-        let workspace_id = "22222222-2222-2222-2222-222222222222".parse().unwrap();
-        let revision_id = "33333333-3333-3333-3333-333333333333".parse().unwrap();
-        let model_id = "44444444-4444-4444-4444-444444444444".parse().unwrap();
+    fn project_records_preserve_their_field_contracts() {
+        let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
+        let workspace_id: Uuid = "22222222-2222-2222-2222-222222222222".parse().unwrap();
+        let revision_id: Uuid = "33333333-3333-3333-3333-333333333333".parse().unwrap();
+        let model_id: Uuid = "44444444-4444-4444-4444-444444444444".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        assert_serialized_fields(
-            DbtProject {
-                id: project_id,
-                workspace_id,
-                name: "analytics".to_string(),
-                description: None,
-                current_revision_id: Some(revision_id),
-                created_at: now,
-                updated_at: now,
-            },
-            &[
-                "id",
-                "workspace_id",
-                "name",
-                "description",
-                "current_revision_id",
-                "created_at",
-                "updated_at",
-            ],
-        );
-        assert_serialized_fields(
-            DbtProjectRevision {
-                id: revision_id,
-                project_id,
-                revision_number: 7,
-                storage_prefix: "dbt/projects/analytics/revisions/7".to_string(),
-                status: "PUBLISHED".to_string(),
-                created_at: now,
-                published_at: Some(now),
-                storage_purged_at: None,
-            },
-            &[
-                "id",
-                "project_id",
-                "revision_number",
-                "storage_prefix",
-                "status",
-                "created_at",
-                "published_at",
-                "storage_purged_at",
-            ],
-        );
-        assert_serialized_fields(
-            DbtModel {
-                id: model_id,
-                project_id,
-                revision_id: Some(revision_id),
-                name: "orders".to_string(),
-                path: "models/orders.sql".to_string(),
-                lake_table_name: "orders".to_string(),
-                enabled: true,
-                test_definitions: serde_json::json!([]),
-                created_at: now,
-                updated_at: now,
-            },
-            &[
-                "id",
-                "project_id",
-                "revision_id",
-                "name",
-                "path",
-                "lake_table_name",
-                "enabled",
-                "test_definitions",
-                "created_at",
-                "updated_at",
-            ],
-        );
+        let project = DbtProject {
+            id: project_id,
+            workspace_id,
+            name: "analytics".to_string(),
+            description: None,
+            current_revision_id: Some(revision_id),
+            created_at: now,
+            updated_at: now,
+        };
+        assert_eq!(project.id, project_id);
+        assert_eq!(project.name, "analytics");
+
+        let revision = DbtProjectRevision {
+            id: revision_id,
+            project_id,
+            revision_number: 7,
+            storage_prefix: "dbt/projects/analytics/revisions/7".to_string(),
+            status: "PUBLISHED".to_string(),
+            created_at: now,
+            published_at: Some(now),
+            storage_purged_at: None,
+        };
+        assert_eq!(revision.revision_number, 7);
+        assert_eq!(revision.status, "PUBLISHED");
+
+        let model = DbtModel {
+            id: model_id,
+            project_id,
+            revision_id: Some(revision_id),
+            name: "orders".to_string(),
+            path: "models/orders.sql".to_string(),
+            lake_table_name: "orders".to_string(),
+            enabled: true,
+            test_definitions: serde_json::json!([]),
+            created_at: now,
+            updated_at: now,
+        };
+        assert_eq!(model.name, "orders");
+        assert_eq!(model.path, "models/orders.sql");
+        assert!(model.enabled);
     }
 }

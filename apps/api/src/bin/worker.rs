@@ -54,9 +54,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(std::io::Error::other)?;
     let dispatcher = learnsql_api::application::lake_change_dispatcher::LakeChangeDispatcher::new(
-        Arc::new(learnsql_api::repositories::PostgresLakeChangeOutboxRepository::new(pool.clone())),
         Arc::new(
-            learnsql_api::repositories::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+            learnsql_api::infrastructure::postgres::PostgresLakeChangeOutboxRepository::new(
+                pool.clone(),
+            ),
+        ),
+        Arc::new(
+            learnsql_api::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
+                pool.clone(),
+            ),
         ),
         Arc::new(dispatcher_client),
     );
@@ -86,6 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
         ),
         learnsql_api::infrastructure::storage::dbt_project_store::configured_store(),
+        Arc::new(learnsql_api::infrastructure::storage::object_storage::S3ObjectStore::new()),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(retention_interval);

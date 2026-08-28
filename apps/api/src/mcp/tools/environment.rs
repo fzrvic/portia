@@ -1,7 +1,5 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 
-use crate::models::CreateEnvironmentReq;
-
 use super::super::{
     error::{invalid, mcp_error, structured},
     types::{CreateEnvironmentInput, ExecuteSqlInput},
@@ -18,7 +16,7 @@ impl McpServer {
             .environment_repo
             .create(
                 p.workspace_id,
-                CreateEnvironmentReq {
+                crate::application::ports::environment::CreateEnvironmentInput {
                     name: p.name,
                     provider_type: p.provider_type,
                     config: None,

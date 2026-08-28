@@ -74,7 +74,7 @@ pub async fn start_reconciliation(
             .lake_repo
             .verify_lake_tables_exist(workspace_id, &table_ids)
             .await
-            .map_err(internal)?;
+            .map_err(internal_error_string)?;
         if !exists {
             return Err((
                 StatusCode::BAD_REQUEST,
@@ -97,7 +97,7 @@ pub async fn start_reconciliation(
             workflow_id.clone(),
         )
         .await
-        .map_err(internal)?;
+        .map_err(internal_error_string)?;
 
     if let Err(error) = state
         .temporal
@@ -113,7 +113,7 @@ pub async fn start_reconciliation(
             .dataset_job_repo
             .fail_reconciliation_job(id, &error.to_string())
             .await
-            .map_err(internal);
+            .map_err(internal_error_string);
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start dataset reconciliation: {error}"),

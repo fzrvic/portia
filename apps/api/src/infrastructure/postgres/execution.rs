@@ -2,12 +2,17 @@ use sqlx::{postgres::PgListener, PgPool};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::repositories::{DataEnvironment, QueryExecution};
+use super::query_execution::QueryExecutionRow;
+use crate::application::ports::{
+    environment::DataEnvironmentRecord as DataEnvironment, query_execution::QueryExecutionRecord,
+};
+
+pub type QueryExecution = QueryExecutionRecord;
 
 #[derive(Clone)]
 pub struct JobManager {
     pool: PgPool,
-    events: broadcast::Sender<QueryExecution>,
+    events: broadcast::Sender<QueryExecutionRecord>,
 }
 
 pub enum SubmitError {
@@ -51,13 +56,14 @@ impl JobManager {
                     let Ok(job_id) = Uuid::parse_str(notification.payload()) else {
                         continue;
                     };
-                    if let Ok(Some(job)) = sqlx::query_as::<_, QueryExecution>(
+                    if let Ok(Some(row)) = sqlx::query_as::<_, QueryExecutionRow>(
                         "SELECT * FROM query_executions WHERE id=$1",
                     )
                     .bind(job_id)
                     .fetch_optional(&pool)
                     .await
                     {
+                        let job: QueryExecutionRecord = row.into();
                         if job.purpose == "EDITOR" {
                             let _ = events.send(job);
                         }
@@ -77,7 +83,7 @@ impl JobManager {
         environment: &DataEnvironment,
         sql_text: String,
         purpose: String,
-    ) -> Result<QueryExecution, SubmitError> {
+    ) -> Result<QueryExecutionRecord, SubmitError> {
         let db_path = environment
             .config
             .get("db_path")
@@ -87,7 +93,7 @@ impl JobManager {
                     "Environment database path is not configured".to_string(),
                 ))
             })?;
-        let job = sqlx::query_as::<_, QueryExecution>(
+        let row = sqlx::query_as::<_, QueryExecutionRow>(
             "INSERT INTO query_executions (workspace_id, environment_id, environment_provider, environment_db_path, sql_text, purpose, status) VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED') RETURNING *",
         )
         .bind(workspace_id)
@@ -99,11 +105,12 @@ impl JobManager {
         .fetch_one(&self.pool)
         .await
         .map_err(SubmitError::Database)?;
+        let job: QueryExecutionRecord = row.into();
         self.broadcast(&job);
         Ok(job)
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<QueryExecution> {
+    pub fn subscribe(&self) -> broadcast::Receiver<QueryExecutionRecord> {
         self.events.subscribe()
     }
 
@@ -111,21 +118,22 @@ impl JobManager {
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<QueryExecution>, sqlx::Error> {
-        let job = sqlx::query_as::<_, QueryExecution>(
+    ) -> Result<Option<QueryExecutionRecord>, sqlx::Error> {
+        let row = sqlx::query_as::<_, QueryExecutionRow>(
             "UPDATE query_executions SET cancel_requested = CASE WHEN status IN ('QUEUED', 'RUNNING') THEN TRUE ELSE cancel_requested END, status = CASE WHEN status = 'QUEUED' THEN 'CANCELLED' ELSE status END, completed_at = CASE WHEN status = 'QUEUED' THEN NOW() ELSE completed_at END, error_message = CASE WHEN status = 'QUEUED' THEN 'Query cancelled' ELSE error_message END WHERE id = $1 AND workspace_id = $2 RETURNING *",
         )
         .bind(job_id)
         .bind(workspace_id)
         .fetch_optional(&self.pool)
         .await?;
+        let job: Option<QueryExecutionRecord> = row.map(Into::into);
         if let Some(job) = &job {
             self.broadcast(job);
         }
         Ok(job)
     }
 
-    fn broadcast(&self, job: &QueryExecution) {
+    fn broadcast(&self, job: &QueryExecutionRecord) {
         if job.purpose == "EDITOR" {
             let _ = self.events.send(job.clone());
         }

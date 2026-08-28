@@ -1,3 +1,4 @@
+use crate::application::ports::raw::RawFileRecord as RawFile;
 pub use crate::domain::lake::{
     normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
 };
@@ -5,7 +6,6 @@ use crate::infrastructure::storage::{
     object_storage,
     raw::{raw_dir, ROOT},
 };
-use crate::repositories::RawFile;
 use duckdb::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};

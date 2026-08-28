@@ -4,7 +4,7 @@ use crate::{
         dbt::DbtProjectApplicationService,
         ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject},
     },
-    domain::transformation::ModelDefinition,
+    domain::dbt::ModelDefinition,
     models::{CreateDbtModelReq, CreateDbtProjectReq, UpdateDbtProjectReq},
     AppState,
 };
@@ -14,8 +14,112 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use serde_json::Value;
 use std::sync::Arc;
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DbtProjectResponse {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub current_revision_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<DbtProject> for DbtProjectResponse {
+    fn from(project: DbtProject) -> Self {
+        Self {
+            id: project.id,
+            workspace_id: project.workspace_id,
+            name: project.name,
+            description: project.description,
+            current_revision_id: project.current_revision_id,
+            created_at: project.created_at,
+            updated_at: project.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DbtModelResponse {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub revision_id: Option<Uuid>,
+    pub name: String,
+    pub path: String,
+    pub lake_table_name: String,
+    pub enabled: bool,
+    pub test_definitions: Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<DbtModel> for DbtModelResponse {
+    fn from(model: DbtModel) -> Self {
+        Self {
+            id: model.id,
+            project_id: model.project_id,
+            revision_id: model.revision_id,
+            name: model.name,
+            path: model.path,
+            lake_table_name: model.lake_table_name,
+            enabled: model.enabled,
+            test_definitions: model.test_definitions,
+            created_at: model.created_at,
+            updated_at: model.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DbtMaterializationRunResponse {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub project_id: Uuid,
+    pub revision_id: Uuid,
+    pub model_id: Uuid,
+    pub workflow_id: String,
+    pub status: String,
+    pub relation_name: Option<String>,
+    pub target_database_path: Option<String>,
+    pub manifest_key: Option<String>,
+    pub run_results_key: Option<String>,
+    pub logs_key: Option<String>,
+    pub error_message: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub artifacts_purged_at: Option<DateTime<Utc>>,
+}
+
+impl From<DbtMaterializationRun> for DbtMaterializationRunResponse {
+    fn from(run: DbtMaterializationRun) -> Self {
+        Self {
+            id: run.id,
+            workspace_id: run.workspace_id,
+            project_id: run.project_id,
+            revision_id: run.revision_id,
+            model_id: run.model_id,
+            workflow_id: run.workflow_id,
+            status: run.status,
+            relation_name: run.relation_name,
+            target_database_path: run.target_database_path,
+            manifest_key: run.manifest_key,
+            run_results_key: run.run_results_key,
+            logs_key: run.logs_key,
+            error_message: run.error_message,
+            created_at: run.created_at,
+            started_at: run.started_at,
+            completed_at: run.completed_at,
+            artifacts_purged_at: run.artifacts_purged_at,
+        }
+    }
+}
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -52,49 +156,53 @@ fn service(state: &AppState) -> DbtProjectApplicationService {
 async fn list_projects(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
-) -> ApiResult<Json<Vec<DbtProject>>> {
+) -> ApiResult<Json<Vec<DbtProjectResponse>>> {
     state
         .dbt_project_repo
         .list_projects(workspace_id)
         .await
-        .map(Json)
+        .map(|projects| Json(projects.into_iter().map(Into::into).collect()))
         .map_err(|error| internal_error_string(error.to_string()))
 }
+
 async fn create_project(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
     Json(request): Json<CreateDbtProjectReq>,
-) -> ApiResult<(StatusCode, Json<DbtProject>)> {
+) -> ApiResult<(StatusCode, Json<DbtProjectResponse>)> {
     service(&state)
         .create_project(workspace_id, request.name, request.description)
         .await
-        .map(|project| (StatusCode::CREATED, Json(project)))
+        .map(|project| (StatusCode::CREATED, Json(project.into())))
         .map_err(internal_error_string)
 }
+
 async fn get_project(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<DbtProject>> {
+) -> ApiResult<Json<DbtProjectResponse>> {
     state
         .dbt_project_repo
         .find_project(workspace_id, project_id)
         .await
         .map_err(|error| internal_error_string(error.to_string()))?
-        .map(Json)
+        .map(|project| Json(project.into()))
         .ok_or((StatusCode::NOT_FOUND, "dbt project not found".to_string()))
 }
+
 async fn update_project(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id)): Path<(Uuid, Uuid)>,
     Json(request): Json<UpdateDbtProjectReq>,
-) -> ApiResult<Json<DbtProject>> {
+) -> ApiResult<Json<DbtProjectResponse>> {
     service(&state)
         .update_project(workspace_id, project_id, request.name, request.description)
         .await
         .map_err(internal_error_string)?
-        .map(Json)
+        .map(|project| Json(project.into()))
         .ok_or((StatusCode::NOT_FOUND, "dbt project not found".to_string()))
 }
+
 async fn delete_project(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id)): Path<(Uuid, Uuid)>,
@@ -120,22 +228,24 @@ async fn delete_project(
         Err((StatusCode::NOT_FOUND, "dbt project not found".to_string()))
     }
 }
+
 async fn list_models(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<Vec<DbtModel>>> {
+) -> ApiResult<Json<Vec<DbtModelResponse>>> {
     state
         .dbt_project_repo
         .list_models(workspace_id, project_id)
         .await
-        .map(Json)
+        .map(|models| Json(models.into_iter().map(Into::into).collect()))
         .map_err(|error| internal_error_string(error.to_string()))
 }
+
 async fn create_model(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id)): Path<(Uuid, Uuid)>,
     Json(request): Json<CreateDbtModelReq>,
-) -> ApiResult<(StatusCode, Json<DbtModel>)> {
+) -> ApiResult<(StatusCode, Json<DbtModelResponse>)> {
     let definition = ModelDefinition::validate_with_tests(
         request.name,
         request.path,
@@ -147,21 +257,23 @@ async fn create_model(
     service(&state)
         .create_model(workspace_id, project_id, definition)
         .await
-        .map(|model| (StatusCode::CREATED, Json(model)))
+        .map(|model| (StatusCode::CREATED, Json(model.into())))
         .map_err(internal_error_string)
 }
+
 async fn get_model(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> ApiResult<Json<DbtModel>> {
+) -> ApiResult<Json<DbtModelResponse>> {
     state
         .dbt_project_repo
         .find_model(workspace_id, project_id, model_id)
         .await
         .map_err(|error| internal_error_string(error.to_string()))?
-        .map(Json)
+        .map(|model| Json(model.into()))
         .ok_or((StatusCode::NOT_FOUND, "dbt model not found".to_string()))
 }
+
 async fn delete_model(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
@@ -192,7 +304,7 @@ async fn update_model(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
     Json(request): Json<CreateDbtModelReq>,
-) -> ApiResult<Json<DbtModel>> {
+) -> ApiResult<Json<DbtModelResponse>> {
     let definition = ModelDefinition::validate_with_tests(
         request.name,
         request.path,
@@ -205,14 +317,14 @@ async fn update_model(
         .update_model(workspace_id, project_id, model_id, definition)
         .await
         .map_err(internal_error_string)?
-        .map(Json)
+        .map(|model| Json(model.into()))
         .ok_or((StatusCode::NOT_FOUND, "dbt model not found".to_string()))
 }
 
 async fn start_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> ApiResult<(StatusCode, Json<DbtMaterializationRun>)> {
+) -> ApiResult<(StatusCode, Json<DbtMaterializationRunResponse>)> {
     let model = state
         .dbt_project_repo
         .find_model(workspace_id, project_id, model_id)
@@ -258,19 +370,19 @@ async fn start_materialization(
             format!("Unable to start dbt materialization: {error}"),
         ));
     }
-    Ok((StatusCode::ACCEPTED, Json(run)))
+    Ok((StatusCode::ACCEPTED, Json(run.into())))
 }
 
 async fn get_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<DbtMaterializationRun>> {
+) -> ApiResult<Json<DbtMaterializationRunResponse>> {
     state
         .dbt_materialization_repo
         .find(workspace_id, run_id)
         .await
         .map_err(|error| internal_error_string(error.to_string()))?
-        .map(Json)
+        .map(|run| Json(run.into()))
         .ok_or((
             StatusCode::NOT_FOUND,
             "dbt materialization run not found".to_string(),
@@ -280,7 +392,7 @@ async fn get_materialization(
 async fn cancel_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<DbtMaterializationRun>> {
+) -> ApiResult<Json<DbtMaterializationRunResponse>> {
     let run = state
         .dbt_materialization_repo
         .find(workspace_id, run_id)
@@ -311,9 +423,116 @@ async fn cancel_materialization(
         .find(workspace_id, run_id)
         .await
         .map_err(|error| internal_error_string(error.to_string()))?
-        .map(Json)
+        .map(|run| Json(run.into()))
         .ok_or((
             StatusCode::NOT_FOUND,
             "dbt materialization run not found".to_string(),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeZone, Utc};
+    use serde_json::Value;
+    use uuid::Uuid;
+
+    use crate::application::ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject};
+
+    use super::{DbtMaterializationRunResponse, DbtModelResponse, DbtProjectResponse};
+
+    #[test]
+    fn dbt_project_response_serializes_expected_fields() {
+        let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
+        let workspace_id: Uuid = "22222222-2222-2222-2222-222222222222".parse().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
+
+        let response = DbtProjectResponse::from(DbtProject {
+            id: project_id,
+            workspace_id,
+            name: "analytics".to_string(),
+            description: None,
+            current_revision_id: None,
+            created_at: now,
+            updated_at: now,
+        });
+
+        let json = serde_json::to_value(response).unwrap();
+        let obj = json.as_object().unwrap();
+        assert_eq!(obj.len(), 7);
+        assert_eq!(obj.get("name"), Some(&Value::String("analytics".into())));
+        assert_eq!(obj.get("description"), Some(&Value::Null));
+        assert_eq!(obj.get("current_revision_id"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn dbt_model_response_serializes_expected_fields() {
+        let model_id: Uuid = "33333333-3333-3333-3333-333333333333".parse().unwrap();
+        let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
+
+        let response = DbtModelResponse::from(DbtModel {
+            id: model_id,
+            project_id,
+            revision_id: None,
+            name: "orders".to_string(),
+            path: "models/orders.sql".to_string(),
+            lake_table_name: "orders".to_string(),
+            enabled: true,
+            test_definitions: serde_json::json!([]),
+            created_at: now,
+            updated_at: now,
+        });
+
+        let json = serde_json::to_value(response).unwrap();
+        let obj = json.as_object().unwrap();
+        assert_eq!(obj.len(), 10);
+        assert_eq!(obj.get("name"), Some(&Value::String("orders".into())));
+        assert_eq!(obj.get("enabled"), Some(&Value::Bool(true)));
+        assert_eq!(obj.get("revision_id"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn dbt_materialization_run_response_serializes_expected_fields() {
+        let id: Uuid = "44444444-4444-4444-4444-444444444444".parse().unwrap();
+        let workspace_id: Uuid = "22222222-2222-2222-2222-222222222222".parse().unwrap();
+        let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
+        let revision_id: Uuid = "55555555-5555-5555-5555-555555555555".parse().unwrap();
+        let model_id: Uuid = "33333333-3333-3333-3333-333333333333".parse().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
+
+        let response = DbtMaterializationRunResponse::from(DbtMaterializationRun {
+            id,
+            workspace_id,
+            project_id,
+            revision_id,
+            model_id,
+            workflow_id: "dbt-materialization-1".to_string(),
+            status: "COMPLETED".to_string(),
+            relation_name: Some("orders".to_string()),
+            target_database_path: None,
+            manifest_key: None,
+            run_results_key: None,
+            logs_key: None,
+            error_message: None,
+            created_at: now,
+            started_at: None,
+            completed_at: None,
+            artifacts_purged_at: None,
+        });
+
+        let json = serde_json::to_value(response).unwrap();
+        let obj = json.as_object().unwrap();
+        assert_eq!(obj.len(), 17);
+        assert_eq!(
+            obj.get("id"),
+            Some(&Value::String(
+                "44444444-4444-4444-4444-444444444444".into()
+            ))
+        );
+        assert_eq!(
+            obj.get("relation_name"),
+            Some(&Value::String("orders".into()))
+        );
+        assert_eq!(obj.get("target_database_path"), Some(&Value::Null));
+    }
 }
