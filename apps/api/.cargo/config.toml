@@ -1,0 +1,4 @@
+[env]
+# libduckdb-sys otherwise expects a separately installed native library. Keep
+# local Cargo commands consistent with the container and CI builds.
+DUCKDB_DOWNLOAD_LIB = "1"

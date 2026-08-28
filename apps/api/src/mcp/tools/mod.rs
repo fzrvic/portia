@@ -35,10 +35,10 @@ mod tests {
         assert_eq!(
             names,
             [
+                "cancel_dbt_materialization",
                 "create_dataset",
                 "create_dbt_model",
                 "create_dbt_project",
-                "cancel_dbt_materialization",
                 "create_environment",
                 "create_workspace",
                 "delete_dataset",
