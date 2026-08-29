@@ -1,6 +1,9 @@
 mod duckdb;
 mod sqlite;
 
+pub use self::duckdb::DuckDbDriver;
+pub use self::sqlite::SqliteDriver;
+
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Instant};
 
@@ -51,9 +54,30 @@ impl EngineInterrupt {
 
 use crate::domain::environments::ProviderType;
 
+pub trait SqlEngineDriver: Send + Sync {
+    fn inspect_schema(&self, db_path: &str) -> Result<Vec<TableSchema>, String>;
+    fn execute_query(
+        &self,
+        db_path: &str,
+        sql: &str,
+        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
+    ) -> Result<QueryRows, String>;
+}
+
+static DUCKDB_DRIVER: DuckDbDriver = DuckDbDriver;
+static SQLITE_DRIVER: SqliteDriver = SqliteDriver;
+
+pub fn driver_for(provider: ProviderType) -> &'static dyn SqlEngineDriver {
+    match provider {
+        ProviderType::DuckDb => &DUCKDB_DRIVER,
+        ProviderType::Sqlite => &SQLITE_DRIVER,
+    }
+}
+
 pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
     let provider = provider_type.parse::<ProviderType>()?;
-    tokio::task::spawn_blocking(move || schema_sync(provider, &db_path))
+    let driver = driver_for(provider);
+    tokio::task::spawn_blocking(move || driver.inspect_schema(&db_path))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -69,12 +93,15 @@ where
 {
     let started = Instant::now();
     let result = match provider_type.parse::<ProviderType>() {
-        Ok(provider) => tokio::task::spawn_blocking(move || {
-            query_sync(provider, &db_path, &sql, register_interrupt)
-        })
-        .await
-        .map_err(|error| error.to_string())
-        .and_then(|result| result),
+        Ok(provider) => {
+            let driver = driver_for(provider);
+            tokio::task::spawn_blocking(move || {
+                driver.execute_query(&db_path, &sql, Box::new(register_interrupt))
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+        }
         Err(error) => Err(error),
     };
     let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
@@ -96,28 +123,6 @@ where
             truncated: false,
             error: Some(error),
         },
-    }
-}
-
-fn schema_sync(provider: ProviderType, db_path: &str) -> Result<Vec<TableSchema>, String> {
-    match provider {
-        ProviderType::DuckDb => duckdb::schema(db_path),
-        ProviderType::Sqlite => sqlite::schema(db_path),
-    }
-}
-
-fn query_sync<F>(
-    provider: ProviderType,
-    db_path: &str,
-    sql: &str,
-    register_interrupt: F,
-) -> Result<QueryRows, String>
-where
-    F: FnOnce(EngineInterrupt),
-{
-    match provider {
-        ProviderType::DuckDb => duckdb::query(db_path, sql, register_interrupt),
-        ProviderType::Sqlite => sqlite::query(db_path, sql, register_interrupt),
     }
 }
 
@@ -239,7 +244,9 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
 #[cfg(test)]
 
 mod tests {
-    use super::{query_sync, schema_sync, ProviderType, MAX_RESULT_ROWS};
+    use super::{
+        driver_for, DuckDbDriver, ProviderType, SqlEngineDriver, SqliteDriver, MAX_RESULT_ROWS,
+    };
 
     #[test]
     fn queries_both_engines_read_only_with_capped_results() {
@@ -259,43 +266,50 @@ mod tests {
             .unwrap();
         drop(duckdb);
 
+        // Verify polymorphic driver dispatch via trait
         for (provider, path, expected_table_name) in [
             (ProviderType::Sqlite, &sqlite_path, "items"),
             (ProviderType::DuckDb, &duckdb_path, "main.items"),
         ] {
             let path = path.to_string_lossy();
+            let driver = driver_for(provider);
             assert_eq!(
-                schema_sync(provider, &path).unwrap()[0].name,
+                driver.inspect_schema(&path).unwrap()[0].name,
                 expected_table_name
             );
-            assert!(
-                query_sync(provider, &path, "CREATE TABLE blocked (id INTEGER)", |_| {}).is_err()
-            );
+            assert!(driver
+                .execute_query(&path, "CREATE TABLE blocked (id INTEGER)", Box::new(|_| {}))
+                .is_err());
         }
 
-        let (_, rows, truncated) = query_sync(
-            ProviderType::DuckDb,
-            &duckdb_path.to_string_lossy(),
-            "SELECT * FROM items",
-            |_| {},
-        )
-        .unwrap();
+        // Test concrete struct instances directly
+        let duckdb_driver = DuckDbDriver::new();
+        let sqlite_driver = SqliteDriver::new();
+
+        let (_, rows, truncated) = duckdb_driver
+            .execute_query(
+                &duckdb_path.to_string_lossy(),
+                "SELECT * FROM items",
+                Box::new(|_| {}),
+            )
+            .unwrap();
         assert_eq!(rows.len(), MAX_RESULT_ROWS);
         assert!(truncated);
-        assert!(query_sync(
-            ProviderType::DuckDb,
-            &directory.join("missing.duckdb").to_string_lossy(),
-            "SELECT 1",
-            |_| {}
-        )
-        .is_err());
-        assert!(query_sync(
-            ProviderType::Sqlite,
-            &directory.join("missing.sqlite").to_string_lossy(),
-            "SELECT 1",
-            |_| {}
-        )
-        .is_err());
+
+        assert!(duckdb_driver
+            .execute_query(
+                &directory.join("missing.duckdb").to_string_lossy(),
+                "SELECT 1",
+                Box::new(|_| {}),
+            )
+            .is_err());
+        assert!(sqlite_driver
+            .execute_query(
+                &directory.join("missing.sqlite").to_string_lossy(),
+                "SELECT 1",
+                Box::new(|_| {}),
+            )
+            .is_err());
         assert!("POSTGRES".parse::<ProviderType>().is_err());
         std::fs::remove_dir_all(directory).unwrap();
     }
