@@ -64,6 +64,34 @@ pub trait SqlEngineDriver: Send + Sync {
     ) -> Result<QueryRows, String>;
 }
 
+impl<T: ?Sized + SqlEngineDriver> SqlEngineDriver for &T {
+    fn inspect_schema(&self, db_path: &str) -> Result<Vec<TableSchema>, String> {
+        (**self).inspect_schema(db_path)
+    }
+    fn execute_query(
+        &self,
+        db_path: &str,
+        sql: &str,
+        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
+    ) -> Result<QueryRows, String> {
+        (**self).execute_query(db_path, sql, register_interrupt)
+    }
+}
+
+impl<T: ?Sized + SqlEngineDriver> SqlEngineDriver for Arc<T> {
+    fn inspect_schema(&self, db_path: &str) -> Result<Vec<TableSchema>, String> {
+        (**self).inspect_schema(db_path)
+    }
+    fn execute_query(
+        &self,
+        db_path: &str,
+        sql: &str,
+        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
+    ) -> Result<QueryRows, String> {
+        (**self).execute_query(db_path, sql, register_interrupt)
+    }
+}
+
 static DUCKDB_DRIVER: DuckDbDriver = DuckDbDriver;
 static SQLITE_DRIVER: SqliteDriver = SqliteDriver;
 
@@ -74,12 +102,98 @@ pub fn driver_for(provider: ProviderType) -> &'static dyn SqlEngineDriver {
     }
 }
 
-pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
-    let provider = provider_type.parse::<ProviderType>()?;
-    let driver = driver_for(provider);
-    tokio::task::spawn_blocking(move || driver.inspect_schema(&db_path))
+#[derive(Debug, Clone)]
+pub struct SqlEngine<D: SqlEngineDriver = &'static dyn SqlEngineDriver> {
+    driver: D,
+}
+
+impl<D: SqlEngineDriver> SqlEngine<D> {
+    pub fn new(driver: D) -> Self {
+        Self { driver }
+    }
+
+    pub fn driver(&self) -> &D {
+        &self.driver
+    }
+
+    pub async fn inspect_schema(&self, db_path: String) -> Result<Vec<TableSchema>, String>
+    where
+        D: Clone + 'static,
+    {
+        let driver = self.driver.clone();
+        tokio::task::spawn_blocking(move || driver.inspect_schema(&db_path))
+            .await
+            .map_err(|error| error.to_string())?
+    }
+
+    pub async fn execute_query<F>(
+        &self,
+        db_path: String,
+        sql: String,
+        register_interrupt: F,
+    ) -> QueryResult
+    where
+        D: Clone + 'static,
+        F: FnOnce(EngineInterrupt) + Send + 'static,
+    {
+        let started = Instant::now();
+        let driver = self.driver.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            driver.execute_query(&db_path, &sql, Box::new(register_interrupt))
+        })
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
+
+        let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
+
+        match result {
+            Ok((columns, rows, truncated)) => QueryResult {
+                row_count: rows.len(),
+                columns,
+                rows,
+                execution_time_ms,
+                truncated,
+                error: None,
+            },
+            Err(error) => QueryResult {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                execution_time_ms,
+                row_count: 0,
+                truncated: false,
+                error: Some(error),
+            },
+        }
+    }
+}
+
+impl SqlEngine<&'static dyn SqlEngineDriver> {
+    pub fn for_provider(provider: ProviderType) -> Self {
+        Self::new(driver_for(provider))
+    }
+
+    pub fn from_provider_str(provider: &str) -> Result<Self, String> {
+        let provider = provider.parse::<ProviderType>()?;
+        Ok(Self::for_provider(provider))
+    }
+}
+
+impl SqlEngine<DuckDbDriver> {
+    pub fn duckdb() -> Self {
+        Self::new(DuckDbDriver::new())
+    }
+}
+
+impl SqlEngine<SqliteDriver> {
+    pub fn sqlite() -> Self {
+        Self::new(SqliteDriver::new())
+    }
+}
+
+pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
+    let engine = SqlEngine::from_provider_str(&provider_type)?;
+    engine.inspect_schema(db_path).await
 }
 
 pub async fn query<F>(
@@ -91,34 +205,12 @@ pub async fn query<F>(
 where
     F: FnOnce(EngineInterrupt) + Send + 'static,
 {
-    let started = Instant::now();
-    let result = match provider_type.parse::<ProviderType>() {
-        Ok(provider) => {
-            let driver = driver_for(provider);
-            tokio::task::spawn_blocking(move || {
-                driver.execute_query(&db_path, &sql, Box::new(register_interrupt))
-            })
-            .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result)
-        }
-        Err(error) => Err(error),
-    };
-    let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
-
-    match result {
-        Ok((columns, rows, truncated)) => QueryResult {
-            row_count: rows.len(),
-            columns,
-            rows,
-            execution_time_ms,
-            truncated,
-            error: None,
-        },
+    match SqlEngine::from_provider_str(&provider_type) {
+        Ok(engine) => engine.execute_query(db_path, sql, register_interrupt).await,
         Err(error) => QueryResult {
             columns: Vec::new(),
             rows: Vec::new(),
-            execution_time_ms,
+            execution_time_ms: 0.0,
             row_count: 0,
             truncated: false,
             error: Some(error),
@@ -158,7 +250,8 @@ impl crate::application::ports::environment::EnvironmentSchemaInspector
         provider_type: String,
         db_path: String,
     ) -> Result<Vec<crate::application::ports::environment::TableSchemaRecord>, String> {
-        let tables = schema(provider_type, db_path).await?;
+        let engine = SqlEngine::from_provider_str(&provider_type)?;
+        let tables = engine.inspect_schema(db_path).await?;
         Ok(tables
             .into_iter()
             .map(
@@ -218,13 +311,21 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
             }
         };
 
-        let result = query(
-            provider.to_string(),
-            db_path.to_string(),
-            sql.to_string(),
-            register_interrupt,
-        )
-        .await;
+        let result = match SqlEngine::from_provider_str(provider) {
+            Ok(engine) => {
+                engine
+                    .execute_query(db_path.to_string(), sql.to_string(), register_interrupt)
+                    .await
+            }
+            Err(err) => QueryResult {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                execution_time_ms: 0.0,
+                row_count: 0,
+                truncated: false,
+                error: Some(err),
+            },
+        };
 
         if let Some(task) = cancel_task {
             task.abort();
@@ -245,8 +346,61 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
 
 mod tests {
     use super::{
-        driver_for, DuckDbDriver, ProviderType, SqlEngineDriver, SqliteDriver, MAX_RESULT_ROWS,
+        driver_for, DuckDbDriver, EngineInterrupt, ProviderType, QueryRows, SqlEngine,
+        SqlEngineDriver, SqliteDriver, TableSchema, MAX_RESULT_ROWS,
     };
+
+    #[derive(Clone)]
+    struct MockSqlDriver {
+        schema_table: String,
+        query_col: String,
+    }
+
+    impl SqlEngineDriver for MockSqlDriver {
+        fn inspect_schema(&self, _db_path: &str) -> Result<Vec<TableSchema>, String> {
+            Ok(vec![TableSchema {
+                name: self.schema_table.clone(),
+                row_count: 42,
+                columns: vec![],
+            }])
+        }
+
+        fn execute_query(
+            &self,
+            _db_path: &str,
+            _sql: &str,
+            _register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
+        ) -> Result<QueryRows, String> {
+            Ok((
+                vec![self.query_col.clone()],
+                vec![serde_json::json!({&self.query_col: 100})],
+                false,
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn sql_engine_supports_injected_custom_driver() {
+        let mock_driver = MockSqlDriver {
+            schema_table: "mock_table".to_string(),
+            query_col: "mock_col".to_string(),
+        };
+        let engine = SqlEngine::new(mock_driver);
+
+        let schema = engine
+            .inspect_schema("ignored.db".to_string())
+            .await
+            .unwrap();
+        assert_eq!(schema.len(), 1);
+        assert_eq!(schema[0].name, "mock_table");
+
+        let result = engine
+            .execute_query("ignored.db".to_string(), "SELECT 1".to_string(), |_| {})
+            .await;
+        assert_eq!(result.columns, vec!["mock_col"]);
+        assert_eq!(result.row_count, 1);
+        assert_eq!(result.rows[0]["mock_col"], 100);
+    }
 
     #[test]
     fn queries_both_engines_read_only_with_capped_results() {
