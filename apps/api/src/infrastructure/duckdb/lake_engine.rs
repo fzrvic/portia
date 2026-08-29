@@ -2,7 +2,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 use crate::application::ports::{lake::LakeCatalogManager, raw::RawFileRecord};
-use crate::infrastructure::duckdb::lake;
+use crate::infrastructure::duckdb::lake::{self, LakeCatalog};
 
 #[derive(Default, Clone)]
 pub struct DuckDbLakeCatalogEngine;
@@ -17,7 +17,8 @@ impl DuckDbLakeCatalogEngine {
 impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     async fn drop_table(&self, workspace_id: Uuid, table_name: &str) -> Result<(), String> {
         let name = table_name.to_string();
-        tokio::task::spawn_blocking(move || lake::drop_lake_table(workspace_id, &name))
+        let catalog = LakeCatalog::new(workspace_id);
+        tokio::task::spawn_blocking(move || catalog.drop_table(&name))
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())
@@ -51,16 +52,17 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     ) -> Result<(String, i64, serde_json::Value, Option<String>), String> {
         let file = raw_file.clone();
         let name = table_name.to_string();
+        let catalog = LakeCatalog::new(workspace_id);
 
-        let imported =
-            tokio::task::spawn_blocking(move || lake::import_file(workspace_id, &file, &name))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
+        let imported = tokio::task::spawn_blocking(move || catalog.import_file(&file, &name))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
 
         imported
             .into_iter()
             .next()
+            .map(|detail| detail.into_tuple())
             .ok_or_else(|| "Failed to generate lake table from parquet file".to_string())
     }
 
@@ -72,11 +74,14 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     ) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String> {
         let file = raw_file.clone();
         let name = requested_table_name.to_string();
+        let catalog = LakeCatalog::new(workspace_id);
 
-        tokio::task::spawn_blocking(move || lake::import_file(workspace_id, &file, &name))
+        let imported = tokio::task::spawn_blocking(move || catalog.import_file(&file, &name))
             .await
             .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+
+        Ok(imported.into_iter().map(|d| d.into_tuple()).collect())
     }
 
     async fn import_dbt_relation(
@@ -90,9 +95,10 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         let import_path = import_path.to_path_buf();
         let relation = relation_name.to_string();
         let lake_name = lake_name.to_string();
+        let catalog = LakeCatalog::new(workspace_id);
 
         let promotion = tokio::task::spawn_blocking(move || {
-            lake::import_dbt_relation(workspace_id, &import_path, &relation, &lake_name, run_id)
+            catalog.promote_dbt_relation(&import_path, &relation, &lake_name, run_id)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -115,9 +121,10 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     ) -> Result<(), String> {
         let lake_name = lake_table_name.to_string();
         let backup = backup_table_name.map(|s| s.to_string());
+        let catalog = LakeCatalog::new(workspace_id);
 
         tokio::task::spawn_blocking(move || {
-            lake::rollback_dbt_promotion(workspace_id, &lake_name, backup.as_deref())
+            catalog.rollback_dbt_promotion(&lake_name, backup.as_deref())
         })
         .await
         .map_err(|e| e.to_string())?
@@ -130,12 +137,11 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         backup_table_name: Option<&str>,
     ) -> Result<(), String> {
         let backup = backup_table_name.map(|s| s.to_string());
+        let catalog = LakeCatalog::new(workspace_id);
 
-        tokio::task::spawn_blocking(move || {
-            lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        tokio::task::spawn_blocking(move || catalog.finalize_dbt_promotion(backup.as_deref()))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 }

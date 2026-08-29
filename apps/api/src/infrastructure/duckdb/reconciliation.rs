@@ -3,11 +3,12 @@ use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use super::lake::{attach_lake, environment_db_path, quote, sql_name};
+use super::lake::{quote, sql_name, EnvironmentDatabase, LakeCatalog};
 use crate::infrastructure::storage::raw::ROOT;
 
 pub fn provision_empty_environment(environment_id: Uuid, provider: &str) -> Result<String, String> {
-    let path = environment_db_path(environment_id, provider)?;
+    let env_db = EnvironmentDatabase::from_provider_str(environment_id, provider)?;
+    let path = env_db.db_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -40,7 +41,8 @@ pub fn build_reconciled_database(
     memberships: &[(String, String)],
     preserve_unaffected_datasets: bool,
 ) -> Result<PathBuf, String> {
-    let target_path = environment_db_path(environment_id, provider)?;
+    let env_db = EnvironmentDatabase::from_provider_str(environment_id, provider)?;
+    let target_path = env_db.db_path();
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -52,7 +54,9 @@ pub fn build_reconciled_database(
         fs::copy(&target_path, &temporary).map_err(|e| e.to_string())?;
     }
     let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
-    attach_lake(&connection, workspace_id)?;
+    let catalog = LakeCatalog::new(workspace_id);
+    catalog.attach(&connection)?;
+
     match provider {
         "DUCKDB" => connection
             .execute_batch(&format!(
