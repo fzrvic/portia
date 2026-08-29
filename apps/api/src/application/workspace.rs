@@ -57,12 +57,9 @@ impl WorkspaceApplicationService {
         name: &str,
         description: Option<&str>,
     ) -> Result<WorkspaceRecord, String> {
-        let trimmed_name = name.trim();
-        if trimmed_name.is_empty() {
-            return Err("Workspace name cannot be empty".to_string());
-        }
+        let valid_name = crate::domain::workspaces::validate_workspace_name(name)?;
         self.workspace_repo
-            .create_for_default_user(trimmed_name, description)
+            .create_for_default_user(&valid_name, description)
             .await?
             .ok_or_else(|| "Default user not found to create workspace".to_string())
     }

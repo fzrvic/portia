@@ -49,24 +49,10 @@ impl EngineInterrupt {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Provider {
-    DuckDb,
-    Sqlite,
-}
-
-impl Provider {
-    fn parse(provider_type: &str) -> Result<Self, String> {
-        match provider_type {
-            "DUCKDB" => Ok(Self::DuckDb),
-            "SQLITE" => Ok(Self::Sqlite),
-            _ => Err(format!("Unsupported environment provider: {provider_type}")),
-        }
-    }
-}
+use crate::domain::environments::ProviderType;
 
 pub async fn schema(provider_type: String, db_path: String) -> Result<Vec<TableSchema>, String> {
-    let provider = Provider::parse(&provider_type)?;
+    let provider = provider_type.parse::<ProviderType>()?;
     tokio::task::spawn_blocking(move || schema_sync(provider, &db_path))
         .await
         .map_err(|error| error.to_string())?
@@ -82,7 +68,7 @@ where
     F: FnOnce(EngineInterrupt) + Send + 'static,
 {
     let started = Instant::now();
-    let result = match Provider::parse(&provider_type) {
+    let result = match provider_type.parse::<ProviderType>() {
         Ok(provider) => tokio::task::spawn_blocking(move || {
             query_sync(provider, &db_path, &sql, register_interrupt)
         })
@@ -113,15 +99,15 @@ where
     }
 }
 
-fn schema_sync(provider: Provider, db_path: &str) -> Result<Vec<TableSchema>, String> {
+fn schema_sync(provider: ProviderType, db_path: &str) -> Result<Vec<TableSchema>, String> {
     match provider {
-        Provider::DuckDb => duckdb::schema(db_path),
-        Provider::Sqlite => sqlite::schema(db_path),
+        ProviderType::DuckDb => duckdb::schema(db_path),
+        ProviderType::Sqlite => sqlite::schema(db_path),
     }
 }
 
 fn query_sync<F>(
-    provider: Provider,
+    provider: ProviderType,
     db_path: &str,
     sql: &str,
     register_interrupt: F,
@@ -130,8 +116,8 @@ where
     F: FnOnce(EngineInterrupt),
 {
     match provider {
-        Provider::DuckDb => duckdb::query(db_path, sql, register_interrupt),
-        Provider::Sqlite => sqlite::query(db_path, sql, register_interrupt),
+        ProviderType::DuckDb => duckdb::query(db_path, sql, register_interrupt),
+        ProviderType::Sqlite => sqlite::query(db_path, sql, register_interrupt),
     }
 }
 
@@ -253,7 +239,7 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
 #[cfg(test)]
 
 mod tests {
-    use super::{query_sync, schema_sync, Provider, MAX_RESULT_ROWS};
+    use super::{query_sync, schema_sync, ProviderType, MAX_RESULT_ROWS};
 
     #[test]
     fn queries_both_engines_read_only_with_capped_results() {
@@ -274,8 +260,8 @@ mod tests {
         drop(duckdb);
 
         for (provider, path, expected_table_name) in [
-            (Provider::Sqlite, &sqlite_path, "items"),
-            (Provider::DuckDb, &duckdb_path, "main.items"),
+            (ProviderType::Sqlite, &sqlite_path, "items"),
+            (ProviderType::DuckDb, &duckdb_path, "main.items"),
         ] {
             let path = path.to_string_lossy();
             assert_eq!(
@@ -288,7 +274,7 @@ mod tests {
         }
 
         let (_, rows, truncated) = query_sync(
-            Provider::DuckDb,
+            ProviderType::DuckDb,
             &duckdb_path.to_string_lossy(),
             "SELECT * FROM items",
             |_| {},
@@ -297,20 +283,20 @@ mod tests {
         assert_eq!(rows.len(), MAX_RESULT_ROWS);
         assert!(truncated);
         assert!(query_sync(
-            Provider::DuckDb,
+            ProviderType::DuckDb,
             &directory.join("missing.duckdb").to_string_lossy(),
             "SELECT 1",
             |_| {}
         )
         .is_err());
         assert!(query_sync(
-            Provider::Sqlite,
+            ProviderType::Sqlite,
             &directory.join("missing.sqlite").to_string_lossy(),
             "SELECT 1",
             |_| {}
         )
         .is_err());
-        assert!(Provider::parse("POSTGRES").is_err());
+        assert!("POSTGRES".parse::<ProviderType>().is_err());
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -22,6 +22,18 @@ pub struct QueryExecutionRecord {
     pub completed_at: Option<DateTime<Utc>>,
 }
 
+impl QueryExecutionRecord {
+    pub fn execution_status(
+        &self,
+    ) -> Result<crate::domain::query_execution::ExecutionStatus, String> {
+        self.status.parse()
+    }
+
+    pub fn query_purpose(&self) -> Result<crate::domain::query_execution::QueryPurpose, String> {
+        self.purpose.parse()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryExecutionTaskRecord {
     pub id: Uuid,

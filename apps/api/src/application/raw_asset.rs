@@ -94,6 +94,12 @@ impl RawAssetApplicationService {
         description: Option<String>,
         original_path: String,
     ) -> Result<RawAssetRecord, String> {
+        let valid_name = crate::domain::datasets::validate_name(&name)?;
+        let file_name = std::path::Path::new(&original_path)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(&original_path);
+        crate::domain::raw_assets::safe_file_name(file_name)?;
         let raw_storage = self
             .raw_storage
             .as_ref()
@@ -112,7 +118,7 @@ impl RawAssetApplicationService {
             .create_raw_asset(
                 asset_id,
                 workspace_id,
-                name,
+                valid_name,
                 description,
                 "UPLOAD",
                 original_path,

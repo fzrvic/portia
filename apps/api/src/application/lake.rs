@@ -206,7 +206,15 @@ impl LakeApplicationService {
             .await?;
         let (sql_query, status, purpose, environment_id) =
             execution.ok_or_else(|| "Completed query execution not found".to_string())?;
-        if status != "COMPLETED" || purpose != "EDITOR" {
+        let execution_status = status
+            .parse::<crate::domain::query_execution::ExecutionStatus>()
+            .ok();
+        let query_purpose = purpose
+            .parse::<crate::domain::query_execution::QueryPurpose>()
+            .ok();
+        if execution_status != Some(crate::domain::query_execution::ExecutionStatus::Completed)
+            || query_purpose != Some(crate::domain::query_execution::QueryPurpose::Editor)
+        {
             return Err("Only a completed editor query can be saved as a table".to_string());
         }
         if environment_id.is_none() {

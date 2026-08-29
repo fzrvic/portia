@@ -1,3 +1,30 @@
+use serde::{Deserialize, Serialize};
+
+/// Type-safe, validated Lake table identifier.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LakeTableName(String);
+
+impl LakeTableName {
+    pub fn new(raw: &str) -> Result<Self, String> {
+        let name = normalized_table_name(raw)?;
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_inner(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Display for LakeTableName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 pub fn normalized_table_name(value: &str) -> Result<String, String> {
     quoted_table_name(value).map(|name| name.trim_matches('"').to_string())
 }
@@ -14,7 +41,7 @@ pub fn quoted_table_name(value: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalized_table_name;
+    use super::*;
 
     #[test]
     fn normalizes_lake_table_names() {
@@ -23,5 +50,9 @@ mod tests {
             "Orders_2026"
         );
         assert!(normalized_table_name(" ").is_err());
+
+        let table_name = LakeTableName::new(" user-events ").unwrap();
+        assert_eq!(table_name.as_str(), "user_events");
+        assert_eq!(table_name.to_string(), "user_events");
     }
 }

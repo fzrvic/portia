@@ -38,6 +38,7 @@ impl QueryExecutionApplicationService {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecutionRecord, String> {
+        let valid_sql = crate::domain::query_execution::validate_sql(sql)?;
         let job = self
             .query_execution_repo
             .submit(
@@ -45,10 +46,11 @@ impl QueryExecutionApplicationService {
                 environment_id,
                 provider,
                 db_path,
-                sql,
+                &valid_sql,
                 purpose,
             )
             .await?;
+
         if let Some(launcher) = &self.workflow_launcher {
             launcher
                 .start_query_execution(

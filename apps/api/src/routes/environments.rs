@@ -71,12 +71,19 @@ pub async fn create(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateEnvironmentReq>,
 ) -> ApiResult<Json<DataEnvironment>> {
+    let valid_name = crate::domain::environments::validate_environment_name(&payload.name)
+        .map_err(super::bad)?;
+    let valid_provider = payload
+        .provider_type
+        .parse::<crate::domain::environments::ProviderType>()
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
     service(&state)
         .create_environment(
             workspace_id,
             CreateEnvironmentInput {
-                name: payload.name,
-                provider_type: payload.provider_type,
+                name: valid_name,
+                provider_type: valid_provider.as_str().to_string(),
                 config: payload.config,
             },
         )
@@ -118,20 +125,25 @@ pub async fn query(
         Ok(environment) => environment,
         Err(error) => return error.into_response(),
     };
-    if payload.sql_text.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "SQL text cannot be empty").into_response();
-    }
-    let purpose = payload
+    let valid_sql = match crate::domain::query_execution::validate_sql(&payload.sql_text) {
+        Ok(sql) => sql,
+        Err(_) => return (StatusCode::BAD_REQUEST, "SQL text cannot be empty").into_response(),
+    };
+    let purpose = match payload
         .purpose
-        .unwrap_or_else(|| "EDITOR".to_string())
-        .to_uppercase();
-    if !matches!(purpose.as_str(), "EDITOR" | "PREVIEW") {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Query purpose must be EDITOR or PREVIEW",
-        )
-            .into_response();
-    }
+        .as_deref()
+        .unwrap_or("EDITOR")
+        .parse::<crate::domain::query_execution::QueryPurpose>()
+    {
+        Ok(purpose) => purpose,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Query purpose must be EDITOR or PREVIEW",
+            )
+                .into_response();
+        }
+    };
     let db_path = environment
         .config
         .get("db_path")
@@ -143,8 +155,8 @@ pub async fn query(
             environment.id,
             &environment.provider_type,
             db_path,
-            &payload.sql_text,
-            &purpose,
+            &valid_sql,
+            purpose.as_str(),
         )
         .await
     {

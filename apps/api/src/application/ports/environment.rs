@@ -16,6 +16,12 @@ pub struct DataEnvironmentRecord {
     pub created_at: DateTime<Utc>,
 }
 
+impl DataEnvironmentRecord {
+    pub fn provider_type(&self) -> Result<crate::domain::environments::ProviderType, String> {
+        self.provider_type.parse()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateEnvironmentInput {
     pub name: String,
@@ -41,17 +47,8 @@ pub trait EnvironmentRepository: Send + Sync {
     async fn reconcile_legacy_environments(&self) -> Result<u64, String>;
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ColumnSchemaRecord {
-    pub name: String,
-    pub data_type: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TableSchemaRecord {
-    pub name: String,
-    pub columns: Vec<ColumnSchemaRecord>,
-}
+pub type ColumnSchemaRecord = crate::domain::environments::ColumnSchema;
+pub type TableSchemaRecord = crate::domain::environments::TableSchema;
 
 #[async_trait::async_trait]
 pub trait EnvironmentSchemaInspector: Send + Sync {

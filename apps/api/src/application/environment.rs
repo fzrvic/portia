@@ -85,7 +85,20 @@ impl EnvironmentApplicationService {
         workspace_id: Uuid,
         input: CreateEnvironmentInput,
     ) -> Result<DataEnvironmentRecord, String> {
-        self.environment_repo.create(workspace_id, input).await
+        let valid_name = crate::domain::environments::validate_environment_name(&input.name)?;
+        let valid_provider = input
+            .provider_type
+            .parse::<crate::domain::environments::ProviderType>()?;
+        self.environment_repo
+            .create(
+                workspace_id,
+                CreateEnvironmentInput {
+                    name: valid_name,
+                    provider_type: valid_provider.as_str().to_string(),
+                    config: input.config,
+                },
+            )
+            .await
     }
 
     pub async fn ensure_default_environments(&self, workspace_id: Uuid) -> Result<(), String> {
@@ -248,5 +261,38 @@ mod tests {
         let schema = service.get_schema(workspace_id, env.id).await.unwrap();
         assert_eq!(schema.len(), 1);
         assert_eq!(schema[0].name, "users");
+    }
+
+    #[tokio::test]
+    async fn environment_service_validates_name_and_provider() {
+        let repo = Arc::new(MockEnvironmentRepository::default());
+        let service = EnvironmentApplicationService::new(repo);
+        let workspace_id = Uuid::new_v4();
+
+        let empty_name_err = service
+            .create_environment(
+                workspace_id,
+                CreateEnvironmentInput {
+                    name: "   ".to_string(),
+                    provider_type: "DUCKDB".to_string(),
+                    config: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(empty_name_err, "Environment name cannot be empty");
+
+        let invalid_provider_err = service
+            .create_environment(
+                workspace_id,
+                CreateEnvironmentInput {
+                    name: "Valid Name".to_string(),
+                    provider_type: "UNKNOWN_DB".to_string(),
+                    config: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(invalid_provider_err.contains("Unsupported provider type"));
     }
 }

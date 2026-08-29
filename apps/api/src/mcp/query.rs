@@ -78,10 +78,19 @@ fn map_repository_result(
     result: Result<Option<(String, Option<Value>, Option<String>)>, String>,
 ) -> Result<QueryStatus, McpError> {
     match result {
-        Ok(Some((status, result, _))) if status == "COMPLETED" => {
+        Ok(Some((status, result, _)))
+            if status.parse::<crate::domain::query_execution::ExecutionStatus>()
+                == Ok(crate::domain::query_execution::ExecutionStatus::Completed) =>
+        {
             Ok(QueryStatus::Completed(result))
         }
-        Ok(Some((status, _, error))) if status == "FAILED" || status == "CANCELLED" => {
+        Ok(Some((status, _, error)))
+            if matches!(
+                status.parse::<crate::domain::query_execution::ExecutionStatus>(),
+                Ok(crate::domain::query_execution::ExecutionStatus::Failed
+                    | crate::domain::query_execution::ExecutionStatus::Cancelled)
+            ) =>
+        {
             Ok(QueryStatus::Failed { status, error })
         }
         Ok(Some((status, _, _))) => Ok(QueryStatus::Pending(status)),
