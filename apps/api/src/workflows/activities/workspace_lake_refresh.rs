@@ -103,41 +103,27 @@ pub(super) async fn run(
             if preserve_unaffected_datasets && memberships.is_empty() {
                 continue;
             }
-            let provider = environment.provider_type.clone();
-            let id = environment.id;
-            let pairs = memberships.clone();
-            let workspace = input.workspace_id;
-            let staged = tokio::task::spawn_blocking(move || {
-                crate::infrastructure::duckdb::reconciliation::build_reconciled_database(
-                    workspace, id, &provider, &pairs, preserve_unaffected_datasets,
+            let (stable, backup) = activities
+                .lake_environment_reconciler
+                .reconcile_and_swap_environment(
+                    input.workspace_id,
+                    environment.id,
+                    environment.provider_type.clone(),
+                    memberships.clone(),
+                    preserve_unaffected_datasets,
+                    input.job_id,
                 )
-            })
-            .await
-            .map_err(|error| activity_error(error.to_string()))?
-            .map_err(activity_error)?;
-            let stable = crate::infrastructure::duckdb::lake::environment_db_path(
-                environment.id,
-                &environment.provider_type,
-            )
-            .map_err(activity_error)?;
-            let backup = stable.with_extension(format!("refresh.{}", input.job_id));
-            if stable.exists() {
-                std::fs::rename(&stable, &backup).map_err(activity_error)?;
-            }
-            if let Err(error) = std::fs::rename(&staged, &stable) {
-                if backup.exists() {
-                    let _ = std::fs::rename(&backup, &stable);
-                }
-                let _ = activities
-                    .workspace_lake_refresh_repo
-                    .fail(input.job_id, &error.to_string())
-                    .await;
-                return Err(activity_error(error));
-            }
+                .await
+                .map_err(|error| {
+                    let _ = activities
+                        .workspace_lake_refresh_repo
+                        .fail(input.job_id, &error);
+                    activity_error(error)
+                })?;
             backups
                 .lock()
                 .expect("refresh backup lock poisoned")
-                .push((stable, if backup.exists() { Some(backup) } else { None }));
+                .push((stable, backup));
         }
         let lake_revision = activities
             .lake_change_outbox_repo
@@ -165,9 +151,10 @@ pub(super) async fn run(
     if let Err(error) = &refresh {
         {
             let backups = backups.lock().expect("refresh backup lock poisoned");
-            let _ = restore_environment_backups(&backups);
+            let _ = activities
+                .lake_environment_reconciler
+                .restore_backups(&backups);
         }
-        error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
         error!(workspace_id = %input.workspace_id, job_id = %input.job_id, error = ?error, "workspace lake refresh failed");
         let _ = activities
             .workspace_lake_refresh_repo
@@ -199,26 +186,6 @@ pub(super) async fn run(
     refresh
 }
 
-fn restore_environment_backups(backups: &[(PathBuf, Option<PathBuf>)]) -> Result<(), String> {
-    let mut first_error = None;
-    for (stable, backup) in backups.iter().rev() {
-        if stable.exists() {
-            if let Err(error) = std::fs::remove_file(stable) {
-                first_error.get_or_insert_with(|| error.to_string());
-                continue;
-            }
-        }
-        if let Some(backup) = backup {
-            if backup.exists() {
-                if let Err(error) = std::fs::rename(backup, stable) {
-                    first_error.get_or_insert_with(|| error.to_string());
-                }
-            }
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
 fn refresh_scope(scope: &LakeRefreshScope) -> &'static str {
     match scope {
         LakeRefreshScope::FullWorkspace => "full",
@@ -228,9 +195,7 @@ fn refresh_scope(scope: &LakeRefreshScope) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
-    use super::{refresh_scope, restore_environment_backups};
+    use super::refresh_scope;
     use crate::domain::lake_refresh_scope::LakeRefreshScope;
 
     #[test]
@@ -240,26 +205,5 @@ mod tests {
             refresh_scope(&LakeRefreshScope::Tables(Vec::new())),
             "targeted"
         );
-    }
-
-    #[test]
-    fn restore_environment_backups_restores_the_previous_database() {
-        let directory =
-            std::env::temp_dir().join(format!("learnsql-refresh-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&directory).expect("create temporary directory");
-        let stable = directory.join("environment.duckdb");
-        let backup = directory.join("environment.refresh.backup");
-        fs::write(&stable, "new").expect("write replacement database");
-        fs::write(&backup, "previous").expect("write backup database");
-
-        restore_environment_backups(&[(stable.clone(), Some(backup.clone()))])
-            .expect("restore backup");
-
-        assert_eq!(
-            fs::read_to_string(&stable).expect("read restored database"),
-            "previous"
-        );
-        assert!(!backup.exists());
-        fs::remove_dir_all(directory).expect("remove temporary directory");
     }
 }

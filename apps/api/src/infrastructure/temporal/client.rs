@@ -1,4 +1,5 @@
 use std::{str::FromStr, time::Duration};
+use uuid::Uuid;
 
 use temporalio_client::{
     Client, ClientOptions, Connection, ConnectionOptions, UntypedWorkflow, WorkflowCancelOptions,
@@ -165,5 +166,55 @@ impl WorkspaceLakeRefreshStarter for TemporalClient {
         input: WorkspaceLakeRefreshInput,
     ) -> Result<String, String> {
         TemporalClient::start_workspace_lake_refresh(self, input).await
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::dataset::DatasetWorkflowLauncher for TemporalClient {
+    async fn start_reconciliation(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
+        self.start_dataset_reconciliation(
+            crate::workflows::dataset_reconciliation::DatasetReconciliationInput {
+                job_id,
+                workspace_id,
+            },
+        )
+        .await
+        .map(|_| ())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::lake::LakeWorkflowLauncher for TemporalClient {
+    async fn start_ingestion(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
+        self.start_lake_ingestion(crate::workflows::lake_ingestion::LakeIngestionInput {
+            job_id,
+            workspace_id,
+        })
+        .await
+        .map(|_| ())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::query_execution::QueryWorkflowLauncher for TemporalClient {
+    async fn start_query_execution(
+        &self,
+        execution_id: Uuid,
+        workspace_id: Uuid,
+        environment_provider: String,
+        environment_db_path: String,
+        sql_text: String,
+        purpose: String,
+    ) -> Result<(), String> {
+        self.start_query_execution(crate::workflows::query_execution::QueryExecutionInput {
+            execution_id,
+            workspace_id,
+            environment_provider,
+            environment_db_path,
+            sql_text,
+            purpose,
+        })
+        .await
+        .map(|_| ())
     }
 }

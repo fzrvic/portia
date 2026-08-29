@@ -14,10 +14,11 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        ports::query_execution::QueryExecutionRecord as QueryExecution,
+        ports::query_execution::{
+            QueryExecutionRecord as QueryExecution, QueryResultRecord as QueryResult,
+        },
         QueryExecutionApplicationService,
     },
-    infrastructure::duckdb::sql_engine::QueryResult,
     AppState,
 };
 

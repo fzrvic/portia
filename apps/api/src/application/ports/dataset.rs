@@ -88,15 +88,22 @@ pub trait DatasetJobRepository: Send + Sync {
     ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
 }
 
+#[async_trait::async_trait]
+pub trait DatasetWorkflowLauncher: Send + Sync {
+    async fn start_reconciliation(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{DatasetJobRepository, DatasetRepository};
+    use super::{DatasetJobRepository, DatasetRepository, DatasetWorkflowLauncher};
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {
         fn accepts_dataset_repo(_: Option<&dyn DatasetRepository>) {}
         fn accepts_job_repo(_: Option<&dyn DatasetJobRepository>) {}
+        fn accepts_workflow_launcher(_: Option<&dyn DatasetWorkflowLauncher>) {}
         accepts_dataset_repo(None);
         accepts_job_repo(None);
+        accepts_workflow_launcher(None);
     }
 }

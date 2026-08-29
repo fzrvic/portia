@@ -11,15 +11,16 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        ports::environment::{CreateEnvironmentInput, DataEnvironmentRecord as DataEnvironment},
+        ports::environment::{
+            CreateEnvironmentInput, DataEnvironmentRecord as DataEnvironment,
+            TableSchemaRecord as TableSchema,
+        },
         EnvironmentApplicationService,
     },
-    infrastructure::duckdb::sql_engine::{self, TableSchema},
-    infrastructure::postgres::execution::SubmitError,
     AppState,
 };
 
-use super::{internal_error, internal_error_string, service_error, ApiResult};
+use super::{internal_error_string, service_error, ApiResult};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateEnvironmentReq {
@@ -35,7 +36,10 @@ pub struct ExecuteQueryReq {
 }
 
 fn service(state: &AppState) -> EnvironmentApplicationService {
-    EnvironmentApplicationService::new(state.environment_repo.clone())
+    EnvironmentApplicationService::with_inspector(
+        state.environment_repo.clone(),
+        state.environment_schema_inspector.clone(),
+    )
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -85,19 +89,24 @@ pub async fn schema(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, environment_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<TableSchema>>> {
-    let environment = find(&state, workspace_id, environment_id).await?;
-    let db_path = environment
-        .config
-        .get("db_path")
-        .and_then(|value| value.as_str())
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Environment database path is not configured".to_string(),
-        ))?;
-    sql_engine::schema(environment.provider_type, db_path.to_string())
+    service(&state)
+        .get_schema(workspace_id, environment_id)
         .await
         .map(Json)
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))
+        .map_err(|error| {
+            if error.contains("not found") {
+                (StatusCode::NOT_FOUND, error)
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, error)
+            }
+        })
+}
+
+fn query_service(state: &AppState) -> crate::application::QueryExecutionApplicationService {
+    crate::application::QueryExecutionApplicationService::with_launcher(
+        state.query_execution_repo.clone(),
+        Arc::new(state.temporal.clone()),
+    )
 }
 
 pub async fn query(
@@ -123,37 +132,34 @@ pub async fn query(
         )
             .into_response();
     }
-    let job = state
-        .jobs
-        .submit(workspace_id, &environment, payload.sql_text, purpose)
-        .await;
-    match job {
-        Ok(job) => {
-            let wf_input = crate::workflows::query_execution::QueryExecutionInput {
-                execution_id: job.id,
-                workspace_id,
-                environment_provider: environment.provider_type.clone(),
-                environment_db_path: environment
-                    .config
-                    .get("db_path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                sql_text: job.sql_text.clone(),
-                purpose: job.purpose.clone(),
-            };
-            if let Err(error) = state.temporal.start_query_execution(wf_input).await {
-                let _ = sqlx::query("UPDATE query_executions SET status='FAILED', error_message=$2, completed_at=NOW() WHERE id=$1")
-                    .bind(job.id).bind(&error).execute(&state.pool).await;
-                return (
+    let db_path = environment
+        .config
+        .get("db_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    match query_service(&state)
+        .submit_query(
+            workspace_id,
+            environment.id,
+            &environment.provider_type,
+            db_path,
+            &payload.sql_text,
+            &purpose,
+        )
+        .await
+    {
+        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
+        Err(error) => {
+            if error.contains("workflow") || error.contains("temporal") {
+                (
                     StatusCode::SERVICE_UNAVAILABLE,
                     format!("Unable to start query workflow: {error}"),
                 )
-                    .into_response();
+                    .into_response()
+            } else {
+                internal_error_string(error).into_response()
             }
-            (StatusCode::ACCEPTED, Json(job)).into_response()
         }
-        Err(SubmitError::Database(error)) => internal_error(error).into_response(),
     }
 }
 

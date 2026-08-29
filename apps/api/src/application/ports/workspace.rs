@@ -77,13 +77,28 @@ pub trait WorkspaceRepository: Send + Sync {
     async fn seed_default_data(&self) -> Result<(), String>;
 }
 
+#[async_trait::async_trait]
+pub trait WorkspaceStorageCleaner: Send + Sync {
+    async fn cleanup_workspace_storage(
+        &self,
+        workspace_id: Uuid,
+        files: &WorkspaceFilesRecord,
+    ) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::WorkspaceRepository;
+    use super::{WorkspaceRepository, WorkspaceStorageCleaner};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_workspace_repo(_: Option<&dyn WorkspaceRepository>) {}
         accepts_workspace_repo(None);
+    }
+
+    #[test]
+    fn storage_cleaner_contract_supports_trait_object_injection() {
+        fn accepts_storage_cleaner(_: Option<&dyn WorkspaceStorageCleaner>) {}
+        accepts_storage_cleaner(None);
     }
 }

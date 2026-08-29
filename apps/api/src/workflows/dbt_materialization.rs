@@ -1,7 +1,8 @@
 use super::{
     activities::JobActivities, dbt_materialization_activity_options, dbt_runner_activity_options,
 };
-use crate::infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
+use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
+
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{activity_definitions, workflow, workflow_methods};
 use temporalio_sdk::{activities::ActivityError, WorkflowContext, WorkflowResult};

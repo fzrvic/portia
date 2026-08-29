@@ -15,9 +15,20 @@ pub struct JobManager {
     events: broadcast::Sender<QueryExecutionRecord>,
 }
 
+#[derive(Debug)]
 pub enum SubmitError {
     Database(sqlx::Error),
 }
+
+impl std::fmt::Display for SubmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(e) => write!(f, "Database error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
 
 impl JobManager {
     pub fn new(pool: PgPool) -> Self {

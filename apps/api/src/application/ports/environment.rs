@@ -41,13 +41,36 @@ pub trait EnvironmentRepository: Send + Sync {
     async fn reconcile_legacy_environments(&self) -> Result<u64, String>;
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ColumnSchemaRecord {
+    pub name: String,
+    pub data_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableSchemaRecord {
+    pub name: String,
+    pub columns: Vec<ColumnSchemaRecord>,
+}
+
+#[async_trait::async_trait]
+pub trait EnvironmentSchemaInspector: Send + Sync {
+    async fn inspect_schema(
+        &self,
+        provider_type: String,
+        db_path: String,
+    ) -> Result<Vec<TableSchemaRecord>, String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::EnvironmentRepository;
+    use super::{EnvironmentRepository, EnvironmentSchemaInspector};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_env_repo(_: Option<&dyn EnvironmentRepository>) {}
+        fn accepts_inspector(_: Option<&dyn EnvironmentSchemaInspector>) {}
         accepts_env_repo(None);
+        accepts_inspector(None);
     }
 }

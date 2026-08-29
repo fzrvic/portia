@@ -1,7 +1,7 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
 
-use crate::infrastructure::{duckdb::lake, storage::raw};
+use crate::application::WorkspaceApplicationService;
 
 use super::super::{
     error::{invalid, mcp_error, structured},
@@ -10,13 +10,19 @@ use super::super::{
 };
 
 impl McpServer {
+    fn workspace_service(&self) -> WorkspaceApplicationService {
+        WorkspaceApplicationService::with_cleaner(
+            self.state.workspace_repo.clone(),
+            self.state.workspace_cleaner.clone(),
+        )
+    }
+
     pub(super) async fn create_workspace_impl(
         &self,
         Parameters(p): Parameters<CreateWorkspaceInput>,
     ) -> Result<CallToolResult, McpError> {
-        let service =
-            crate::application::WorkspaceApplicationService::new(self.state.workspace_repo.clone());
-        let item = service
+        let item = self
+            .workspace_service()
             .create_workspace(&p.name, p.description.as_deref())
             .await
             .map_err(mcp_error)?;
@@ -27,10 +33,9 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<DeleteWorkspaceInput>,
     ) -> Result<CallToolResult, McpError> {
-        let details = self
-            .state
-            .workspace_repo
-            .details(p.workspace_id)
+        let service = self.workspace_service();
+        let details = service
+            .get_details(p.workspace_id)
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Workspace not found"))?;
@@ -39,30 +44,13 @@ impl McpServer {
                 "confirm must be true and expected_name must exactly match",
             ));
         }
-        let files = self
-            .state
-            .workspace_repo
-            .delete(p.workspace_id)
+        let deleted = service
+            .delete_workspace(p.workspace_id)
             .await
-            .map_err(mcp_error)?
-            .ok_or_else(|| invalid("Workspace not found"))?;
-        for asset_id in files.raw_asset_ids {
-            raw::delete_asset(asset_id).await.map_err(mcp_error)?;
+            .map_err(mcp_error)?;
+        if deleted.is_none() {
+            return Err(invalid("Workspace not found"));
         }
-        for environment_id in files.environment_ids {
-            let _ = tokio::fs::remove_dir_all(format!("./data/env_storage/{environment_id}")).await;
-        }
-        let lake_dir = lake::lake_catalog(p.workspace_id)
-            .parent()
-            .expect("lake workspace directory")
-            .to_owned();
-        let _ = tokio::fs::remove_dir_all(lake_dir).await;
-        crate::infrastructure::storage::object_storage::delete_prefix(&format!(
-            "lake/{}",
-            p.workspace_id
-        ))
-        .await
-        .map_err(mcp_error)?;
         structured(json!({"deleted": true, "workspaceId": p.workspace_id}))
     }
 }

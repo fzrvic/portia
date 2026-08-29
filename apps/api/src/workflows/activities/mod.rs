@@ -15,16 +15,17 @@ use super::{
 use crate::application::ports::{
     dataset::{DatasetJobRepository, DatasetRepository},
     dbt::{DbtMaterializationRepository, DbtProjectRepository},
+    dbt_runner::{DbtRunRequest, DbtRunResult},
     environment::EnvironmentRepository,
     google_drive_job::GoogleDriveJobRepository,
-    lake::{LakeJobRepository, LakeRepository},
+    lake::{LakeCatalogManager, LakeJobRepository, LakeRepository},
     lake_change_outbox::LakeChangeOutboxRepository,
+    object_store::ObjectStore,
     query_execution::QueryExecutionRepository,
-    raw::RawRepository,
+    raw::{RawRepository, RawStorageManager},
     raw_job::RawJobRepository,
-    workspace_lake_refresh::WorkspaceLakeRefreshRepository,
+    workspace_lake_refresh::{LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository},
 };
-use crate::infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 mod dataset_reconciliation;
 mod dbt_materialization;
@@ -49,6 +50,10 @@ pub struct JobActivities {
     pub(super) raw_repo: Arc<dyn RawRepository>,
     pub(super) raw_job_repo: Arc<dyn RawJobRepository>,
     pub(super) workspace_lake_refresh_repo: Arc<dyn WorkspaceLakeRefreshRepository>,
+    pub(super) lake_catalog_manager: Arc<dyn LakeCatalogManager>,
+    pub(super) lake_environment_reconciler: Arc<dyn LakeEnvironmentReconciler>,
+    pub(super) object_store: Arc<dyn ObjectStore>,
+    pub(super) raw_storage: Arc<dyn RawStorageManager>,
     pub(super) kaggle_slots: Arc<Semaphore>,
     pub(super) repository_slots: Arc<Semaphore>,
     pub(super) query_slots: Arc<Semaphore>,
@@ -71,6 +76,10 @@ impl JobActivities {
         raw_repo: Arc<dyn RawRepository>,
         raw_job_repo: Arc<dyn RawJobRepository>,
         workspace_lake_refresh_repo: Arc<dyn WorkspaceLakeRefreshRepository>,
+        lake_catalog_manager: Arc<dyn LakeCatalogManager>,
+        lake_environment_reconciler: Arc<dyn LakeEnvironmentReconciler>,
+        object_store: Arc<dyn ObjectStore>,
+        raw_storage: Arc<dyn RawStorageManager>,
     ) -> Self {
         Self {
             pool,
@@ -87,6 +96,10 @@ impl JobActivities {
             raw_repo,
             raw_job_repo,
             workspace_lake_refresh_repo,
+            lake_catalog_manager,
+            lake_environment_reconciler,
+            object_store,
+            raw_storage,
             kaggle_slots: Arc::new(Semaphore::new(1)),
             repository_slots: Arc::new(Semaphore::new(1)),
             query_slots: Arc::new(Semaphore::new(2)),

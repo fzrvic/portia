@@ -38,41 +38,33 @@ pub(super) async fn submit(
     if input.sql.trim().is_empty() {
         return Err(invalid("SQL text cannot be empty"));
     }
-    let service = crate::application::EnvironmentApplicationService::new(
+    let env_service = crate::application::EnvironmentApplicationService::new(
         server.state.environment_repo.clone(),
     );
-    let environment = service
+    let environment = env_service
         .find_environment(input.workspace_id, input.environment_id)
         .await
         .map_err(mcp_error)?
         .ok_or_else(|| invalid("Data environment not found"))?;
-    let job = server
-        .state
-        .jobs
-        .submit(input.workspace_id, &environment, input.sql, "EDITOR".into())
-        .await
-        .map_err(|e| match e {
-            crate::infrastructure::postgres::execution::SubmitError::Database(error) => {
-                mcp_error(error.to_string())
-            }
-        })?;
-    let workflow_input = crate::workflows::query_execution::QueryExecutionInput {
-        execution_id: job.id,
-        workspace_id: input.workspace_id,
-        environment_provider: environment.provider_type,
-        environment_db_path: environment
-            .config
-            .get("db_path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-        sql_text: job.sql_text.clone(),
-        purpose: job.purpose.clone(),
-    };
-    server
-        .state
-        .temporal
-        .start_query_execution(workflow_input)
+    let db_path = environment
+        .config
+        .get("db_path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let query_service = crate::application::QueryExecutionApplicationService::with_launcher(
+        server.state.query_execution_repo.clone(),
+        Arc::new(server.state.temporal.clone()),
+    );
+
+    let job = query_service
+        .submit_query(
+            input.workspace_id,
+            input.environment_id,
+            &environment.provider_type,
+            db_path,
+            &input.sql,
+            "EDITOR",
+        )
         .await
         .map_err(mcp_error)?;
 

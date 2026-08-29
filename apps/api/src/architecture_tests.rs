@@ -210,4 +210,150 @@ mod tests {
             all_violations.join("\n")
         );
     }
+
+    #[test]
+    fn delivery_routes_do_not_import_concrete_postgres_repositories() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let routes_dir = manifest_dir.join("src/routes");
+        assert!(routes_dir.exists(), "src/routes directory must exist");
+
+        let files = collect_rs_files(&routes_dir);
+        assert!(!files.is_empty(), "src/routes must contain rust files");
+
+        let forbidden = ["crate::infrastructure::postgres"];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in routes layer -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Routes layer architecture violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn individual_route_modules_do_not_import_infrastructure() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let routes_dir = manifest_dir.join("src/routes");
+        assert!(routes_dir.exists(), "src/routes directory must exist");
+
+        let files = collect_rs_files(&routes_dir);
+        assert!(!files.is_empty(), "src/routes must contain rust files");
+
+        let forbidden = ["crate::infrastructure", "infrastructure::"];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            // mod.rs manages top-level router mounting (observability, body limit)
+            if file.file_name().and_then(|s| s.to_str()) == Some("mod.rs") {
+                continue;
+            }
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in route handler '{}' -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    file.file_name().unwrap().to_str().unwrap(),
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Individual route module infrastructure violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn mcp_modules_do_not_import_infrastructure() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mcp_dir = manifest_dir.join("src/mcp");
+        assert!(mcp_dir.exists(), "src/mcp directory must exist");
+
+        let files = collect_rs_files(&mcp_dir);
+        assert!(!files.is_empty(), "src/mcp must contain rust files");
+
+        let forbidden = ["crate::infrastructure", "infrastructure::"];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in MCP module '{}' -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    file.file_name().unwrap().to_str().unwrap(),
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "MCP layer infrastructure violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn activity_modules_do_not_import_duckdb_or_storage_infrastructure() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let activities_dir = manifest_dir.join("src/workflows/activities");
+        assert!(
+            activities_dir.exists(),
+            "src/workflows/activities directory must exist"
+        );
+
+        let files = collect_rs_files(&activities_dir);
+        assert!(
+            !files.is_empty(),
+            "src/workflows/activities must contain rust files"
+        );
+
+        let forbidden = [
+            "crate::infrastructure::duckdb::lake",
+            "crate::infrastructure::duckdb::reconciliation",
+            "crate::infrastructure::storage",
+            "crate::infrastructure::temporal::dbt_runner",
+        ];
+
+        let mut all_violations = Vec::new();
+        for file in files {
+            let violations = check_file_forbidden_tokens(&file, &forbidden);
+            for (line_num, token, line_content) in violations {
+                all_violations.push(format!(
+                    "{}:{}: forbidden import/token '{}' in activity module '{}' -> '{}'",
+                    file.display(),
+                    line_num,
+                    token,
+                    file.file_name().unwrap().to_str().unwrap(),
+                    line_content.trim()
+                ));
+            }
+        }
+
+        assert!(
+            all_violations.is_empty(),
+            "Activity modules infrastructure violations detected:\n{}",
+            all_violations.join("\n")
+        );
+    }
 }

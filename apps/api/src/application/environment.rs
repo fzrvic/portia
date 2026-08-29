@@ -3,16 +3,53 @@ use uuid::Uuid;
 
 use crate::application::ports::environment::{
     CreateEnvironmentInput, DataEnvironmentRecord, EnvironmentRepository,
+    EnvironmentSchemaInspector, TableSchemaRecord,
 };
 
 #[derive(Clone)]
 pub struct EnvironmentApplicationService {
     environment_repo: Arc<dyn EnvironmentRepository>,
+    schema_inspector: Option<Arc<dyn EnvironmentSchemaInspector>>,
 }
 
 impl EnvironmentApplicationService {
     pub fn new(environment_repo: Arc<dyn EnvironmentRepository>) -> Self {
-        Self { environment_repo }
+        Self {
+            environment_repo,
+            schema_inspector: None,
+        }
+    }
+
+    pub fn with_inspector(
+        environment_repo: Arc<dyn EnvironmentRepository>,
+        schema_inspector: Arc<dyn EnvironmentSchemaInspector>,
+    ) -> Self {
+        Self {
+            environment_repo,
+            schema_inspector: Some(schema_inspector),
+        }
+    }
+
+    pub async fn get_schema(
+        &self,
+        workspace_id: Uuid,
+        environment_id: Uuid,
+    ) -> Result<Vec<TableSchemaRecord>, String> {
+        let env = self
+            .ensure_environment(workspace_id, environment_id)
+            .await?;
+        let db_path = env
+            .config
+            .get("db_path")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Environment database path is not configured".to_string())?;
+        let inspector = self
+            .schema_inspector
+            .as_ref()
+            .ok_or_else(|| "Schema inspector not configured".to_string())?;
+        inspector
+            .inspect_schema(env.provider_type, db_path.to_string())
+            .await
     }
 
     pub async fn list_environments(
@@ -165,5 +202,51 @@ mod tests {
             .await;
         assert!(not_found.is_err());
         assert_eq!(not_found.unwrap_err(), "Data environment not found");
+    }
+
+    struct MockInspector;
+
+    #[async_trait::async_trait]
+    impl crate::application::ports::environment::EnvironmentSchemaInspector for MockInspector {
+        async fn inspect_schema(
+            &self,
+            _provider_type: String,
+            _db_path: String,
+        ) -> Result<Vec<crate::application::ports::environment::TableSchemaRecord>, String>
+        {
+            Ok(vec![
+                crate::application::ports::environment::TableSchemaRecord {
+                    name: "users".to_string(),
+                    columns: vec![crate::application::ports::environment::ColumnSchemaRecord {
+                        name: "id".to_string(),
+                        data_type: "INTEGER".to_string(),
+                    }],
+                },
+            ])
+        }
+    }
+
+    #[tokio::test]
+    async fn environment_service_inspects_schema() {
+        let repo = Arc::new(MockEnvironmentRepository::default());
+        let inspector = Arc::new(MockInspector);
+        let service = EnvironmentApplicationService::with_inspector(repo, inspector);
+        let workspace_id = Uuid::new_v4();
+
+        let env = service
+            .create_environment(
+                workspace_id,
+                CreateEnvironmentInput {
+                    name: "DuckDB Test".to_string(),
+                    provider_type: "DUCKDB".to_string(),
+                    config: Some(serde_json::json!({"db_path": "/tmp/test.duckdb"})),
+                },
+            )
+            .await
+            .unwrap();
+
+        let schema = service.get_schema(workspace_id, env.id).await.unwrap();
+        assert_eq!(schema.len(), 1);
+        assert_eq!(schema[0].name, "users");
     }
 }

@@ -1,18 +1,67 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::application::ports::query_execution::{QueryExecutionRecord, QueryExecutionRepository};
+use crate::application::ports::query_execution::{
+    QueryExecutionRecord, QueryExecutionRepository, QueryWorkflowLauncher,
+};
 
 #[derive(Clone)]
 pub struct QueryExecutionApplicationService {
     query_execution_repo: Arc<dyn QueryExecutionRepository>,
+    workflow_launcher: Option<Arc<dyn QueryWorkflowLauncher>>,
 }
 
 impl QueryExecutionApplicationService {
     pub fn new(query_execution_repo: Arc<dyn QueryExecutionRepository>) -> Self {
         Self {
             query_execution_repo,
+            workflow_launcher: None,
         }
+    }
+
+    pub fn with_launcher(
+        query_execution_repo: Arc<dyn QueryExecutionRepository>,
+        workflow_launcher: Arc<dyn QueryWorkflowLauncher>,
+    ) -> Self {
+        Self {
+            query_execution_repo,
+            workflow_launcher: Some(workflow_launcher),
+        }
+    }
+
+    pub async fn submit_query(
+        &self,
+        workspace_id: Uuid,
+        environment_id: Uuid,
+        provider: &str,
+        db_path: &str,
+        sql: &str,
+        purpose: &str,
+    ) -> Result<QueryExecutionRecord, String> {
+        let job = self
+            .query_execution_repo
+            .submit(
+                workspace_id,
+                environment_id,
+                provider,
+                db_path,
+                sql,
+                purpose,
+            )
+            .await?;
+        if let Some(launcher) = &self.workflow_launcher {
+            launcher
+                .start_query_execution(
+                    job.id,
+                    workspace_id,
+                    provider.to_string(),
+                    db_path.to_string(),
+                    sql.to_string(),
+                    purpose.to_string(),
+                )
+                .await?;
+        }
+        Ok(job)
     }
 
     pub async fn list_executions(
@@ -275,5 +324,51 @@ mod tests {
             .unwrap();
         assert!(cancelled.is_some());
         assert_eq!(cancelled.unwrap().status, "CANCELLED");
+    }
+
+    #[derive(Default)]
+    struct MockQueryLauncher {
+        launched: Mutex<Vec<Uuid>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::application::ports::query_execution::QueryWorkflowLauncher for MockQueryLauncher {
+        async fn start_query_execution(
+            &self,
+            execution_id: Uuid,
+            _workspace_id: Uuid,
+            _environment_provider: String,
+            _environment_db_path: String,
+            _sql_text: String,
+            _purpose: String,
+        ) -> Result<(), String> {
+            self.launched.lock().unwrap().push(execution_id);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn query_execution_service_submits_and_launches_workflow() {
+        let repo = Arc::new(MockQueryExecutionRepository::default());
+        let launcher = Arc::new(MockQueryLauncher::default());
+        let service =
+            QueryExecutionApplicationService::with_launcher(repo.clone(), launcher.clone());
+        let workspace_id = Uuid::new_v4();
+        let env_id = Uuid::new_v4();
+
+        let job = service
+            .submit_query(
+                workspace_id,
+                env_id,
+                "DUCKDB",
+                "/tmp/duck.db",
+                "SELECT 1",
+                "EDITOR",
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(job.status, "QUEUED");
+        assert_eq!(launcher.launched.lock().unwrap().as_slice(), &[job.id]);
     }
 }

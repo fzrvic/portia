@@ -1,6 +1,7 @@
 pub mod dataset;
 pub mod dbt;
 pub mod dbt_project_store;
+pub mod dbt_runner;
 pub mod environment;
 pub mod google_drive_job;
 pub mod lake;

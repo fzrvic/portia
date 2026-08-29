@@ -14,12 +14,14 @@ use crate::{
     application::{
         ports::{
             google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
-            raw::{RawAssetRecord as RawAsset, RawFileRecord as RawFile},
+            raw::{
+                KaggleSearchResultRecord as KaggleSearchResult, RawAssetRecord as RawAsset,
+                RawFileRecord as RawFile,
+            },
             raw_job::DatasetImportJobRecord as DatasetImportJob,
         },
         RawAssetApplicationService,
     },
-    infrastructure::{imports::kaggle::KaggleSearchResult, storage::raw},
     routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
     AppState,
 };
@@ -34,7 +36,7 @@ pub struct CreateKaggleImportReq {
 }
 
 fn raw_service(state: &AppState) -> RawAssetApplicationService {
-    RawAssetApplicationService::new(state.raw_repo.clone())
+    RawAssetApplicationService::with_storage(state.raw_repo.clone(), state.raw_storage.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -116,16 +118,20 @@ pub async fn upload_raw(
                     })?
                     .to_string();
                 crate::domain::raw_assets::safe_file_name(&file_name).map_err(service)?;
-                let target = raw::original_path(asset_id, &file_name).map_err(service)?;
+                let target = state
+                    .raw_storage
+                    .original_path(asset_id, &file_name)
+                    .map_err(service)?;
                 let parent = target.parent().unwrap();
                 tokio::fs::create_dir_all(parent).await.map_err(io)?;
                 let temporary = target.with_extension("upload");
                 let mut output = tokio::fs::File::create(&temporary).await.map_err(io)?;
                 let mut size = 0usize;
                 let mut field = field;
+                let max_bytes = state.raw_storage.max_upload_bytes();
                 while let Some(chunk) = field.chunk().await.map_err(bad)? {
                     size += chunk.len();
-                    if size > raw::MAX_UPLOAD_BYTES {
+                    if size > max_bytes {
                         let _ = tokio::fs::remove_file(&temporary).await;
                         return Err((
                             StatusCode::BAD_REQUEST,
@@ -148,38 +154,22 @@ pub async fn upload_raw(
         )
     })?;
     let display_name = valid_name(name.unwrap_or_else(|| file_name.clone()))?;
-    let asset_dir = raw::raw_dir(asset_id);
     let original_path = original.to_string_lossy().to_string();
-    let outcome = tokio::task::spawn_blocking(move || raw::unpack_or_copy(asset_id, &original))
-        .await
-        .map_err(|e| service(e.to_string()))?;
-    if let Err(error) = outcome {
-        let _ = tokio::fs::remove_dir_all(&asset_dir).await;
+    if let Err(error) = state.raw_storage.unpack_or_copy(asset_id, &original).await {
+        let _ = state.raw_storage.remove_asset_dir(asset_id).await;
         return Err(service(error));
     }
 
-    let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(asset_id))
-        .await
-        .map_err(|e| service(e.to_string()))?
-        .map_err(service)?;
-
     let asset = raw_service(&state)
-        .create_raw_asset(
-            asset_id,
+        .process_uploaded_asset(
             workspace_id,
+            asset_id,
             display_name,
             description.filter(|s| !s.trim().is_empty()),
-            "UPLOAD",
             original_path,
-            serde_json::json!({}),
-            files,
         )
         .await
         .map_err(internal_error_string)?;
-    raw::upload_asset(asset_id).await.map_err(service)?;
-    tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
-        .await
-        .map_err(io)?;
 
     Ok(Json(asset))
 }
@@ -188,38 +178,19 @@ pub async fn delete_raw(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, asset_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    ensure_asset(&state, workspace_id, asset_id).await?;
-    state
-        .raw_repo
-        .delete_raw_asset(workspace_id, asset_id)
+    raw_service(&state)
+        .delete_asset_and_storage(workspace_id, asset_id)
         .await
-        .map_err(internal_error_string)?
+        .map_err(|err| {
+            if err.contains("not found") {
+                (StatusCode::NOT_FOUND, err)
+            } else {
+                internal_error_string(err)
+            }
+        })?
         .map_err(|err| (StatusCode::CONFLICT, err))?;
-    raw::delete_asset(asset_id).await.map_err(service)?;
 
-    tokio::fs::remove_dir_all(raw::raw_dir(asset_id))
-        .await
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                (StatusCode::NO_CONTENT, String::new())
-            } else {
-                io(e)
-            }
-        })?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn ensure_asset(state: &AppState, workspace_id: Uuid, asset_id: Uuid) -> ApiResult<RawAsset> {
-    raw_service(state)
-        .ensure_asset(workspace_id, asset_id)
-        .await
-        .map_err(|e| {
-            if e.contains("not found") {
-                (StatusCode::NOT_FOUND, e)
-            } else {
-                internal_error_string(e)
-            }
-        })
 }
 
 #[derive(serde::Deserialize)]

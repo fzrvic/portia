@@ -222,6 +222,10 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for FakeObjectStore {
+        async fn get_object(&self, _key: &str) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+
         async fn delete_prefix(&self, _prefix: &str) -> Result<(), String> {
             self.delete_prefix_calls.fetch_add(1, Ordering::SeqCst);
             Ok(())

@@ -5,10 +5,7 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
-use crate::{
-    infrastructure::temporal::dbt_runner::{DbtRunRequest, DbtRunResult},
-    infrastructure::{duckdb::lake, storage::object_storage},
-};
+use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 pub(super) async fn prepare(
     activities: Arc<JobActivities>,
@@ -82,7 +79,9 @@ pub(super) async fn promote(
         .await
         .map_err(activity_error)?
         .ok_or_else(|| activity_error("dbt model not found"))?;
-    let artifact = object_storage::get_object(&result.target_database_path)
+    let artifact = activities
+        .object_store
+        .get_object(&result.target_database_path)
         .await
         .map_err(activity_error)?;
     let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
@@ -92,12 +91,10 @@ pub(super) async fn promote(
     let workspace_id = run.workspace_id;
     let relation = result.relation_name.clone();
     let lake_name = model.lake_table_name.clone();
-    let import_path = path.clone();
-    let imported = tokio::task::spawn_blocking(move || {
-        lake::import_dbt_relation(workspace_id, &import_path, &relation, &lake_name, run_id)
-    })
-    .await
-    .map_err(|error| activity_error(error.to_string()))?;
+    let imported = activities
+        .lake_catalog_manager
+        .import_dbt_relation(workspace_id, &path, &relation, &lake_name, run_id)
+        .await;
     let _ = tokio::fs::remove_file(&path).await;
     let promotion = match imported {
         Ok(promotion) => promotion,
@@ -120,16 +117,14 @@ pub(super) async fn promote(
         )
         .await
     {
-        let workspace_id = run.workspace_id;
-        let lake_name = model.lake_table_name.clone();
-        let backup = promotion.backup_table_name.clone();
-        let rollback = tokio::task::spawn_blocking(move || {
-            lake::rollback_dbt_promotion(workspace_id, &lake_name, backup.as_deref())
-        })
-        .await;
-        let rollback_error = rollback
-            .map_err(|join_error| join_error.to_string())
-            .and_then(|result| result)
+        let rollback_error = activities
+            .lake_catalog_manager
+            .rollback_dbt_promotion(
+                workspace_id,
+                &model.lake_table_name,
+                promotion.backup_table_name.as_deref(),
+            )
+            .await
             .err();
         let message = rollback_error.map_or_else(
             || error.to_string(),
@@ -156,13 +151,10 @@ pub(super) async fn promote(
         )
         .await
         .map_err(activity_error)?;
-    let backup = promotion.backup_table_name.clone();
-    if let Err(cleanup_error) = tokio::task::spawn_blocking(move || {
-        lake::finalize_dbt_promotion(workspace_id, backup.as_deref())
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|result| result)
+    if let Err(cleanup_error) = activities
+        .lake_catalog_manager
+        .finalize_dbt_promotion(workspace_id, promotion.backup_table_name.as_deref())
+        .await
     {
         error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
     }

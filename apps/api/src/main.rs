@@ -85,6 +85,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.clone(),
         ),
     );
+    let workspace_lake_refresh_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
+            pool.clone(),
+        ),
+    );
+    let workspace_cleaner = Arc::new(
+        learnsql_api::infrastructure::storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner::new(),
+    );
+    let lake_catalog_manager =
+        Arc::new(learnsql_api::infrastructure::duckdb::lake_engine::DuckDbLakeCatalogEngine::new());
+    let raw_storage = Arc::new(
+        learnsql_api::infrastructure::storage::raw_manager::LocalAndObjectRawStorage::new(),
+    );
+    let environment_schema_inspector = Arc::new(
+        learnsql_api::infrastructure::duckdb::sql_engine::DuckDbEnvironmentSchemaInspector::new(),
+    );
 
     environment_repo.provision_stable_databases().await?;
     let removed = environment_repo.reconcile_legacy_environments().await?;
@@ -150,7 +166,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         dbt_project_store,
         dbt_materialization_repo,
         lake_change_outbox_repo,
+        workspace_lake_refresh_repo,
+        workspace_cleaner,
+        lake_catalog_manager,
+        raw_storage,
+        environment_schema_inspector,
     }));
+
     let address = "0.0.0.0:4000";
     println!("🚀 LearnSQL Rust Backend running live at http://{address}");
     let listener = tokio::net::TcpListener::bind(address).await?;

@@ -282,6 +282,10 @@ impl S3ObjectStore {
 
 #[async_trait::async_trait]
 impl crate::application::ports::object_store::ObjectStore for S3ObjectStore {
+    async fn get_object(&self, key: &str) -> Result<Vec<u8>, String> {
+        get_object(key).await
+    }
+
     async fn delete_prefix(&self, prefix: &str) -> Result<(), String> {
         delete_prefix(prefix).await
     }

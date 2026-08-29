@@ -26,6 +26,25 @@ pub struct RawFileRecord {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleFileRecord {
+    pub name: String,
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KaggleSearchResultRecord {
+    pub dataset_ref: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub url: String,
+    pub license_name: Option<String>,
+    pub version: Option<String>,
+    pub files: Vec<KaggleFileRecord>,
+}
+
 #[async_trait::async_trait]
 pub trait RawRepository: Send + Sync {
     async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String>;
@@ -58,13 +77,32 @@ pub trait RawRepository: Send + Sync {
     ) -> Result<Result<(), String>, String>;
 }
 
+#[async_trait::async_trait]
+pub trait RawStorageManager: Send + Sync {
+    fn asset_dir(&self, asset_id: Uuid) -> std::path::PathBuf;
+    fn original_path(&self, asset_id: Uuid, file_name: &str) -> Result<std::path::PathBuf, String>;
+    fn max_upload_bytes(&self) -> usize;
+    async fn unpack_or_copy(
+        &self,
+        asset_id: Uuid,
+        original: &std::path::Path,
+    ) -> Result<(), String>;
+    async fn discover_files(&self, asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String>;
+    async fn hydrate_asset(&self, asset_id: Uuid) -> Result<(), String>;
+    async fn upload_asset(&self, asset_id: Uuid) -> Result<(), String>;
+    async fn delete_asset(&self, asset_id: Uuid) -> Result<(), String>;
+    async fn remove_asset_dir(&self, asset_id: Uuid) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::RawRepository;
+    use super::{RawRepository, RawStorageManager};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_repo(_: Option<&dyn RawRepository>) {}
+        fn accepts_storage(_: Option<&dyn RawStorageManager>) {}
         accepts_repo(None);
+        accepts_storage(None);
     }
 }

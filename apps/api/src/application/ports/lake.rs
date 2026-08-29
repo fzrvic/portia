@@ -144,15 +144,74 @@ pub trait LakeJobRepository: Send + Sync {
     ) -> Result<Option<LakeImportJobRecord>, String>;
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DbtRelationPromotionRecord {
+    pub row_count: i64,
+    pub schema_json: serde_json::Value,
+    pub backup_table_name: Option<String>,
+}
+
+#[async_trait::async_trait]
+pub trait LakeCatalogManager: Send + Sync {
+    async fn drop_table(&self, workspace_id: Uuid, table_name: &str) -> Result<(), String>;
+    async fn export_query_to_parquet(
+        &self,
+        provider: &str,
+        db_path: &std::path::Path,
+        sql: &str,
+        export_path: &std::path::Path,
+    ) -> Result<(), String>;
+    async fn import_parquet_file(
+        &self,
+        workspace_id: Uuid,
+        raw_file: &crate::application::ports::raw::RawFileRecord,
+        table_name: &str,
+    ) -> Result<(String, i64, serde_json::Value, Option<String>), String>;
+    async fn import_file(
+        &self,
+        workspace_id: Uuid,
+        raw_file: &crate::application::ports::raw::RawFileRecord,
+        requested_table_name: &str,
+    ) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String>;
+    async fn import_dbt_relation(
+        &self,
+        workspace_id: Uuid,
+        import_path: &std::path::Path,
+        relation_name: &str,
+        lake_name: &str,
+        run_id: Uuid,
+    ) -> Result<DbtRelationPromotionRecord, String>;
+    async fn rollback_dbt_promotion(
+        &self,
+        workspace_id: Uuid,
+        lake_table_name: &str,
+        backup_table_name: Option<&str>,
+    ) -> Result<(), String>;
+    async fn finalize_dbt_promotion(
+        &self,
+        workspace_id: Uuid,
+        backup_table_name: Option<&str>,
+    ) -> Result<(), String>;
+}
+
+#[async_trait::async_trait]
+pub trait LakeWorkflowLauncher: Send + Sync {
+    async fn start_ingestion(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LakeJobRepository, LakeRepository};
+    use super::{LakeCatalogManager, LakeJobRepository, LakeRepository, LakeWorkflowLauncher};
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {
         fn accepts_lake_repo(_: Option<&dyn LakeRepository>) {}
         fn accepts_job_repo(_: Option<&dyn LakeJobRepository>) {}
+        fn accepts_catalog_manager(_: Option<&dyn LakeCatalogManager>) {}
+        fn accepts_workflow_launcher(_: Option<&dyn LakeWorkflowLauncher>) {}
         accepts_lake_repo(None);
         accepts_job_repo(None);
+        accepts_catalog_manager(None);
+        accepts_workflow_launcher(None);
     }
 }

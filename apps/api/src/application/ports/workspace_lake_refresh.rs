@@ -64,19 +64,38 @@ pub trait WorkspaceLakeRefreshStarter: Send + Sync {
     ) -> Result<String, String>;
 }
 
+/// Application port for reconciling, staging, and swapping environment databases.
+#[async_trait::async_trait]
+pub trait LakeEnvironmentReconciler: Send + Sync {
+    async fn reconcile_and_swap_environment(
+        &self,
+        workspace_id: Uuid,
+        environment_id: Uuid,
+        provider: String,
+        memberships: Vec<(String, String)>,
+        preserve_unaffected_datasets: bool,
+        job_id: Uuid,
+    ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String>;
+
+    fn restore_backups(
+        &self,
+        backups: &[(std::path::PathBuf, Option<std::path::PathBuf>)],
+    ) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter};
+    use super::{
+        LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter,
+    };
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_repo(_: Option<&dyn WorkspaceLakeRefreshRepository>) {}
-        accepts_repo(None);
-    }
-
-    #[test]
-    fn starter_contract_supports_trait_object_injection() {
         fn accepts_starter(_: Option<&dyn WorkspaceLakeRefreshStarter>) {}
+        fn accepts_reconciler(_: Option<&dyn LakeEnvironmentReconciler>) {}
+        accepts_repo(None);
         accepts_starter(None);
+        accepts_reconciler(None);
     }
 }

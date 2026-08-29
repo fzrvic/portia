@@ -3,16 +3,31 @@ use uuid::Uuid;
 
 use crate::application::ports::workspace::{
     UserRecord, WorkspaceDetailsRecord, WorkspaceFilesRecord, WorkspaceRecord, WorkspaceRepository,
+    WorkspaceStorageCleaner,
 };
 
 #[derive(Clone)]
 pub struct WorkspaceApplicationService {
     workspace_repo: Arc<dyn WorkspaceRepository>,
+    storage_cleaner: Option<Arc<dyn WorkspaceStorageCleaner>>,
 }
 
 impl WorkspaceApplicationService {
     pub fn new(workspace_repo: Arc<dyn WorkspaceRepository>) -> Self {
-        Self { workspace_repo }
+        Self {
+            workspace_repo,
+            storage_cleaner: None,
+        }
+    }
+
+    pub fn with_cleaner(
+        workspace_repo: Arc<dyn WorkspaceRepository>,
+        storage_cleaner: Arc<dyn WorkspaceStorageCleaner>,
+    ) -> Self {
+        Self {
+            workspace_repo,
+            storage_cleaner: Some(storage_cleaner),
+        }
     }
 
     pub async fn get_default_user(&self) -> Result<Option<UserRecord>, String> {
@@ -21,6 +36,13 @@ impl WorkspaceApplicationService {
 
     pub async fn list_workspaces(&self) -> Result<Vec<WorkspaceRecord>, String> {
         self.workspace_repo.list().await
+    }
+
+    pub async fn list_workspaces_for_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WorkspaceRecord>, String> {
+        self.workspace_repo.list_for_user(user_id).await
     }
 
     pub async fn get_details(
@@ -48,11 +70,16 @@ impl WorkspaceApplicationService {
     pub async fn delete_workspace(
         &self,
         workspace_id: Uuid,
-    ) -> Result<WorkspaceFilesRecord, String> {
-        self.workspace_repo
-            .delete(workspace_id)
-            .await?
-            .ok_or_else(|| "Workspace not found".to_string())
+    ) -> Result<Option<WorkspaceFilesRecord>, String> {
+        let files = self.workspace_repo.delete(workspace_id).await?;
+        if let Some(files) = &files {
+            if let Some(cleaner) = &self.storage_cleaner {
+                cleaner
+                    .cleanup_workspace_storage(workspace_id, files)
+                    .await?;
+            }
+        }
+        Ok(files)
     }
 }
 
@@ -186,6 +213,7 @@ mod tests {
             name: "Dev User".to_string(),
             created_at: chrono::Utc::now(),
         };
+        let user_id = user.id;
         let repo = Arc::new(MockWorkspaceRepository {
             user: Some(user),
             workspaces: Mutex::new(Vec::new()),
@@ -198,12 +226,61 @@ mod tests {
             .unwrap();
         assert_eq!(ws.name, "Analytics Workspace");
 
+        let user_workspaces = service.list_workspaces_for_user(user_id).await.unwrap();
+        assert_eq!(user_workspaces.len(), 1);
+        assert_eq!(user_workspaces[0].name, "Analytics Workspace");
+
         let details = service.get_details(ws.id).await.unwrap();
         assert!(details.is_some());
         assert_eq!(details.unwrap().workspace.name, "Analytics Workspace");
 
         let files = service.delete_workspace(ws.id).await.unwrap();
-        assert!(files.raw_asset_ids.is_empty());
+        assert!(files.is_some());
+        assert!(files.unwrap().raw_asset_ids.is_empty());
+    }
+
+    struct MockStorageCleaner {
+        cleaned: Mutex<Vec<Uuid>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::application::ports::workspace::WorkspaceStorageCleaner for MockStorageCleaner {
+        async fn cleanup_workspace_storage(
+            &self,
+            workspace_id: Uuid,
+            _files: &WorkspaceFilesRecord,
+        ) -> Result<(), String> {
+            self.cleaned.lock().unwrap().push(workspace_id);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_service_deletes_and_cleans_storage() {
+        let user = UserRecord {
+            id: Uuid::new_v4(),
+            email: "dev@learnsql.com".to_string(),
+            name: "Dev User".to_string(),
+            created_at: chrono::Utc::now(),
+        };
+        let repo = Arc::new(MockWorkspaceRepository {
+            user: Some(user),
+            workspaces: Mutex::new(Vec::new()),
+        });
+        let cleaner = Arc::new(MockStorageCleaner {
+            cleaned: Mutex::new(Vec::new()),
+        });
+        let service = WorkspaceApplicationService::with_cleaner(repo, cleaner.clone());
+
+        let ws = service
+            .create_workspace("Cleaned Workspace", None)
+            .await
+            .unwrap();
+
+        let files = service.delete_workspace(ws.id).await.unwrap();
+        assert!(files.is_some());
+        assert_eq!(cleaner.cleaned.lock().unwrap().len(), 1);
+        assert_eq!(cleaner.cleaned.lock().unwrap()[0], ws.id);
     }
 
     #[tokio::test]
@@ -216,6 +293,9 @@ mod tests {
 
         let result = service.create_workspace("   ", None).await;
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), "Workspace name cannot be empty");
+        assert_eq!(
+            result.unwrap_err(),
+            "Workspace name cannot be empty".to_string()
+        );
     }
 }

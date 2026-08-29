@@ -4,10 +4,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
-use crate::{
-    infrastructure::{duckdb::lake, storage::raw},
-    workflows::lake_ingestion::LakeIngestionOutput,
-};
+use crate::workflows::lake_ingestion::LakeIngestionOutput;
 
 pub(super) async fn run(
     activities: Arc<JobActivities>,
@@ -77,7 +74,10 @@ async fn run_inner(
             return Err("Lake import cancelled".to_string());
         }
         ctx.record_heartbeat(vec![]);
-        raw::hydrate_asset(file.raw_asset_id).await?;
+        activities
+            .raw_storage
+            .hydrate_asset(file.raw_asset_id)
+            .await?;
         let requested = names.get(&file.id).cloned().unwrap_or_else(|| {
             std::path::Path::new(&file.relative_path)
                 .file_stem()
@@ -86,12 +86,10 @@ async fn run_inner(
                 .to_string()
         });
         let workspace_id = job.workspace_id;
-        let file_for_import = file.clone();
-        let imported = tokio::task::spawn_blocking(move || {
-            lake::import_file(workspace_id, &file_for_import, &requested)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let imported = activities
+            .lake_catalog_manager
+            .import_file(workspace_id, &file, &requested)
+            .await?;
         for (name, row_count, schema_json, source_table_name) in imported {
             let table = activities
                 .lake_repo
@@ -108,6 +106,7 @@ async fn run_inner(
             created_ids.push(table.id);
         }
     }
+
     activities
         .lake_job_repo
         .complete_lake_import_job(job_id, &created_ids)

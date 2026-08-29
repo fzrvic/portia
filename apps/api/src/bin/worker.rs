@@ -200,6 +200,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.clone(),
         ),
     );
+    let lake_catalog_manager =
+        Arc::new(learnsql_api::infrastructure::duckdb::lake_engine::DuckDbLakeCatalogEngine::new());
+    let lake_environment_reconciler =
+        Arc::new(learnsql_api::infrastructure::duckdb::DuckDbLakeEnvironmentReconciler);
+    let object_store =
+        Arc::new(learnsql_api::infrastructure::storage::object_storage::S3ObjectStore::new());
+    let raw_storage = Arc::new(
+        learnsql_api::infrastructure::storage::raw_manager::LocalAndObjectRawStorage::new(),
+    );
 
     let activities = JobActivities::new(
         pool,
@@ -216,6 +225,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         raw_repo,
         raw_job_repo,
         workspace_lake_refresh_repo,
+        lake_catalog_manager,
+        lake_environment_reconciler,
+        object_store,
+        raw_storage,
     );
 
     let options = WorkerOptions::new(JOB_TASK_QUEUE)

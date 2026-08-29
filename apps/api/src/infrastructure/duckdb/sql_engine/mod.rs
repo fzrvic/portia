@@ -149,6 +149,46 @@ pub(super) fn require_database_file(db_path: &str) -> Result<(), String> {
     }
 }
 
+#[derive(Default, Clone)]
+pub struct DuckDbEnvironmentSchemaInspector;
+
+impl DuckDbEnvironmentSchemaInspector {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::environment::EnvironmentSchemaInspector
+    for DuckDbEnvironmentSchemaInspector
+{
+    async fn inspect_schema(
+        &self,
+        provider_type: String,
+        db_path: String,
+    ) -> Result<Vec<crate::application::ports::environment::TableSchemaRecord>, String> {
+        let tables = schema(provider_type, db_path).await?;
+        Ok(tables
+            .into_iter()
+            .map(
+                |t| crate::application::ports::environment::TableSchemaRecord {
+                    name: t.name,
+                    columns: t
+                        .columns
+                        .into_iter()
+                        .map(
+                            |c| crate::application::ports::environment::ColumnSchemaRecord {
+                                name: c.name,
+                                data_type: c.type_name,
+                            },
+                        )
+                        .collect(),
+                },
+            )
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{query_sync, schema_sync, Provider, MAX_RESULT_ROWS};

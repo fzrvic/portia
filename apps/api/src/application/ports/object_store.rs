@@ -7,6 +7,7 @@ use async_trait::async_trait;
 
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
+    async fn get_object(&self, key: &str) -> Result<Vec<u8>, String>;
     async fn delete_prefix(&self, prefix: &str) -> Result<(), String>;
     async fn delete(&self, key: &str) -> Result<(), String>;
 }

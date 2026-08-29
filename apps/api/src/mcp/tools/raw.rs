@@ -1,7 +1,7 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
 
-use crate::infrastructure::storage::raw;
+use crate::application::RawAssetApplicationService;
 
 use super::super::{
     error::{invalid, mcp_error, structured},
@@ -10,6 +10,13 @@ use super::super::{
 };
 
 impl McpServer {
+    fn raw_service(&self) -> RawAssetApplicationService {
+        RawAssetApplicationService::with_storage(
+            self.state.raw_repo.clone(),
+            self.state.raw_storage.clone(),
+        )
+    }
+
     pub(super) async fn search_kaggle_impl(
         &self,
         Parameters(p): Parameters<KaggleSearchInput>,
@@ -111,8 +118,7 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<EntityDeleteInput>,
     ) -> Result<CallToolResult, McpError> {
-        let service =
-            crate::application::RawAssetApplicationService::new(self.state.raw_repo.clone());
+        let service = self.raw_service();
         let item = service
             .find_asset(p.workspace_id, p.id)
             .await
@@ -123,13 +129,11 @@ impl McpServer {
                 "confirm must be true and expected_name must exactly match",
             ));
         }
-        self.state
-            .raw_repo
-            .delete_raw_asset(p.workspace_id, p.id)
+        service
+            .delete_asset_and_storage(p.workspace_id, p.id)
             .await
             .map_err(mcp_error)?
             .map_err(invalid)?;
-        raw::delete_asset(p.id).await.map_err(mcp_error)?;
         structured(json!({"deleted": true, "rawAssetId": p.id}))
     }
 }

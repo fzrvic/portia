@@ -1,8 +1,5 @@
 use rmcp::{model::*, ErrorData as McpError};
-use serde_json::Value;
 use uuid::Uuid;
-
-use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshRepository;
 
 use super::{
     error::{invalid, mcp_error},
@@ -123,27 +120,15 @@ pub(super) async fn read(
             ["workspaces", _, "environments", env_id, "schema"] => {
                 let env_id =
                     Uuid::parse_str(env_id).map_err(|_| invalid("Invalid environment ID"))?;
-                let environment = server
-                    .state
-                    .environment_repo
-                    .find(workspace_id, env_id)
+                let service = crate::application::EnvironmentApplicationService::with_inspector(
+                    server.state.environment_repo.clone(),
+                    server.state.environment_schema_inspector.clone(),
+                );
+                let schema = service
+                    .get_schema(workspace_id, env_id)
                     .await
-                    .map_err(mcp_error)?
-                    .ok_or_else(|| invalid("Environment not found"))?;
-                let path = environment
-                    .config
-                    .get("db_path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| mcp_error("Environment database path is missing"))?;
-                serde_json::to_value(
-                    crate::infrastructure::duckdb::sql_engine::schema(
-                        environment.provider_type,
-                        path.into(),
-                    )
-                    .await
-                    .map_err(mcp_error)?,
-                )
-                .map_err(|e| mcp_error(e.to_string()))?
+                    .map_err(mcp_error)?;
+                serde_json::to_value(schema).map_err(|e| mcp_error(e.to_string()))?
             }
             ["workspaces", _, "raw"] => serde_json::to_value(
                 server
@@ -197,14 +182,15 @@ pub(super) async fn read(
             )
             .map_err(|e| mcp_error(e.to_string()))?,
             ["workspaces", _, "lake", "refresh-state"] => serde_json::to_value(
-                crate::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
-                    server.state.pool.clone(),
-                )
-                .list_applied_revisions(workspace_id)
-                .await
-                .map_err(mcp_error)?,
+                server
+                    .state
+                    .workspace_lake_refresh_repo
+                    .list_applied_revisions(workspace_id)
+                    .await
+                    .map_err(mcp_error)?,
             )
             .map_err(|e| mcp_error(e.to_string()))?,
+
             ["workspaces", _, "datasets"] => serde_json::to_value(
                 server
                     .state

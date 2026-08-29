@@ -79,15 +79,63 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         activities_dir = ROOT / "apps/api/src/workflows/activities"
         forbidden = [
             "crate::infrastructure::postgres",
+            "crate::infrastructure::duckdb::lake",
+            "crate::infrastructure::duckdb::reconciliation",
+            "crate::infrastructure::storage",
+            "crate::infrastructure::temporal::dbt_runner",
         ]
         violations = find_violations(activities_dir, forbidden)
         self.assertEqual(violations, [], f"Workflow activities violations found:\n" + "\n".join(violations))
+
+
+    def test_delivery_routes_inward_dependencies(self):
+        routes_dir = ROOT / "apps/api/src/routes"
+        forbidden = [
+            "crate::infrastructure::postgres",
+        ]
+        violations = find_violations(routes_dir, forbidden)
+        self.assertEqual(violations, [], f"Routes layer violations found:\n" + "\n".join(violations))
+
+    def test_individual_route_modules_have_zero_infrastructure_imports(self):
+        routes_dir = ROOT / "apps/api/src/routes"
+        forbidden = [
+            "crate::infrastructure",
+            "infrastructure::",
+        ]
+        route_files = [f for f in routes_dir.glob("*.rs") if f.name != "mod.rs"]
+        violations = []
+        for file in route_files:
+            lines = file.read_text().splitlines()
+            in_test_module = False
+            for idx, line in enumerate(lines, start=1):
+                stripped = line.strip()
+                if stripped.startswith("#[cfg(test)]"):
+                    in_test_module = True
+                if in_test_module:
+                    continue
+                if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+                    continue
+                for token in forbidden:
+                    if token in stripped:
+                        violations.append(f"{file.relative_to(ROOT)}:{idx}: forbidden token '{token}' in '{stripped}'")
+        self.assertEqual(violations, [], f"Individual route modules infrastructure violations found:\n" + "\n".join(violations))
+
+    def test_mcp_layer_has_zero_infrastructure_imports(self):
+        mcp_dir = ROOT / "apps/api/src/mcp"
+        forbidden = [
+            "crate::infrastructure",
+            "infrastructure::",
+        ]
+        violations = find_violations(mcp_dir, forbidden)
+        self.assertEqual(violations, [], f"MCP layer infrastructure violations found:\n" + "\n".join(violations))
 
     def test_legacy_repositories_storage_and_models_files_are_deleted(self):
         legacy_repositories_dir = ROOT / "apps/api/src/repositories"
         legacy_storage_file = ROOT / "apps/api/src/storage.rs"
         legacy_models_file = ROOT / "apps/api/src/models.rs"
         self.assertFalse(legacy_repositories_dir.exists(), "src/repositories/ must be permanently deleted")
+
+
         self.assertFalse(legacy_storage_file.exists(), "src/storage.rs must be permanently deleted")
         self.assertFalse(legacy_models_file.exists(), "src/models.rs must be permanently deleted")
 
@@ -95,4 +143,5 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 

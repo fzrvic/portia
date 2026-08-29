@@ -33,6 +33,18 @@ pub struct QueryExecutionTaskRecord {
     pub cancel_requested: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryResultRecord {
+    pub columns: Vec<String>,
+    pub rows: Vec<serde_json::Value>,
+    pub execution_time_ms: f64,
+    pub row_count: usize,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[async_trait::async_trait]
 pub trait QueryExecutionRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String>;
@@ -81,13 +93,28 @@ pub trait QueryExecutionRepository: Send + Sync {
     async fn prune_historical(&self, workspace_id: Uuid) -> Result<(), String>;
 }
 
+#[async_trait::async_trait]
+pub trait QueryWorkflowLauncher: Send + Sync {
+    async fn start_query_execution(
+        &self,
+        execution_id: Uuid,
+        workspace_id: Uuid,
+        environment_provider: String,
+        environment_db_path: String,
+        sql_text: String,
+        purpose: String,
+    ) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::QueryExecutionRepository;
+    use super::{QueryExecutionRepository, QueryWorkflowLauncher};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_repo(_: Option<&dyn QueryExecutionRepository>) {}
+        fn accepts_launcher(_: Option<&dyn QueryWorkflowLauncher>) {}
         accepts_repo(None);
+        accepts_launcher(None);
     }
 }

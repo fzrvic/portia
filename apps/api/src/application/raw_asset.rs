@@ -1,16 +1,32 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::application::ports::raw::{RawAssetRecord, RawFileRecord, RawRepository};
+use crate::application::ports::raw::{
+    RawAssetRecord, RawFileRecord, RawRepository, RawStorageManager,
+};
 
 #[derive(Clone)]
 pub struct RawAssetApplicationService {
     raw_repo: Arc<dyn RawRepository>,
+    raw_storage: Option<Arc<dyn RawStorageManager>>,
 }
 
 impl RawAssetApplicationService {
     pub fn new(raw_repo: Arc<dyn RawRepository>) -> Self {
-        Self { raw_repo }
+        Self {
+            raw_repo,
+            raw_storage: None,
+        }
+    }
+
+    pub fn with_storage(
+        raw_repo: Arc<dyn RawRepository>,
+        raw_storage: Arc<dyn RawStorageManager>,
+    ) -> Self {
+        Self {
+            raw_repo,
+            raw_storage: Some(raw_storage),
+        }
     }
 
     pub async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String> {
@@ -70,6 +86,58 @@ impl RawAssetApplicationService {
             .await
     }
 
+    pub async fn process_uploaded_asset(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+        name: String,
+        description: Option<String>,
+        original_path: String,
+    ) -> Result<RawAssetRecord, String> {
+        let raw_storage = self
+            .raw_storage
+            .as_ref()
+            .ok_or_else(|| "Raw storage not configured".to_string())?;
+
+        let files = match raw_storage.discover_files(asset_id).await {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = raw_storage.remove_asset_dir(asset_id).await;
+                return Err(e);
+            }
+        };
+
+        let asset = match self
+            .raw_repo
+            .create_raw_asset(
+                asset_id,
+                workspace_id,
+                name,
+                description,
+                "UPLOAD",
+                original_path,
+                serde_json::json!({}),
+                files,
+            )
+            .await
+        {
+            Ok(a) => a,
+            Err(e) => {
+                let _ = raw_storage.remove_asset_dir(asset_id).await;
+                return Err(e);
+            }
+        };
+
+        if let Err(e) = raw_storage.upload_asset(asset_id).await {
+            let _ = self.raw_repo.delete_raw_asset(workspace_id, asset_id).await;
+            let _ = raw_storage.remove_asset_dir(asset_id).await;
+            return Err(e);
+        }
+
+        let _ = raw_storage.remove_asset_dir(asset_id).await;
+        Ok(asset)
+    }
+
     pub async fn delete_asset(
         &self,
         workspace_id: Uuid,
@@ -77,6 +145,25 @@ impl RawAssetApplicationService {
     ) -> Result<Result<(), String>, String> {
         self.ensure_asset(workspace_id, asset_id).await?;
         self.raw_repo.delete_raw_asset(workspace_id, asset_id).await
+    }
+
+    pub async fn delete_asset_and_storage(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+    ) -> Result<Result<(), String>, String> {
+        self.ensure_asset(workspace_id, asset_id).await?;
+        let res = self
+            .raw_repo
+            .delete_raw_asset(workspace_id, asset_id)
+            .await?;
+        if res.is_ok() {
+            if let Some(storage) = &self.raw_storage {
+                let _ = storage.delete_asset(asset_id).await;
+                let _ = storage.remove_asset_dir(asset_id).await;
+            }
+        }
+        Ok(res)
     }
 }
 
@@ -240,5 +327,95 @@ mod tests {
         let result = service.list_files(Uuid::new_v4(), Uuid::new_v4()).await;
         assert!(result.is_err());
         assert_eq!(result.unwrap_err(), "Raw asset not found");
+    }
+
+    struct MockRawStorage {
+        deleted: Mutex<Vec<Uuid>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::application::ports::raw::RawStorageManager for MockRawStorage {
+        fn asset_dir(&self, asset_id: Uuid) -> std::path::PathBuf {
+            std::path::PathBuf::from(format!("/tmp/mock_asset_{asset_id}"))
+        }
+
+        fn original_path(
+            &self,
+            asset_id: Uuid,
+            file_name: &str,
+        ) -> Result<std::path::PathBuf, String> {
+            Ok(std::path::PathBuf::from(format!(
+                "/tmp/mock_asset_{asset_id}/{file_name}"
+            )))
+        }
+
+        fn max_upload_bytes(&self) -> usize {
+            1024 * 1024
+        }
+
+        async fn unpack_or_copy(
+            &self,
+            _asset_id: Uuid,
+            _original: &std::path::Path,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+
+        async fn discover_files(
+            &self,
+            _asset_id: Uuid,
+        ) -> Result<Vec<(String, String, i64)>, String> {
+            Ok(vec![("data.csv".to_string(), "CSV".to_string(), 100)])
+        }
+
+        async fn hydrate_asset(&self, _asset_id: Uuid) -> Result<(), String> {
+            Ok(())
+        }
+
+        async fn upload_asset(&self, _asset_id: Uuid) -> Result<(), String> {
+            Ok(())
+        }
+
+        async fn delete_asset(&self, asset_id: Uuid) -> Result<(), String> {
+            self.deleted.lock().unwrap().push(asset_id);
+            Ok(())
+        }
+
+        async fn remove_asset_dir(&self, _asset_id: Uuid) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn raw_asset_service_processes_and_deletes_with_storage() {
+        let repo = Arc::new(MockRawRepository::default());
+        let storage = Arc::new(MockRawStorage {
+            deleted: Mutex::new(Vec::new()),
+        });
+        let service = RawAssetApplicationService::with_storage(repo.clone(), storage.clone());
+        let workspace_id = Uuid::new_v4();
+        let asset_id = Uuid::new_v4();
+
+        let asset = service
+            .process_uploaded_asset(
+                workspace_id,
+                asset_id,
+                "Uploaded Set".to_string(),
+                None,
+                "/tmp/upload.csv".to_string(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(asset.name, "Uploaded Set");
+        let files = service.list_files(workspace_id, asset.id).await.unwrap();
+        assert_eq!(files.len(), 1);
+
+        let del_res = service
+            .delete_asset_and_storage(workspace_id, asset.id)
+            .await
+            .unwrap();
+        assert!(del_res.is_ok());
+        assert_eq!(storage.deleted.lock().unwrap().as_slice(), &[asset.id]);
     }
 }
