@@ -99,7 +99,7 @@ pub(super) async fn promote(
     let promotion = match imported {
         Ok(promotion) => promotion,
         Err(error) => {
-            crate::infrastructure::observability::METRICS.promotion("failed");
+            activities.telemetry_recorder.record_promotion("failed");
             return Err(activity_error(error));
         }
     };
@@ -136,7 +136,7 @@ pub(super) async fn promote(
             .dbt_materialization_repo
             .fail(run_id, &message)
             .await;
-        crate::infrastructure::observability::METRICS.promotion("failed");
+        activities.telemetry_recorder.record_promotion("failed");
         return Err(activity_error(message));
     }
     activities
@@ -159,7 +159,7 @@ pub(super) async fn promote(
         error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
     }
     info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
-    crate::infrastructure::observability::METRICS.promotion("completed");
+    activities.telemetry_recorder.record_promotion("completed");
     Ok(())
 }
 

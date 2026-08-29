@@ -29,30 +29,23 @@ pub(super) async fn run(
     }
     let started = Instant::now();
     info!(workspace_id = %input.workspace_id, job_id = %input.job_id, event_count = input.event_ids.len(), "workspace lake refresh started");
-    let mut workspace_lock = match activities.pool.begin().await {
+    let workspace_lock = match activities
+        .workspace_lock_manager
+        .acquire_workspace_lock(input.workspace_id)
+        .await
+    {
         Ok(lock) => lock,
         Err(error) => {
             let _ = activities
                 .workspace_lake_refresh_repo
-                .fail(input.job_id, &error.to_string())
+                .fail(input.job_id, &error)
                 .await;
             return Err(activity_error(error));
         }
     };
-    if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(input.workspace_id.to_string())
-        .execute(&mut *workspace_lock)
-        .await
-    {
-        let _ = workspace_lock.rollback().await;
-        let _ = activities
-            .workspace_lake_refresh_repo
-            .fail(input.job_id, &error.to_string())
-            .await;
-        return Err(activity_error(error));
-    }
     let backups = Arc::new(Mutex::new(Vec::<(PathBuf, Option<PathBuf>)>::new()));
     let refresh: Result<(), ActivityError> = async {
+
         if ctx.is_cancelled() {
             return Err(ActivityError::cancelled());
         }
@@ -147,7 +140,7 @@ pub(super) async fn run(
             .map_err(activity_error)
     }
     .await;
-    let _ = workspace_lock.rollback().await;
+    let _ = workspace_lock.release().await;
     if let Err(error) = &refresh {
         {
             let backups = backups.lock().expect("refresh backup lock poisoned");
@@ -161,9 +154,10 @@ pub(super) async fn run(
             .fail(input.job_id, &format!("{error:?}"))
             .await;
 
-        crate::infrastructure::observability::METRICS
-            .refresh(refresh_scope(&input.scope), "failed");
-        crate::infrastructure::observability::METRICS.refresh_duration(
+        activities
+            .telemetry_recorder
+            .record_refresh(refresh_scope(&input.scope), "failed");
+        activities.telemetry_recorder.record_refresh_duration(
             refresh_scope(&input.scope),
             "failed",
             started.elapsed().as_secs_f64(),
@@ -175,14 +169,16 @@ pub(super) async fn run(
             }
         }
         info!(workspace_id = %input.workspace_id, job_id = %input.job_id, "workspace lake refresh completed");
-        crate::infrastructure::observability::METRICS
-            .refresh(refresh_scope(&input.scope), "completed");
-        crate::infrastructure::observability::METRICS.refresh_duration(
+        activities
+            .telemetry_recorder
+            .record_refresh(refresh_scope(&input.scope), "completed");
+        activities.telemetry_recorder.record_refresh_duration(
             refresh_scope(&input.scope),
             "completed",
             started.elapsed().as_secs_f64(),
         );
     }
+
     refresh
 }
 

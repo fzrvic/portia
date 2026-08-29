@@ -4,7 +4,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
-use crate::{infrastructure::imports::kaggle, workflows::kaggle_import::KaggleImportOutput};
+use crate::workflows::kaggle_import::KaggleImportOutput;
 
 pub(super) async fn run(
     activities: Arc<JobActivities>,
@@ -20,7 +20,9 @@ pub(super) async fn run(
         return Err(ActivityError::cancelled());
     }
     ctx.record_heartbeat(vec![]);
-    kaggle::execute_import(&activities.pool, job_id)
+    activities
+        .kaggle_importer
+        .execute_import(job_id)
         .await
         .map_err(activity_error)?;
     let (raw_asset_id, files_imported) = activities

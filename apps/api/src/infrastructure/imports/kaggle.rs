@@ -549,7 +549,26 @@ fn kaggle_error(error: reqwest::Error) -> String {
         .unwrap_or_else(|| format!("Kaggle request failed: {error}"))
 }
 
+#[derive(Clone)]
+pub struct PostgresKaggleImporter {
+    pool: PgPool,
+}
+
+impl PostgresKaggleImporter {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::raw_job::KaggleImporter for PostgresKaggleImporter {
+    async fn execute_import(&self, job_id: Uuid) -> Result<(), String> {
+        execute_import(&self.pool, job_id).await
+    }
+}
+
 #[cfg(test)]
+
 mod tests {
     use super::{
         importable_files, is_importable_name, is_zip_download, source_key, validate_dataset_ref,

@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn activity_modules_do_not_import_duckdb_or_storage_infrastructure() {
+    fn activity_modules_do_not_import_infrastructure() {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let activities_dir = manifest_dir.join("src/workflows/activities");
         assert!(
@@ -328,12 +328,7 @@ mod tests {
             "src/workflows/activities must contain rust files"
         );
 
-        let forbidden = [
-            "crate::infrastructure::duckdb::lake",
-            "crate::infrastructure::duckdb::reconciliation",
-            "crate::infrastructure::storage",
-            "crate::infrastructure::temporal::dbt_runner",
-        ];
+        let forbidden = ["crate::infrastructure", "infrastructure::"];
 
         let mut all_violations = Vec::new();
         for file in files {

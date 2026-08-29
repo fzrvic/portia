@@ -60,13 +60,20 @@ pub trait GoogleDriveJobRepository: Send + Sync {
     async fn get_imported_file_count(&self, job_id: Uuid) -> Result<Option<(Uuid, usize)>, String>;
 }
 
+#[async_trait::async_trait]
+pub trait GoogleDriveImporter: Send + Sync {
+    async fn execute_import(&self, job_id: Uuid) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::GoogleDriveJobRepository;
+    use super::{GoogleDriveImporter, GoogleDriveJobRepository};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_job_repo(_: Option<&dyn GoogleDriveJobRepository>) {}
+        fn accepts_importer(_: Option<&dyn GoogleDriveImporter>) {}
         accepts_job_repo(None);
+        accepts_importer(None);
     }
 }

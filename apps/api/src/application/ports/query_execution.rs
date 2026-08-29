@@ -106,15 +106,28 @@ pub trait QueryWorkflowLauncher: Send + Sync {
     ) -> Result<(), String>;
 }
 
+#[async_trait::async_trait]
+pub trait QueryEngineExecutor: Send + Sync {
+    async fn execute_query(
+        &self,
+        provider: &str,
+        db_path: &str,
+        sql: &str,
+        cancellation: Option<tokio::sync::oneshot::Receiver<()>>,
+    ) -> QueryResultRecord;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{QueryExecutionRepository, QueryWorkflowLauncher};
+    use super::{QueryEngineExecutor, QueryExecutionRepository, QueryWorkflowLauncher};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_repo(_: Option<&dyn QueryExecutionRepository>) {}
         fn accepts_launcher(_: Option<&dyn QueryWorkflowLauncher>) {}
+        fn accepts_executor(_: Option<&dyn QueryEngineExecutor>) {}
         accepts_repo(None);
         accepts_launcher(None);
+        accepts_executor(None);
     }
 }

@@ -1,9 +1,16 @@
-//! Workspace Lake refresh application port.
-
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput;
+use crate::domain::lake_refresh_scope::LakeRefreshScope;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceLakeRefreshInput {
+    pub job_id: Uuid,
+    pub workspace_id: Uuid,
+    pub event_ids: Vec<Uuid>,
+    pub scope: LakeRefreshScope,
+}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceLakeRefreshJob {
@@ -83,10 +90,25 @@ pub trait LakeEnvironmentReconciler: Send + Sync {
     ) -> Result<(), String>;
 }
 
+/// Application port for acquiring advisory lock during workspace lake refresh.
+#[async_trait::async_trait]
+pub trait WorkspaceLockGuard: Send + Sync {
+    async fn release(self: Box<Self>) -> Result<(), String>;
+}
+
+#[async_trait::async_trait]
+pub trait WorkspaceLockManager: Send + Sync {
+    async fn acquire_workspace_lock(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Box<dyn WorkspaceLockGuard>, String>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter,
+        WorkspaceLockManager,
     };
 
     #[test]
@@ -94,8 +116,10 @@ mod tests {
         fn accepts_repo(_: Option<&dyn WorkspaceLakeRefreshRepository>) {}
         fn accepts_starter(_: Option<&dyn WorkspaceLakeRefreshStarter>) {}
         fn accepts_reconciler(_: Option<&dyn LakeEnvironmentReconciler>) {}
+        fn accepts_lock_mgr(_: Option<&dyn WorkspaceLockManager>) {}
         accepts_repo(None);
         accepts_starter(None);
         accepts_reconciler(None);
+        accepts_lock_mgr(None);
     }
 }

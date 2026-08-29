@@ -79,18 +79,18 @@ impl ApplicationMetrics {
         }
     }
 
-    pub fn promotion(&self, outcome: &'static str) {
+    pub fn promotion(&self, outcome: &str) {
         self.promotions.with_label_values(&[outcome]).inc();
     }
-    pub fn refresh(&self, scope: &'static str, outcome: &'static str) {
+    pub fn refresh(&self, scope: &str, outcome: &str) {
         self.refreshes.with_label_values(&[scope, outcome]).inc();
     }
-    pub fn refresh_duration(&self, scope: &'static str, outcome: &'static str, seconds: f64) {
+    pub fn refresh_duration(&self, scope: &str, outcome: &str, seconds: f64) {
         self.refresh_duration
             .with_label_values(&[scope, outcome])
             .observe(seconds);
     }
-    pub fn retention(&self, kind: &'static str, outcome: &'static str, count: u64) {
+    pub fn retention(&self, kind: &str, outcome: &str, count: u64) {
         self.retention
             .with_label_values(&[kind, outcome])
             .inc_by(count);
@@ -107,6 +107,29 @@ impl ApplicationMetrics {
 }
 
 pub static METRICS: LazyLock<ApplicationMetrics> = LazyLock::new(ApplicationMetrics::new);
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PrometheusTelemetryRecorder;
+
+impl PrometheusTelemetryRecorder {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl crate::application::ports::observability::TelemetryRecorder for PrometheusTelemetryRecorder {
+    fn record_promotion(&self, status: &str) {
+        METRICS.promotion(status);
+    }
+
+    fn record_refresh(&self, scope: &str, status: &str) {
+        METRICS.refresh(scope, status);
+    }
+
+    fn record_refresh_duration(&self, scope: &str, status: &str, duration_secs: f64) {
+        METRICS.refresh_duration(scope, status, duration_secs);
+    }
+}
 
 pub async fn record_http_request(request: Request<axum::body::Body>, next: Next) -> Response {
     let route = request

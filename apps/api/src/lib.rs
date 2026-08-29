@@ -17,6 +17,7 @@ pub struct AppState {
     pub google_drive_imports: infrastructure::imports::google_drive::GoogleDriveImportManager,
     pub temporal: infrastructure::temporal::client::TemporalClient,
     pub workspace_repo: Arc<dyn application::ports::workspace::WorkspaceRepository>,
+
     pub environment_repo: Arc<dyn application::ports::environment::EnvironmentRepository>,
     pub query_execution_repo:
         Arc<dyn application::ports::query_execution::QueryExecutionRepository>,

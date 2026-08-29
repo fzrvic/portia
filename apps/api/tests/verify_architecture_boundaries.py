@@ -78,14 +78,12 @@ class ArchitectureBoundaryTests(unittest.TestCase):
     def test_workflow_activities_inward_dependencies(self):
         activities_dir = ROOT / "apps/api/src/workflows/activities"
         forbidden = [
-            "crate::infrastructure::postgres",
-            "crate::infrastructure::duckdb::lake",
-            "crate::infrastructure::duckdb::reconciliation",
-            "crate::infrastructure::storage",
-            "crate::infrastructure::temporal::dbt_runner",
+            "crate::infrastructure",
+            "infrastructure::",
         ]
         violations = find_violations(activities_dir, forbidden)
         self.assertEqual(violations, [], f"Workflow activities violations found:\n" + "\n".join(violations))
+
 
 
     def test_delivery_routes_inward_dependencies(self):

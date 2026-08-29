@@ -468,7 +468,28 @@ pub fn is_zip_download(path: &Path) -> Result<bool, String> {
     }
 }
 
+#[derive(Clone)]
+pub struct PostgresGoogleDriveImporter {
+    pool: PgPool,
+}
+
+impl PostgresGoogleDriveImporter {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::google_drive_job::GoogleDriveImporter
+    for PostgresGoogleDriveImporter
+{
+    async fn execute_import(&self, job_id: Uuid) -> Result<(), String> {
+        execute_import(&self.pool, job_id).await
+    }
+}
+
 #[cfg(test)]
+
 mod tests {
     use super::validate_file_id;
 

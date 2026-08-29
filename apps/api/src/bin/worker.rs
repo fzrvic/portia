@@ -209,9 +209,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw_storage = Arc::new(
         learnsql_api::infrastructure::storage::raw_manager::LocalAndObjectRawStorage::new(),
     );
+    let workspace_lock_manager = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkspaceLockManager::new(pool.clone()),
+    );
+    let google_drive_importer = Arc::new(
+        learnsql_api::infrastructure::imports::google_drive::PostgresGoogleDriveImporter::new(
+            pool.clone(),
+        ),
+    );
+    let kaggle_importer = Arc::new(
+        learnsql_api::infrastructure::imports::kaggle::PostgresKaggleImporter::new(pool.clone()),
+    );
+    let query_engine_executor =
+        Arc::new(learnsql_api::infrastructure::duckdb::sql_engine::DuckDbSqlEngine::new());
+    let telemetry_recorder =
+        Arc::new(learnsql_api::infrastructure::observability::PrometheusTelemetryRecorder::new());
 
     let activities = JobActivities::new(
-        pool,
         dataset_repo,
         dataset_job_repo,
         dbt_materialization_repo,
@@ -229,6 +243,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         lake_environment_reconciler,
         object_store,
         raw_storage,
+        workspace_lock_manager,
+        google_drive_importer,
+        kaggle_importer,
+        query_engine_executor,
+        telemetry_recorder,
     );
 
     let options = WorkerOptions::new(JOB_TASK_QUEUE)

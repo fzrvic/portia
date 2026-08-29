@@ -28,4 +28,7 @@ pub use query_execution::PostgresQueryExecutionRepository;
 pub use raw::PostgresRawRepository;
 pub use raw_job::PostgresRawJobRepository;
 pub use workspace::PostgresWorkspaceRepository;
-pub use workspace_lake_refresh::PostgresWorkspaceLakeRefreshRepository;
+pub use workspace_lake_refresh::{
+    PostgresWorkspaceLakeRefreshRepository, PostgresWorkspaceLockGuard,
+    PostgresWorkspaceLockManager,
+};

@@ -189,7 +189,69 @@ impl crate::application::ports::environment::EnvironmentSchemaInspector
     }
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DuckDbSqlEngine;
+
+impl DuckDbSqlEngine {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
+    async fn execute_query(
+        &self,
+        provider: &str,
+        db_path: &str,
+        sql: &str,
+        interrupt_signal: Option<tokio::sync::oneshot::Receiver<()>>,
+    ) -> crate::application::ports::query_execution::QueryResultRecord {
+        let interrupt = Arc::new(std::sync::Mutex::new(None::<EngineInterrupt>));
+        let cancel_interrupt = interrupt.clone();
+        let cancel_task = interrupt_signal.map(|rx| {
+            tokio::spawn(async move {
+                if rx.await.is_ok() {
+                    if let Ok(guard) = cancel_interrupt.lock() {
+                        if let Some(handle) = guard.as_ref() {
+                            handle.interrupt();
+                        }
+                    }
+                }
+            })
+        });
+
+        let register_interrupt = move |handle| {
+            if let Ok(mut slot) = interrupt.lock() {
+                *slot = Some(handle);
+            }
+        };
+
+        let result = query(
+            provider.to_string(),
+            db_path.to_string(),
+            sql.to_string(),
+            register_interrupt,
+        )
+        .await;
+
+        if let Some(task) = cancel_task {
+            task.abort();
+        }
+
+        crate::application::ports::query_execution::QueryResultRecord {
+            columns: result.columns,
+            rows: result.rows,
+            execution_time_ms: result.execution_time_ms,
+            row_count: result.row_count,
+            truncated: result.truncated,
+            error: result.error,
+        }
+    }
+}
+
 #[cfg(test)]
+
 mod tests {
     use super::{query_sync, schema_sync, Provider, MAX_RESULT_ROWS};
 

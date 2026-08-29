@@ -1,11 +1,11 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    infrastructure::duckdb::sql_engine::{self, QueryResult},
+    application::ports::query_execution::QueryResultRecord,
     workflows::query_execution::QueryExecutionOutput,
 };
 
@@ -48,7 +48,7 @@ async fn run_inner(
             .get_result_value(execution_id)
             .await?
             .ok_or_else(|| "Completed query result value not found".to_string())?;
-        let result: QueryResult = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        let result: QueryResultRecord = serde_json::from_value(value).map_err(|e| e.to_string())?;
         return Ok(query_output(execution_id, result));
     }
     if input.cancel_requested || ctx.is_cancelled() {
@@ -59,33 +59,29 @@ async fn run_inner(
         .start_execution(execution_id)
         .await?;
 
-    let interrupt = Arc::new(Mutex::new(None::<sql_engine::EngineInterrupt>));
-    let cancel_interrupt = interrupt.clone();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     let cancel_ctx = ctx.clone();
     let cancel_watch = tokio::spawn(async move {
         cancel_ctx.cancelled().await;
-        if let Ok(guard) = cancel_interrupt.lock() {
-            if let Some(handle) = guard.as_ref() {
-                handle.interrupt();
-            }
-        }
+        let _ = cancel_tx.send(());
     });
-    let register_interrupt = move |handle| {
-        if let Ok(mut slot) = interrupt.lock() {
-            *slot = Some(handle);
-        }
-    };
-    let result = sql_engine::query(
-        input
-            .environment_provider
-            .ok_or_else(|| "Query provider is not configured".to_string())?,
-        input
-            .environment_db_path
-            .ok_or_else(|| "Query database path is not configured".to_string())?,
-        input.sql_text,
-        register_interrupt,
-    )
-    .await;
+
+    let result = activities
+        .query_engine_executor
+        .execute_query(
+            input
+                .environment_provider
+                .as_deref()
+                .ok_or_else(|| "Query provider is not configured".to_string())?,
+            input
+                .environment_db_path
+                .as_deref()
+                .ok_or_else(|| "Query database path is not configured".to_string())?,
+            &input.sql_text,
+            Some(cancel_rx),
+        )
+        .await;
+
     cancel_watch.abort();
     if ctx.is_cancelled() {
         activities
@@ -116,7 +112,7 @@ async fn run_inner(
     Ok(query_output(execution_id, result))
 }
 
-fn query_output(execution_id: Uuid, result: QueryResult) -> QueryExecutionOutput {
+fn query_output(execution_id: Uuid, result: QueryResultRecord) -> QueryExecutionOutput {
     QueryExecutionOutput {
         execution_id,
         columns: result.columns,

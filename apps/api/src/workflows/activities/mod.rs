@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use sqlx::PgPool;
 use temporalio_macros::activities;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use tokio::sync::Semaphore;
@@ -17,13 +16,14 @@ use crate::application::ports::{
     dbt::{DbtMaterializationRepository, DbtProjectRepository},
     dbt_runner::{DbtRunRequest, DbtRunResult},
     environment::EnvironmentRepository,
-    google_drive_job::GoogleDriveJobRepository,
+    google_drive_job::{GoogleDriveImporter, GoogleDriveJobRepository},
     lake::{LakeCatalogManager, LakeJobRepository, LakeRepository},
     lake_change_outbox::LakeChangeOutboxRepository,
     object_store::ObjectStore,
-    query_execution::QueryExecutionRepository,
+    observability::TelemetryRecorder,
+    query_execution::{QueryEngineExecutor, QueryExecutionRepository},
     raw::{RawRepository, RawStorageManager},
-    raw_job::RawJobRepository,
+    raw_job::{KaggleImporter, RawJobRepository},
     workspace_lake_refresh::{LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository},
 };
 
@@ -36,7 +36,6 @@ mod query_execution;
 mod workspace_lake_refresh;
 
 pub struct JobActivities {
-    pub(super) pool: PgPool,
     pub(super) dataset_repo: Arc<dyn DatasetRepository>,
     pub(super) dataset_job_repo: Arc<dyn DatasetJobRepository>,
     pub(super) dbt_materialization_repo: Arc<dyn DbtMaterializationRepository>,
@@ -54,6 +53,12 @@ pub struct JobActivities {
     pub(super) lake_environment_reconciler: Arc<dyn LakeEnvironmentReconciler>,
     pub(super) object_store: Arc<dyn ObjectStore>,
     pub(super) raw_storage: Arc<dyn RawStorageManager>,
+    pub(super) workspace_lock_manager:
+        Arc<dyn crate::application::ports::workspace_lake_refresh::WorkspaceLockManager>,
+    pub(super) google_drive_importer: Arc<dyn GoogleDriveImporter>,
+    pub(super) kaggle_importer: Arc<dyn KaggleImporter>,
+    pub(super) query_engine_executor: Arc<dyn QueryEngineExecutor>,
+    pub(super) telemetry_recorder: Arc<dyn TelemetryRecorder>,
     pub(super) kaggle_slots: Arc<Semaphore>,
     pub(super) repository_slots: Arc<Semaphore>,
     pub(super) query_slots: Arc<Semaphore>,
@@ -62,7 +67,6 @@ pub struct JobActivities {
 impl JobActivities {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        pool: PgPool,
         dataset_repo: Arc<dyn DatasetRepository>,
         dataset_job_repo: Arc<dyn DatasetJobRepository>,
         dbt_materialization_repo: Arc<dyn DbtMaterializationRepository>,
@@ -80,9 +84,15 @@ impl JobActivities {
         lake_environment_reconciler: Arc<dyn LakeEnvironmentReconciler>,
         object_store: Arc<dyn ObjectStore>,
         raw_storage: Arc<dyn RawStorageManager>,
+        workspace_lock_manager: Arc<
+            dyn crate::application::ports::workspace_lake_refresh::WorkspaceLockManager,
+        >,
+        google_drive_importer: Arc<dyn GoogleDriveImporter>,
+        kaggle_importer: Arc<dyn KaggleImporter>,
+        query_engine_executor: Arc<dyn QueryEngineExecutor>,
+        telemetry_recorder: Arc<dyn TelemetryRecorder>,
     ) -> Self {
         Self {
-            pool,
             dataset_repo,
             dataset_job_repo,
             dbt_materialization_repo,
@@ -100,6 +110,11 @@ impl JobActivities {
             lake_environment_reconciler,
             object_store,
             raw_storage,
+            workspace_lock_manager,
+            google_drive_importer,
+            kaggle_importer,
+            query_engine_executor,
+            telemetry_recorder,
             kaggle_slots: Arc::new(Semaphore::new(1)),
             repository_slots: Arc::new(Semaphore::new(1)),
             query_slots: Arc::new(Semaphore::new(2)),

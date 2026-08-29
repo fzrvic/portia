@@ -61,13 +61,20 @@ pub trait RawJobRepository: Send + Sync {
     async fn get_imported_file_count(&self, job_id: Uuid) -> Result<Option<(Uuid, usize)>, String>;
 }
 
+#[async_trait::async_trait]
+pub trait KaggleImporter: Send + Sync {
+    async fn execute_import(&self, job_id: Uuid) -> Result<(), String>;
+}
+
 #[cfg(test)]
 mod tests {
-    use super::RawJobRepository;
+    use super::{KaggleImporter, RawJobRepository};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
         fn accepts_job_repo(_: Option<&dyn RawJobRepository>) {}
+        fn accepts_importer(_: Option<&dyn KaggleImporter>) {}
         accepts_job_repo(None);
+        accepts_importer(None);
     }
 }

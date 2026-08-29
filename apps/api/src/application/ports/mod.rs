@@ -7,6 +7,8 @@ pub mod google_drive_job;
 pub mod lake;
 pub mod lake_change_outbox;
 pub mod object_store;
+pub mod observability;
+
 pub mod query_execution;
 pub mod raw;
 pub mod raw_job;
