@@ -29,7 +29,8 @@ impl WorkspaceStorageCleaner for LocalAndObjectWorkspaceCleaner {
             let _ = tokio::fs::remove_dir_all(raw::raw_dir(asset_id)).await;
         }
 
-        let lake_dir = lake::lake_catalog(workspace_id)
+        let lake_dir = lake::LakeCatalog::new(workspace_id)
+            .catalog_path()
             .parent()
             .map(|p| p.to_owned())
             .unwrap_or_else(|| {

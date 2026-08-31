@@ -387,8 +387,12 @@ impl EnvironmentDatabase {
             .join(format!("{}.{}", self.environment_id, extension))
     }
 
-    pub fn export_query_to_parquet(&self, sql: &str, parquet_path: &Path) -> Result<(), String> {
-        let db_path = self.db_path();
+    pub fn export_path_query_to_parquet(
+        provider: ProviderType,
+        db_path: &Path,
+        sql: &str,
+        parquet_path: &Path,
+    ) -> Result<(), String> {
         if !db_path.is_file() {
             return Err(format!(
                 "Environment database file not found: {}",
@@ -400,7 +404,7 @@ impl EnvironmentDatabase {
         }
 
         let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        match self.provider {
+        match provider {
             ProviderType::DuckDb => connection
                 .execute_batch(&format!(
                     "ATTACH {} AS selected_environment (READ_ONLY);",
@@ -434,124 +438,15 @@ impl EnvironmentDatabase {
             ))
             .map_err(|e| format!("Unable to export this query as a table: {e}"))
     }
-}
 
-// Backward compatible wrappers
-pub fn lake_catalog(workspace_id: Uuid) -> PathBuf {
-    LakeCatalog::new(workspace_id).catalog_path()
-}
-
-pub fn lake_data(workspace_id: Uuid) -> PathBuf {
-    LakeCatalog::new(workspace_id).data_path()
-}
-
-pub fn environment_db_path(environment_id: Uuid, provider: &str) -> Result<PathBuf, String> {
-    EnvironmentDatabase::from_provider_str(environment_id, provider).map(|env| env.db_path())
-}
-
-pub fn attach_lake(connection: &Connection, workspace_id: Uuid) -> Result<(), String> {
-    LakeCatalog::new(workspace_id).attach(connection)
-}
-
-pub fn drop_lake_table(workspace_id: Uuid, name: &str) -> Result<(), String> {
-    LakeCatalog::new(workspace_id).drop_table(name)
-}
-
-pub fn import_file(
-    workspace_id: Uuid,
-    file: &RawFile,
-    requested_name: &str,
-) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String> {
-    LakeCatalog::new(workspace_id)
-        .import_file(file, requested_name)
-        .map(|details| details.into_iter().map(|d| d.into_tuple()).collect())
-}
-
-pub fn import_dbt_relation(
-    workspace_id: Uuid,
-    database_path: &Path,
-    relation_name: &str,
-    lake_table_name: &str,
-    run_id: Uuid,
-) -> Result<DbtLakePromotion, String> {
-    LakeCatalog::new(workspace_id).promote_dbt_relation(
-        database_path,
-        relation_name,
-        lake_table_name,
-        run_id,
-    )
-}
-
-pub fn finalize_dbt_promotion(
-    workspace_id: Uuid,
-    backup_table_name: Option<&str>,
-) -> Result<(), String> {
-    LakeCatalog::new(workspace_id).finalize_dbt_promotion(backup_table_name)
-}
-
-pub fn rollback_dbt_promotion(
-    workspace_id: Uuid,
-    lake_table_name: &str,
-    backup_table_name: Option<&str>,
-) -> Result<(), String> {
-    LakeCatalog::new(workspace_id).rollback_dbt_promotion(lake_table_name, backup_table_name)
-}
-
-pub fn export_query_to_parquet(
-    provider: &str,
-    db_path: &Path,
-    sql: &str,
-    parquet_path: &Path,
-) -> Result<(), String> {
-    if !db_path.is_file() {
-        return Err(format!(
-            "Environment database file not found: {}",
-            db_path.display()
-        ));
+    pub fn export_query_to_parquet(&self, sql: &str, parquet_path: &Path) -> Result<(), String> {
+        Self::export_path_query_to_parquet(self.provider, &self.db_path(), sql, parquet_path)
     }
-    let provider = provider.parse::<ProviderType>()?;
-    let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
-    match provider {
-        ProviderType::DuckDb => connection
-            .execute_batch(&format!(
-                "ATTACH {} AS selected_environment (READ_ONLY);",
-                quote(&db_path.display().to_string())
-            ))
-            .map_err(|e| e.to_string())?,
-        ProviderType::Sqlite => {
-            connection
-                .execute_batch("LOAD sqlite;")
-                .map_err(|e| format!("SQLite extension is unavailable: {e}"))?;
-            connection
-                .execute_batch(&format!(
-                    "ATTACH {} AS selected_environment (TYPE SQLITE, READ_ONLY);",
-                    quote(&db_path.display().to_string())
-                ))
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    connection
-        .execute_batch("USE selected_environment;")
-        .map_err(|e| e.to_string())?;
-
-    let sql = sql.trim().trim_end_matches(';').trim();
-    if sql.is_empty() {
-        return Err("The completed query has no SQL text".to_string());
-    }
-    if let Some(parent) = parquet_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    connection
-        .execute_batch(&format!(
-            "COPY ({sql}) TO {} (FORMAT PARQUET);",
-            quote(&parquet_path.display().to_string())
-        ))
-        .map_err(|e| format!("Unable to export this query as a table: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{export_query_to_parquet, LakeCatalog, LakeTable};
+    use super::{EnvironmentDatabase, LakeCatalog, LakeTable, ProviderType};
     use duckdb::Connection;
 
     #[test]
@@ -579,8 +474,8 @@ mod tests {
             .unwrap();
         drop(duckdb);
         let duckdb_parquet = directory.join("duckdb.parquet");
-        export_query_to_parquet(
-            "DUCKDB",
+        EnvironmentDatabase::export_path_query_to_parquet(
+            ProviderType::DuckDb,
             &duckdb_path,
             "SELECT * FROM diabetes.indicators;",
             &duckdb_parquet,
@@ -594,8 +489,8 @@ mod tests {
             .unwrap();
         drop(sqlite);
         let sqlite_parquet = directory.join("sqlite.parquet");
-        export_query_to_parquet(
-            "SQLITE",
+        EnvironmentDatabase::export_path_query_to_parquet(
+            ProviderType::Sqlite,
             &sqlite_path,
             "SELECT * FROM \"diabetes__indicators\";",
             &sqlite_parquet,

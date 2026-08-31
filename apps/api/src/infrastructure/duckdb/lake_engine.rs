@@ -2,7 +2,8 @@ use std::path::Path;
 use uuid::Uuid;
 
 use crate::application::ports::{lake::LakeCatalogManager, raw::RawFileRecord};
-use crate::infrastructure::duckdb::lake::{self, LakeCatalog};
+use crate::domain::environments::ProviderType;
+use crate::infrastructure::duckdb::lake::{EnvironmentDatabase, LakeCatalog};
 
 #[derive(Default, Clone)]
 pub struct DuckDbLakeCatalogEngine;
@@ -31,13 +32,18 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         sql: &str,
         export_path: &Path,
     ) -> Result<(), String> {
-        let provider = provider.to_string();
+        let provider_type = provider.parse::<ProviderType>()?;
         let db_path = db_path.to_path_buf();
         let sql = sql.to_string();
         let export_path = export_path.to_path_buf();
 
         tokio::task::spawn_blocking(move || {
-            lake::export_query_to_parquet(&provider, &db_path, &sql, &export_path)
+            EnvironmentDatabase::export_path_query_to_parquet(
+                provider_type,
+                &db_path,
+                &sql,
+                &export_path,
+            )
         })
         .await
         .map_err(|e| e.to_string())?

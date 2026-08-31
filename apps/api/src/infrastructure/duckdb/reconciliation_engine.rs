@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use super::{lake::environment_db_path, reconciliation::build_reconciled_database};
+use super::{lake::EnvironmentDatabase, reconciliation::build_reconciled_database};
 use crate::application::ports::workspace_lake_refresh::LakeEnvironmentReconciler;
 
 #[derive(Debug, Default, Clone)]
@@ -31,7 +31,7 @@ impl LakeEnvironmentReconciler for DuckDbLakeEnvironmentReconciler {
         .await
         .map_err(|error| error.to_string())??;
 
-        let stable = environment_db_path(environment_id, &provider)?;
+        let stable = EnvironmentDatabase::from_provider_str(environment_id, &provider)?.db_path();
         let backup = stable.with_extension(format!("refresh.{job_id}"));
         if stable.exists() {
             std::fs::rename(&stable, &backup).map_err(|e| e.to_string())?;
