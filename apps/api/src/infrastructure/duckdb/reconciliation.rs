@@ -1,4 +1,5 @@
 use crate::domain::environments::ProviderType;
+use crate::domain::lake::DatasetTableMembership;
 use duckdb::Connection;
 use std::collections::BTreeSet;
 use std::fs;
@@ -14,12 +15,12 @@ pub trait EnvironmentReconcilerDriver: Send + Sync {
     fn clean_targeted_datasets(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String>;
     fn reconcile_memberships(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String>;
 }
 
@@ -50,9 +51,12 @@ impl EnvironmentReconcilerDriver for DuckDbReconcilerDriver {
     fn clean_targeted_datasets(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String> {
-        let datasets: BTreeSet<_> = memberships.iter().map(|(dataset, _)| dataset).collect();
+        let datasets: BTreeSet<_> = memberships
+            .iter()
+            .map(|membership| &membership.dataset_name)
+            .collect();
         for dataset in datasets {
             let dataset_sql = sql_name(dataset)?;
             connection
@@ -67,11 +71,11 @@ impl EnvironmentReconcilerDriver for DuckDbReconcilerDriver {
     fn reconcile_memberships(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String> {
-        for (dataset, table) in memberships {
-            let dataset_sql = sql_name(dataset)?;
-            let table_sql = sql_name(table)?;
+        for membership in memberships {
+            let dataset_sql = sql_name(&membership.dataset_name)?;
+            let table_sql = sql_name(membership.table_name.as_str())?;
             let ddl = format!(
                 "CREATE SCHEMA IF NOT EXISTS target.{dataset_sql}; CREATE TABLE target.{dataset_sql}.{table_sql} AS SELECT * FROM lake.main.{table_sql};"
             );
@@ -111,13 +115,13 @@ impl EnvironmentReconcilerDriver for SqliteReconcilerDriver {
     fn clean_targeted_datasets(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String> {
-        for (dataset, table) in memberships {
+        for membership in memberships {
             let flat = sql_name(&format!(
                 "{}__{}",
-                dataset.trim_matches('"'),
-                table.trim_matches('"')
+                membership.dataset_name.trim_matches('"'),
+                membership.table_name.as_str().trim_matches('"')
             ))?;
             connection
                 .execute_batch(&format!("DROP TABLE IF EXISTS target.main.{flat};"))
@@ -129,15 +133,15 @@ impl EnvironmentReconcilerDriver for SqliteReconcilerDriver {
     fn reconcile_memberships(
         &self,
         connection: &Connection,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
     ) -> Result<(), String> {
-        for (dataset, table) in memberships {
+        for membership in memberships {
             let flat = sql_name(&format!(
                 "{}__{}",
-                dataset.trim_matches('"'),
-                table.trim_matches('"')
+                membership.dataset_name.trim_matches('"'),
+                membership.table_name.as_str().trim_matches('"')
             ))?;
-            let table_sql = sql_name(table)?;
+            let table_sql = sql_name(membership.table_name.as_str())?;
             let ddl =
                 format!("CREATE TABLE target.main.{flat} AS SELECT * FROM lake.main.{table_sql};");
             connection.execute_batch(&ddl).map_err(|e| e.to_string())?;
@@ -157,13 +161,13 @@ pub fn reconciler_driver_for(provider: ProviderType) -> &'static dyn Environment
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnvironmentReconciler {
+pub struct DuckDbEnvironmentDatabaseReconciler {
     workspace_id: Uuid,
     environment_id: Uuid,
     provider: ProviderType,
 }
 
-impl EnvironmentReconciler {
+impl DuckDbEnvironmentDatabaseReconciler {
     pub fn new(workspace_id: Uuid, environment_id: Uuid, provider: ProviderType) -> Self {
         Self {
             workspace_id,
@@ -174,7 +178,7 @@ impl EnvironmentReconciler {
 
     pub fn build_reconciled_database(
         &self,
-        memberships: &[(String, String)],
+        memberships: &[DatasetTableMembership],
         preserve_unaffected_datasets: bool,
     ) -> Result<PathBuf, String> {
         let env_db = EnvironmentDatabase::new(self.environment_id, self.provider);
@@ -226,18 +230,6 @@ pub fn remove_legacy_warehouse_files() -> Result<(), String> {
         fs::remove_dir_all(path).map_err(|e| e.to_string())?;
     }
     Ok(())
-}
-
-pub fn build_reconciled_database(
-    workspace_id: Uuid,
-    environment_id: Uuid,
-    provider: &str,
-    memberships: &[(String, String)],
-    preserve_unaffected_datasets: bool,
-) -> Result<PathBuf, String> {
-    let provider = provider.parse::<ProviderType>()?;
-    let reconciler = EnvironmentReconciler::new(workspace_id, environment_id, provider);
-    reconciler.build_reconciled_database(memberships, preserve_unaffected_datasets)
 }
 
 #[cfg(test)]

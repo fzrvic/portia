@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::ports::query_execution::QueryResultRecord,
+    application::ports::query_execution::{QueryCancellation, QueryOutput},
     workflows::query_execution::QueryExecutionOutput,
 };
 
@@ -48,7 +48,7 @@ async fn run_inner(
             .get_result_value(execution_id)
             .await?
             .ok_or_else(|| "Completed query result value not found".to_string())?;
-        let result: QueryResultRecord = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        let result: QueryOutput = serde_json::from_value(value).map_err(|e| e.to_string())?;
         return Ok(query_output(execution_id, result));
     }
     if input.cancel_requested || ctx.is_cancelled() {
@@ -59,12 +59,13 @@ async fn run_inner(
         .start_execution(execution_id)
         .await?;
 
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let cancel_ctx = ctx.clone();
-    let cancel_watch = tokio::spawn(async move {
-        cancel_ctx.cancelled().await;
-        let _ = cancel_tx.send(());
-    });
+    struct ActivityCancellation(ActivityContext);
+    #[async_trait::async_trait]
+    impl QueryCancellation for ActivityCancellation {
+        async fn cancelled(self: Box<Self>) {
+            self.0.cancelled().await;
+        }
+    }
 
     let result = activities
         .query_engine_executor
@@ -78,11 +79,10 @@ async fn run_inner(
                 .as_deref()
                 .ok_or_else(|| "Query database path is not configured".to_string())?,
             &input.sql_text,
-            Some(cancel_rx),
+            Some(Box::new(ActivityCancellation(ctx.clone()))),
         )
         .await;
 
-    cancel_watch.abort();
     if ctx.is_cancelled() {
         activities
             .query_execution_repo
@@ -90,29 +90,43 @@ async fn run_inner(
             .await?;
         return Err("Query cancelled".to_string());
     }
-    let status = if result.error.is_some() {
-        "FAILED"
-    } else {
-        "COMPLETED"
+    let (status, result, error) = match result {
+        Ok(result) => ("COMPLETED", Some(result), None),
+        Err(error) => ("FAILED", None, Some(error)),
     };
     let result_json = result
-        .error
-        .is_none()
-        .then(|| serde_json::to_value(&result).map_err(|e| e.to_string()))
+        .as_ref()
+        .map(|result| serde_json::to_value(result).map_err(|e| e.to_string()))
         .transpose()?;
 
     activities
         .query_execution_repo
-        .complete_execution(execution_id, status, result_json, result.error.as_deref())
+        .complete_execution(
+            execution_id,
+            status,
+            result_json,
+            error.as_ref().map(|error| error.message.as_str()),
+        )
         .await?;
     let _ = activities
         .query_execution_repo
         .prune_historical(input.workspace_id)
         .await;
-    Ok(query_output(execution_id, result))
+    Ok(match result {
+        Some(result) => query_output(execution_id, result),
+        None => QueryExecutionOutput {
+            execution_id,
+            columns: vec![],
+            rows: vec![],
+            row_count: 0,
+            execution_time_ms: error.as_ref().map_or(0.0, |error| error.execution_time_ms),
+            truncated: false,
+            error: error.map(|error| error.message),
+        },
+    })
 }
 
-fn query_output(execution_id: Uuid, result: QueryResultRecord) -> QueryExecutionOutput {
+fn query_output(execution_id: Uuid, result: QueryOutput) -> QueryExecutionOutput {
     QueryExecutionOutput {
         execution_id,
         columns: result.columns,
@@ -120,6 +134,6 @@ fn query_output(execution_id: Uuid, result: QueryResultRecord) -> QueryExecution
         row_count: result.row_count,
         execution_time_ms: result.execution_time_ms,
         truncated: result.truncated,
-        error: result.error,
+        error: None,
     }
 }

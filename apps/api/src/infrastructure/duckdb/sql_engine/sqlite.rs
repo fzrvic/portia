@@ -1,7 +1,8 @@
 use super::{
-    quote_identifier, require_database_file, ColumnSchema, EngineInterrupt, QueryRows,
-    SqlEngineDriver, TableSchema, MAX_RESULT_ROWS,
+    quote_identifier, require_database_file, EngineInterrupt, QueryRows, SqlEngineDriver,
+    MAX_RESULT_ROWS,
 };
+use crate::domain::data_schema::{RelationColumn, RelationSchema};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SqliteDriver;
@@ -22,7 +23,7 @@ fn open_read_only(db_path: &str) -> Result<rusqlite::Connection, String> {
 }
 
 impl SqlEngineDriver for SqliteDriver {
-    fn inspect_schema(&self, db_path: &str) -> Result<Vec<TableSchema>, String> {
+    fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String> {
         let connection = open_read_only(db_path)?;
         let mut statement = connection
             .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -48,16 +49,16 @@ impl SqlEngineDriver for SqliteDriver {
                     .map_err(|error| error.to_string())?;
                 let columns = columns
                     .query_map([], |row| {
-                        Ok(ColumnSchema {
+                        Ok(RelationColumn {
                             name: row.get(1)?,
-                            type_name: row.get(2)?,
+                            data_type: row.get(2)?,
                             primary_key: row.get::<_, i32>(5)? > 0,
                         })
                     })
                     .map_err(|error| error.to_string())?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| error.to_string())?;
-                Ok(TableSchema {
+                Ok(RelationSchema {
                     name: table,
                     row_count,
                     columns,

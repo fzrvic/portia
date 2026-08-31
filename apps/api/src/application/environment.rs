@@ -10,6 +10,8 @@ use crate::application::ports::environment::{
 pub struct EnvironmentApplicationService {
     environment_repo: Arc<dyn EnvironmentRepository>,
     schema_inspector: Option<Arc<dyn EnvironmentSchemaInspector>>,
+    provisioning:
+        Option<crate::application::environment_provisioning::EnvironmentProvisioningService>,
 }
 
 impl EnvironmentApplicationService {
@@ -17,6 +19,7 @@ impl EnvironmentApplicationService {
         Self {
             environment_repo,
             schema_inspector: None,
+            provisioning: None,
         }
     }
 
@@ -25,6 +28,26 @@ impl EnvironmentApplicationService {
         schema_inspector: Arc<dyn EnvironmentSchemaInspector>,
     ) -> Self {
         Self {
+            environment_repo,
+            schema_inspector: Some(schema_inspector),
+            provisioning: None,
+        }
+    }
+
+    pub fn with_dependencies(
+        environment_repo: Arc<dyn EnvironmentRepository>,
+        schema_inspector: Arc<dyn EnvironmentSchemaInspector>,
+        provisioner: Arc<
+            dyn crate::application::ports::environment::EnvironmentDatabaseProvisioner,
+        >,
+    ) -> Self {
+        Self {
+            provisioning: Some(
+                crate::application::environment_provisioning::EnvironmentProvisioningService::new(
+                    environment_repo.clone(),
+                    provisioner,
+                ),
+            ),
             environment_repo,
             schema_inspector: Some(schema_inspector),
         }
@@ -48,7 +71,7 @@ impl EnvironmentApplicationService {
             .as_ref()
             .ok_or_else(|| "Schema inspector not configured".to_string())?;
         inspector
-            .inspect_schema(env.provider_type, db_path.to_string())
+            .inspect_schema(env.provider_type()?, db_path.to_string())
             .await
     }
 
@@ -89,21 +112,23 @@ impl EnvironmentApplicationService {
         let valid_provider = input
             .provider_type
             .parse::<crate::domain::environments::ProviderType>()?;
-        self.environment_repo
-            .create(
-                workspace_id,
-                CreateEnvironmentInput {
-                    name: valid_name,
-                    provider_type: valid_provider.as_str().to_string(),
-                    config: input.config,
-                },
-            )
-            .await
+        let input = CreateEnvironmentInput {
+            name: valid_name,
+            provider_type: valid_provider.as_str().to_string(),
+            config: input.config,
+        };
+        if let Some(provisioning) = &self.provisioning {
+            provisioning.create(workspace_id, input).await
+        } else {
+            self.environment_repo.create(workspace_id, input).await
+        }
     }
 
     pub async fn ensure_default_environments(&self, workspace_id: Uuid) -> Result<(), String> {
-        self.environment_repo
-            .ensure_default_environments(workspace_id)
+        self.provisioning
+            .as_ref()
+            .ok_or_else(|| "Environment provisioner not configured".to_string())?
+            .ensure_defaults(workspace_id)
             .await
     }
 }
@@ -169,15 +194,39 @@ mod tests {
             Ok(env)
         }
 
-        async fn provision_stable_databases(&self) -> Result<(), String> {
+        async fn update_config(
+            &self,
+            environment_id: Uuid,
+            config: serde_json::Value,
+        ) -> Result<DataEnvironmentRecord, String> {
+            let mut environments = self.environments.lock().unwrap();
+            let environment = environments
+                .iter_mut()
+                .find(|environment| environment.id == environment_id)
+                .ok_or_else(|| "Data environment not found".to_string())?;
+            environment.config = config;
+            Ok(environment.clone())
+        }
+
+        async fn delete(&self, environment_id: Uuid) -> Result<(), String> {
+            self.environments
+                .lock()
+                .unwrap()
+                .retain(|environment| environment.id != environment_id);
             Ok(())
         }
 
-        async fn ensure_default_environments(&self, _workspace_id: Uuid) -> Result<(), String> {
-            Ok(())
+        async fn list_all(&self) -> Result<Vec<DataEnvironmentRecord>, String> {
+            Ok(self.environments.lock().unwrap().clone())
         }
 
-        async fn reconcile_legacy_environments(&self) -> Result<u64, String> {
+        async fn workspace_ids(&self) -> Result<Vec<Uuid>, String> {
+            Ok(vec![])
+        }
+        async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
+            Ok(vec![])
+        }
+        async fn delete_legacy(&self, _workspace_id: Uuid) -> Result<u64, String> {
             Ok(0)
         }
     }
@@ -223,7 +272,7 @@ mod tests {
     impl crate::application::ports::environment::EnvironmentSchemaInspector for MockInspector {
         async fn inspect_schema(
             &self,
-            _provider_type: String,
+            _provider_type: crate::domain::environments::ProviderType,
             _db_path: String,
         ) -> Result<Vec<crate::application::ports::environment::TableSchemaRecord>, String>
         {
@@ -233,6 +282,7 @@ mod tests {
                     columns: vec![crate::application::ports::environment::ColumnSchemaRecord {
                         name: "id".to_string(),
                         data_type: "INTEGER".to_string(),
+                        primary_key: false,
                     }],
                 },
             ])

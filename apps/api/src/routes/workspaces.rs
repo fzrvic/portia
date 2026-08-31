@@ -27,9 +27,11 @@ pub struct CreateWorkspaceReq {
 }
 
 fn service(state: &AppState) -> WorkspaceApplicationService {
-    WorkspaceApplicationService::with_cleaner(
+    WorkspaceApplicationService::with_dependencies(
         state.workspace_repo.clone(),
         state.workspace_cleaner.clone(),
+        state.environment_repo.clone(),
+        state.environment_database_provisioner.clone(),
     )
 }
 

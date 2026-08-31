@@ -4,4 +4,6 @@ pub mod reconciliation;
 pub mod reconciliation_engine;
 pub mod sql_engine;
 
-pub use reconciliation_engine::DuckDbLakeEnvironmentReconciler;
+pub use environment_database::DuckDbEnvironmentDatabaseProvisioner;
+pub use reconciliation_engine::DuckDbEnvironmentDatabaseReconciler;
+pub mod environment_database;

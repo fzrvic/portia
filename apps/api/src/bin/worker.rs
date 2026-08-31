@@ -203,7 +203,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lake_catalog_manager =
         Arc::new(learnsql_api::infrastructure::duckdb::lake_engine::DuckDbLakeCatalogEngine::new());
     let lake_environment_reconciler =
-        Arc::new(learnsql_api::infrastructure::duckdb::DuckDbLakeEnvironmentReconciler);
+        Arc::new(learnsql_api::infrastructure::duckdb::DuckDbEnvironmentDatabaseReconciler);
     let object_store =
         Arc::new(learnsql_api::infrastructure::storage::object_storage::S3ObjectStore::new());
     let raw_storage = Arc::new(

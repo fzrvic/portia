@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::domain::lake::{ImportedLakeTable, LakeTableName};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LakeTableRecord {
     pub id: Uuid,
@@ -144,16 +146,32 @@ pub trait LakeJobRepository: Send + Sync {
     ) -> Result<Option<LakeImportJobRecord>, String>;
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DbtRelationPromotionRecord {
-    pub row_count: i64,
-    pub schema_json: serde_json::Value,
-    pub backup_table_name: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LakePromotionReceipt {
+    pub imported_table: ImportedLakeTable,
+    rollback_token: Option<String>,
+}
+
+impl LakePromotionReceipt {
+    pub fn new(imported_table: ImportedLakeTable, rollback_token: Option<String>) -> Self {
+        Self {
+            imported_table,
+            rollback_token,
+        }
+    }
+
+    pub fn rollback_token(&self) -> Option<&str> {
+        self.rollback_token.as_deref()
+    }
 }
 
 #[async_trait::async_trait]
 pub trait LakeCatalogManager: Send + Sync {
-    async fn drop_table(&self, workspace_id: Uuid, table_name: &str) -> Result<(), String>;
+    async fn drop_table(
+        &self,
+        workspace_id: Uuid,
+        table_name: &LakeTableName,
+    ) -> Result<(), String>;
     async fn export_query_to_parquet(
         &self,
         provider: &str,
@@ -165,32 +183,32 @@ pub trait LakeCatalogManager: Send + Sync {
         &self,
         workspace_id: Uuid,
         raw_file: &crate::application::ports::raw::RawFileRecord,
-        table_name: &str,
-    ) -> Result<(String, i64, serde_json::Value, Option<String>), String>;
+        table_name: &LakeTableName,
+    ) -> Result<ImportedLakeTable, String>;
     async fn import_file(
         &self,
         workspace_id: Uuid,
         raw_file: &crate::application::ports::raw::RawFileRecord,
-        requested_table_name: &str,
-    ) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String>;
+        requested_table_name: &LakeTableName,
+    ) -> Result<Vec<ImportedLakeTable>, String>;
     async fn import_dbt_relation(
         &self,
         workspace_id: Uuid,
         import_path: &std::path::Path,
         relation_name: &str,
-        lake_name: &str,
+        lake_name: &LakeTableName,
         run_id: Uuid,
-    ) -> Result<DbtRelationPromotionRecord, String>;
+    ) -> Result<LakePromotionReceipt, String>;
     async fn rollback_dbt_promotion(
         &self,
         workspace_id: Uuid,
-        lake_table_name: &str,
-        backup_table_name: Option<&str>,
+        lake_table_name: &LakeTableName,
+        rollback_token: Option<&str>,
     ) -> Result<(), String>;
     async fn finalize_dbt_promotion(
         &self,
         workspace_id: Uuid,
-        backup_table_name: Option<&str>,
+        rollback_token: Option<&str>,
     ) -> Result<(), String>;
 }
 

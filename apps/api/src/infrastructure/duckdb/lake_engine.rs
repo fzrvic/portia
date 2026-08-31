@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::application::ports::{lake::LakeCatalogManager, raw::RawFileRecord};
 use crate::domain::environments::ProviderType;
+use crate::domain::lake::{ImportedLakeTable, LakeTableName};
 use crate::infrastructure::duckdb::lake::{EnvironmentDatabase, LakeCatalog};
 
 #[derive(Default, Clone)]
@@ -16,8 +17,12 @@ impl DuckDbLakeCatalogEngine {
 
 #[async_trait::async_trait]
 impl LakeCatalogManager for DuckDbLakeCatalogEngine {
-    async fn drop_table(&self, workspace_id: Uuid, table_name: &str) -> Result<(), String> {
-        let name = table_name.to_string();
+    async fn drop_table(
+        &self,
+        workspace_id: Uuid,
+        table_name: &LakeTableName,
+    ) -> Result<(), String> {
+        let name = table_name.clone();
         let catalog = LakeCatalog::new(workspace_id);
         tokio::task::spawn_blocking(move || catalog.drop_table(&name))
             .await
@@ -54,10 +59,10 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         &self,
         workspace_id: Uuid,
         raw_file: &RawFileRecord,
-        table_name: &str,
-    ) -> Result<(String, i64, serde_json::Value, Option<String>), String> {
+        table_name: &LakeTableName,
+    ) -> Result<ImportedLakeTable, String> {
         let file = raw_file.clone();
-        let name = table_name.to_string();
+        let name = table_name.clone();
         let catalog = LakeCatalog::new(workspace_id);
 
         let imported = tokio::task::spawn_blocking(move || catalog.import_file(&file, &name))
@@ -68,7 +73,6 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         imported
             .into_iter()
             .next()
-            .map(|detail| detail.into_tuple())
             .ok_or_else(|| "Failed to generate lake table from parquet file".to_string())
     }
 
@@ -76,10 +80,10 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         &self,
         workspace_id: Uuid,
         raw_file: &RawFileRecord,
-        requested_table_name: &str,
-    ) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String> {
+        requested_table_name: &LakeTableName,
+    ) -> Result<Vec<ImportedLakeTable>, String> {
         let file = raw_file.clone();
-        let name = requested_table_name.to_string();
+        let name = requested_table_name.clone();
         let catalog = LakeCatalog::new(workspace_id);
 
         let imported = tokio::task::spawn_blocking(move || catalog.import_file(&file, &name))
@@ -87,7 +91,7 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
 
-        Ok(imported.into_iter().map(|d| d.into_tuple()).collect())
+        Ok(imported)
     }
 
     async fn import_dbt_relation(
@@ -95,12 +99,12 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         workspace_id: Uuid,
         import_path: &Path,
         relation_name: &str,
-        lake_name: &str,
+        lake_name: &LakeTableName,
         run_id: Uuid,
-    ) -> Result<crate::application::ports::lake::DbtRelationPromotionRecord, String> {
+    ) -> Result<crate::application::ports::lake::LakePromotionReceipt, String> {
         let import_path = import_path.to_path_buf();
         let relation = relation_name.to_string();
-        let lake_name = lake_name.to_string();
+        let lake_name = lake_name.clone();
         let catalog = LakeCatalog::new(workspace_id);
 
         let promotion = tokio::task::spawn_blocking(move || {
@@ -110,22 +114,16 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
 
-        Ok(
-            crate::application::ports::lake::DbtRelationPromotionRecord {
-                row_count: promotion.row_count,
-                schema_json: promotion.schema_json,
-                backup_table_name: promotion.backup_table_name,
-            },
-        )
+        Ok(promotion)
     }
 
     async fn rollback_dbt_promotion(
         &self,
         workspace_id: Uuid,
-        lake_table_name: &str,
+        lake_table_name: &LakeTableName,
         backup_table_name: Option<&str>,
     ) -> Result<(), String> {
-        let lake_name = lake_table_name.to_string();
+        let lake_name = lake_table_name.clone();
         let backup = backup_table_name.map(|s| s.to_string());
         let catalog = LakeCatalog::new(workspace_id);
 

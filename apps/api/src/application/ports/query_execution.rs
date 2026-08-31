@@ -47,14 +47,38 @@ pub struct QueryExecutionTaskRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QueryResultRecord {
+pub struct QueryOutput {
     pub columns: Vec<String>,
     pub rows: Vec<serde_json::Value>,
     pub execution_time_ms: f64,
     pub row_count: usize,
     pub truncated: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryEngineError {
+    pub message: String,
+    pub execution_time_ms: f64,
+}
+
+impl QueryEngineError {
+    pub fn new(message: impl Into<String>, execution_time_ms: f64) -> Self {
+        Self {
+            message: message.into(),
+            execution_time_ms,
+        }
+    }
+}
+
+impl std::fmt::Display for QueryEngineError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+#[async_trait::async_trait]
+pub trait QueryCancellation: Send {
+    async fn cancelled(self: Box<Self>);
 }
 
 #[async_trait::async_trait]
@@ -125,8 +149,8 @@ pub trait QueryEngineExecutor: Send + Sync {
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<tokio::sync::oneshot::Receiver<()>>,
-    ) -> QueryResultRecord;
+        cancellation: Option<Box<dyn QueryCancellation>>,
+    ) -> Result<QueryOutput, QueryEngineError>;
 }
 
 #[cfg(test)]

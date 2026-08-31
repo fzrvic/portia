@@ -36,9 +36,10 @@ pub struct ExecuteQueryReq {
 }
 
 fn service(state: &AppState) -> EnvironmentApplicationService {
-    EnvironmentApplicationService::with_inspector(
+    EnvironmentApplicationService::with_dependencies(
         state.environment_repo.clone(),
         state.environment_schema_inspector.clone(),
+        state.environment_database_provisioner.clone(),
     )
 }
 

@@ -3,6 +3,10 @@ use crate::domain::environments::ProviderType;
 pub use crate::domain::lake::{
     normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
 };
+use crate::domain::{
+    data_schema::RelationColumn,
+    lake::{ImportedLakeTable, LakeTableName},
+};
 use crate::infrastructure::storage::{
     object_storage,
     raw::{raw_dir, ROOT},
@@ -17,54 +21,32 @@ pub fn quote(value: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LakeTableDetails {
-    pub name: String,
-    pub row_count: i64,
-    pub schema_json: serde_json::Value,
-    pub source: Option<String>,
-}
-
-impl LakeTableDetails {
-    pub fn into_tuple(self) -> (String, i64, serde_json::Value, Option<String>) {
-        (self.name, self.row_count, self.schema_json, self.source)
-    }
-}
-
-pub struct DbtLakePromotion {
-    pub row_count: i64,
-    pub schema_json: serde_json::Value,
-    pub backup_table_name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LakeTable {
-    name: String,
+    name: LakeTableName,
 }
 
 impl LakeTable {
-    pub fn new(name: &str) -> Self {
-        Self {
-            name: name.to_string(),
-        }
+    pub fn new(name: LakeTableName) -> Self {
+        Self { name }
     }
 
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> &LakeTableName {
         &self.name
     }
 
     pub fn sql_name(&self) -> Result<String, String> {
-        sql_name(&self.name)
+        sql_name(self.name.as_str())
     }
 
     pub fn escaped_name(&self) -> String {
-        self.name.replace('"', "\"\"")
+        self.name.as_str().replace('"', "\"\"")
     }
 
     pub fn exists(&self, connection: &Connection) -> Result<bool, String> {
         connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM duckdb_tables() WHERE database_name='lake' AND schema_name='main' AND table_name=?)",
-                [&self.name],
+                [self.name.as_str()],
                 |row| row.get(0),
             )
             .map_err(|error| error.to_string())
@@ -83,7 +65,7 @@ impl LakeTable {
         &self,
         connection: &Connection,
         source: Option<String>,
-    ) -> Result<LakeTableDetails, String> {
+    ) -> Result<ImportedLakeTable, String> {
         let name_quoted = self.sql_name()?;
         let count = connection
             .query_row(
@@ -95,21 +77,16 @@ impl LakeTable {
         let mut statement = connection
             .prepare(&format!("DESCRIBE lake.main.{name_quoted}"))
             .map_err(|e| e.to_string())?;
-        let schema = statement
-            .query_map([], |r| {
-                Ok(
-                    serde_json::json!({"name": r.get::<_, String>(0)?, "type": r.get::<_, String>(1)?}),
-                )
-            })
+        let columns = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        Ok(LakeTableDetails {
-            name: self.name.trim_matches('"').to_string(),
-            row_count: count,
-            schema_json: serde_json::Value::Array(schema),
-            source,
-        })
+        let columns = columns
+            .into_iter()
+            .map(|(name, data_type)| RelationColumn::new(name, data_type))
+            .collect::<Result<Vec<_>, _>>()?;
+        ImportedLakeTable::new(self.name.clone(), count, columns, source)
     }
 }
 
@@ -141,11 +118,15 @@ impl LakeCatalog {
             .join("data")
     }
 
-    pub fn table(&self, table_name: &str) -> LakeTable {
-        LakeTable::new(table_name)
+    pub fn table(&self, table_name: &LakeTableName) -> LakeTable {
+        LakeTable::new(table_name.clone())
     }
 
-    pub fn table_exists(&self, connection: &Connection, table_name: &str) -> Result<bool, String> {
+    pub fn table_exists(
+        &self,
+        connection: &Connection,
+        table_name: &LakeTableName,
+    ) -> Result<bool, String> {
         self.table(table_name).exists(connection)
     }
 
@@ -174,7 +155,7 @@ impl LakeCatalog {
             .map_err(|e| e.to_string())
     }
 
-    pub fn drop_table(&self, name: &str) -> Result<(), String> {
+    pub fn drop_table(&self, name: &LakeTableName) -> Result<(), String> {
         let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
         self.attach(&connection)?;
         self.table(name).drop(&connection)
@@ -183,8 +164,8 @@ impl LakeCatalog {
     pub fn import_file(
         &self,
         file: &RawFile,
-        requested_name: &str,
-    ) -> Result<Vec<LakeTableDetails>, String> {
+        requested_name: &LakeTableName,
+    ) -> Result<Vec<ImportedLakeTable>, String> {
         let path = raw_dir(file.raw_asset_id)
             .join("files")
             .join(&file.relative_path);
@@ -207,9 +188,9 @@ impl LakeCatalog {
         &self,
         connection: &Connection,
         path: &Path,
-        name: &str,
+        name: &LakeTableName,
         function: &str,
-    ) -> Result<Vec<LakeTableDetails>, String> {
+    ) -> Result<Vec<ImportedLakeTable>, String> {
         let table = self.table(name);
         let table_name_quoted = table.sql_name()?;
         connection
@@ -225,8 +206,8 @@ impl LakeCatalog {
         &self,
         connection: &Connection,
         path: &Path,
-        name: &str,
-    ) -> Result<Vec<LakeTableDetails>, String> {
+        name: &LakeTableName,
+    ) -> Result<Vec<ImportedLakeTable>, String> {
         let source =
             rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(|e| e.to_string())?;
@@ -251,10 +232,10 @@ impl LakeCatalog {
             .map_err(|e| e.to_string())?;
         let mut imported = Vec::new();
         for source_name in names {
-            let target_name = if name.is_empty() {
-                source_name.clone()
+            let target_name = if name.as_str().is_empty() {
+                LakeTableName::new(&source_name)?
             } else {
-                format!("{}_{}", name, source_name)
+                LakeTableName::new(&format!("{}_{}", name.as_str(), source_name))?
             };
             let target_table = self.table(&target_name);
             let target_name_quoted = target_table.sql_name()?;
@@ -276,9 +257,9 @@ impl LakeCatalog {
         &self,
         database_path: &Path,
         relation_name: &str,
-        lake_table_name: &str,
+        lake_table_name: &LakeTableName,
         run_id: Uuid,
-    ) -> Result<DbtLakePromotion, String> {
+    ) -> Result<crate::application::ports::lake::LakePromotionReceipt, String> {
         let temporary_parquet =
             std::env::temp_dir().join(format!("learnsql-dbt-{}.parquet", Uuid::new_v4()));
         let source = Connection::open(database_path).map_err(|error| error.to_string())?;
@@ -294,7 +275,11 @@ impl LakeCatalog {
         self.attach(&lake)?;
         let table = self.table(lake_table_name);
         let name = table.sql_name()?;
-        let backup_name = format!("__dbt_backup_{}_{}", lake_table_name, run_id.simple());
+        let backup_name = format!(
+            "__dbt_backup_{}_{}",
+            lake_table_name.as_str(),
+            run_id.simple()
+        );
         let backup = sql_name(&backup_name)?;
         let has_existing = table.exists(&lake)?;
         if has_existing {
@@ -314,11 +299,10 @@ impl LakeCatalog {
         }
         let details = table.details(&lake, Some(relation_name.to_string()))?;
         let _ = std::fs::remove_file(temporary_parquet);
-        Ok(DbtLakePromotion {
-            row_count: details.row_count,
-            schema_json: details.schema_json,
-            backup_table_name: has_existing.then_some(backup_name),
-        })
+        Ok(crate::application::ports::lake::LakePromotionReceipt::new(
+            details,
+            has_existing.then_some(backup_name),
+        ))
     }
 
     pub fn finalize_dbt_promotion(&self, backup_table_name: Option<&str>) -> Result<(), String> {
@@ -327,12 +311,13 @@ impl LakeCatalog {
         };
         let lake = Connection::open_in_memory().map_err(|error| error.to_string())?;
         self.attach(&lake)?;
-        self.table(backup_table_name).drop(&lake)
+        self.table(&LakeTableName::new(backup_table_name)?)
+            .drop(&lake)
     }
 
     pub fn rollback_dbt_promotion(
         &self,
-        lake_table_name: &str,
+        lake_table_name: &LakeTableName,
         backup_table_name: Option<&str>,
     ) -> Result<(), String> {
         let lake = Connection::open_in_memory().map_err(|error| error.to_string())?;
@@ -446,14 +431,14 @@ impl EnvironmentDatabase {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnvironmentDatabase, LakeCatalog, LakeTable, ProviderType};
+    use super::{EnvironmentDatabase, LakeCatalog, ProviderType};
     use duckdb::Connection;
 
     #[test]
     fn dbt_promotion_uses_duckdb_catalog_for_attached_lake_tables() {
         let connection = Connection::open_in_memory().unwrap();
         let catalog = LakeCatalog::new(uuid::Uuid::new_v4());
-        let table = catalog.table("nonexistent");
+        let table = catalog.table(&crate::domain::lake::LakeTableName::new("nonexistent").unwrap());
         // duckdb_tables exists in duckdb
         let exists = table.exists(&connection);
         assert!(exists.is_ok());

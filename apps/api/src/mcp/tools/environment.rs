@@ -11,8 +11,10 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<CreateEnvironmentInput>,
     ) -> Result<CallToolResult, McpError> {
-        let service = crate::application::EnvironmentApplicationService::new(
+        let service = crate::application::EnvironmentApplicationService::with_dependencies(
             self.state.environment_repo.clone(),
+            self.state.environment_schema_inspector.clone(),
+            self.state.environment_database_provisioner.clone(),
         );
         let item = service
             .create_environment(

@@ -11,9 +11,11 @@ use super::super::{
 
 impl McpServer {
     fn workspace_service(&self) -> WorkspaceApplicationService {
-        WorkspaceApplicationService::with_cleaner(
+        WorkspaceApplicationService::with_dependencies(
             self.state.workspace_repo.clone(),
             self.state.workspace_cleaner.clone(),
+            self.state.environment_repo.clone(),
+            self.state.environment_database_provisioner.clone(),
         )
     }
 

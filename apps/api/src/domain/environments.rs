@@ -65,14 +65,10 @@ impl FromStr for ProviderType {
     }
 }
 
-/// Column schema definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ColumnSchema {
-    pub name: String,
-    pub data_type: String,
-}
+pub use crate::domain::data_schema::RelationColumn as ColumnSchema;
 
-/// Table schema definition.
+/// Environment responses historically omit row counts. Keep that transport
+/// view at the application boundary while sharing the domain column model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableSchema {
     pub name: String,

@@ -41,4 +41,6 @@ pub struct AppState {
     pub raw_storage: Arc<dyn application::ports::raw::RawStorageManager>,
     pub environment_schema_inspector:
         Arc<dyn application::ports::environment::EnvironmentSchemaInspector>,
+    pub environment_database_provisioner:
+        Arc<dyn application::ports::environment::EnvironmentDatabaseProvisioner>,
 }

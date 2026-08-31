@@ -101,123 +101,65 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         .await
         .map_err(|error| error.to_string())?;
 
-        let provider = environment.provider_type.clone();
-        let id = environment.id;
-        let db_path = tokio::task::spawn_blocking(move || {
-            crate::infrastructure::duckdb::reconciliation::provision_empty_environment(
-                id, &provider,
-            )
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        Ok(environment.into())
+    }
 
-        let mut config = environment.config.clone();
-        config["db_path"] = serde_json::json!(db_path);
-        sqlx::query("UPDATE data_environments SET config=$1 WHERE id=$2")
-            .bind(&config)
-            .bind(environment.id)
+    async fn update_config(
+        &self,
+        environment_id: Uuid,
+        config: serde_json::Value,
+    ) -> Result<DataEnvironmentRecord, String> {
+        sqlx::query_as::<_, DataEnvironmentRow>(
+            "UPDATE data_environments SET config=$1 WHERE id=$2 RETURNING *",
+        )
+        .bind(config)
+        .bind(environment_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| error.to_string())?
+        .map(Into::into)
+        .ok_or_else(|| "Data environment not found".to_string())
+    }
+
+    async fn delete(&self, environment_id: Uuid) -> Result<(), String> {
+        sqlx::query("DELETE FROM data_environments WHERE id=$1")
+            .bind(environment_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
-
-        Ok(DataEnvironmentRecord {
-            id: environment.id,
-            workspace_id: environment.workspace_id,
-            name: environment.name,
-            provider_type: environment.provider_type,
-            engine_type: environment.engine_type,
-            storage_type: environment.storage_type,
-            config,
-            created_at: environment.created_at,
-        })
-    }
-
-    async fn provision_stable_databases(&self) -> Result<(), String> {
-        let environments =
-            sqlx::query_as::<_, DataEnvironmentRow>("SELECT * FROM data_environments")
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| e.to_string())?;
-
-        for environment in environments {
-            let provider = environment.provider_type.clone();
-            let id = environment.id;
-            let path = tokio::task::spawn_blocking(move || {
-                crate::infrastructure::duckdb::reconciliation::provision_empty_environment(
-                    id, &provider,
-                )
-            })
-            .await
-            .map_err(|e| e.to_string())??;
-
-            let mut config = environment.config;
-            config["db_path"] = serde_json::json!(path);
-            sqlx::query("UPDATE data_environments SET config=$1 WHERE id=$2")
-                .bind(config)
-                .bind(id)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 
-    async fn ensure_default_environments(&self, workspace_id: Uuid) -> Result<(), String> {
-        for (provider_type, name) in [
-            ("DUCKDB", "DuckDB Engine Environment"),
-            ("SQLITE", "SQLite Engine Environment"),
-        ] {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM data_environments WHERE workspace_id = $1 AND provider_type = $2 AND storage_type = 'BACKEND_FILE')",
-            )
-            .bind(workspace_id)
-            .bind(provider_type)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|error| error.to_string())?;
-            if !exists {
-                self.create(
-                    workspace_id,
-                    CreateEnvironmentInput {
-                        name: name.to_string(),
-                        provider_type: provider_type.to_string(),
-                        config: Some(serde_json::json!({})),
-                    },
-                )
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
-    async fn reconcile_legacy_environments(&self) -> Result<u64, String> {
-        let all_workspace_ids = sqlx::query_scalar::<_, Uuid>("SELECT id FROM workspaces")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| error.to_string())?;
-        for workspace_id in all_workspace_ids {
-            self.ensure_default_environments(workspace_id).await?;
-        }
-
-        let workspace_ids = sqlx::query_scalar::<_, Uuid>(
-            "SELECT DISTINCT workspace_id FROM data_environments WHERE provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS'",
+    async fn list_all(&self) -> Result<Vec<DataEnvironmentRecord>, String> {
+        let rows = sqlx::query_as::<_, DataEnvironmentRow>(
+            "SELECT * FROM data_environments ORDER BY created_at",
         )
         .fetch_all(&self.pool)
         .await
         .map_err(|error| error.to_string())?;
-        let mut removed = 0;
-        for workspace_id in workspace_ids {
-            self.ensure_default_environments(workspace_id).await?;
-            removed += sqlx::query(
-                "DELETE FROM data_environments WHERE workspace_id = $1 AND (provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS')",
-            )
-            .bind(workspace_id)
-            .execute(&self.pool)
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    async fn workspace_ids(&self) -> Result<Vec<Uuid>, String> {
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM workspaces")
+            .fetch_all(&self.pool)
             .await
-            .map_err(|error| error.to_string())?
-            .rows_affected();
-        }
-        Ok(removed)
+            .map_err(|error| error.to_string())
+    }
+
+    async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT DISTINCT workspace_id FROM data_environments WHERE provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS'",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    async fn delete_legacy(&self, workspace_id: Uuid) -> Result<u64, String> {
+        Ok(sqlx::query(
+            "DELETE FROM data_environments WHERE workspace_id = $1 AND (provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS')",
+        ).bind(workspace_id).execute(&self.pool).await.map_err(|error| error.to_string())?.rows_affected())
     }
 }
 

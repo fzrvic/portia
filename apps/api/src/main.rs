@@ -4,7 +4,7 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    application::ports::{environment::EnvironmentRepository, workspace::WorkspaceRepository},
+    application::ports::workspace::WorkspaceRepository,
     infrastructure::{
         self, imports::kaggle::KaggleImportManager, postgres::execution::JobManager,
         temporal::client::TemporalClient,
@@ -101,14 +101,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let environment_schema_inspector = Arc::new(
         learnsql_api::infrastructure::duckdb::sql_engine::DuckDbEnvironmentSchemaInspector::new(),
     );
+    let environment_database_provisioner =
+        Arc::new(learnsql_api::infrastructure::duckdb::DuckDbEnvironmentDatabaseProvisioner);
+    let environment_provisioning =
+        learnsql_api::application::environment_provisioning::EnvironmentProvisioningService::new(
+            environment_repo.clone(),
+            environment_database_provisioner.clone(),
+        );
 
-    environment_repo.provision_stable_databases().await?;
-    let removed = environment_repo.reconcile_legacy_environments().await?;
+    workspace_repo.seed_default_data().await?;
+    let removed = environment_provisioning
+        .reconcile_legacy_environments()
+        .await?;
+    environment_provisioning
+        .provision_stable_databases()
+        .await?;
     if removed > 0 {
         println!("♻️ Replaced {removed} legacy browser-local environment(s)");
     }
-
-    workspace_repo.seed_default_data().await?;
 
     let jobs = JobManager::new(pool.clone());
     let recovered = jobs.recover().await?;
@@ -171,6 +181,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         lake_catalog_manager,
         raw_storage,
         environment_schema_inspector,
+        environment_database_provisioner,
     }));
 
     let address = "0.0.0.0:4000";

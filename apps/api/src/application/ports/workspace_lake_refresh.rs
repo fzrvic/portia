@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::lake_refresh_scope::LakeRefreshScope;
+use crate::domain::{environments::ProviderType, lake::DatasetTableMembership};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceLakeRefreshInput {
@@ -78,16 +79,38 @@ pub trait LakeEnvironmentReconciler: Send + Sync {
         &self,
         workspace_id: Uuid,
         environment_id: Uuid,
-        provider: String,
-        memberships: Vec<(String, String)>,
+        provider: ProviderType,
+        memberships: Vec<DatasetTableMembership>,
         preserve_unaffected_datasets: bool,
         job_id: Uuid,
-    ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String>;
+    ) -> Result<EnvironmentSwapReceipt, String>;
 
-    fn restore_backups(
-        &self,
-        backups: &[(std::path::PathBuf, Option<std::path::PathBuf>)],
-    ) -> Result<(), String>;
+    fn rollback_swaps(&self, receipts: &[EnvironmentSwapReceipt]) -> Result<(), String>;
+    fn finalize_swaps(&self, receipts: &[EnvironmentSwapReceipt]) -> Result<(), String>;
+}
+
+/// Opaque physical swap information returned by an environment adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentSwapReceipt {
+    stable_path: std::path::PathBuf,
+    backup_path: Option<std::path::PathBuf>,
+}
+
+impl EnvironmentSwapReceipt {
+    pub fn new(stable_path: std::path::PathBuf, backup_path: Option<std::path::PathBuf>) -> Self {
+        Self {
+            stable_path,
+            backup_path,
+        }
+    }
+
+    pub fn stable_path(&self) -> &std::path::Path {
+        &self.stable_path
+    }
+
+    pub fn backup_path(&self) -> Option<&std::path::Path> {
+        self.backup_path.as_deref()
+    }
 }
 
 /// Application port for acquiring advisory lock during workspace lake refresh.

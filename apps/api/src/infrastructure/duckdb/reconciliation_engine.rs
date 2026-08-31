@@ -1,37 +1,37 @@
-use std::path::PathBuf;
 use uuid::Uuid;
 
-use super::{lake::EnvironmentDatabase, reconciliation::build_reconciled_database};
-use crate::application::ports::workspace_lake_refresh::LakeEnvironmentReconciler;
+use super::{lake::EnvironmentDatabase, reconciliation};
+use crate::application::ports::workspace_lake_refresh::{
+    EnvironmentSwapReceipt, LakeEnvironmentReconciler,
+};
+use crate::domain::{environments::ProviderType, lake::DatasetTableMembership};
 
 #[derive(Debug, Default, Clone)]
-pub struct DuckDbLakeEnvironmentReconciler;
+pub struct DuckDbEnvironmentDatabaseReconciler;
 
 #[async_trait::async_trait]
-impl LakeEnvironmentReconciler for DuckDbLakeEnvironmentReconciler {
+impl LakeEnvironmentReconciler for DuckDbEnvironmentDatabaseReconciler {
     async fn reconcile_and_swap_environment(
         &self,
         workspace_id: Uuid,
         environment_id: Uuid,
-        provider: String,
-        memberships: Vec<(String, String)>,
+        provider: ProviderType,
+        memberships: Vec<DatasetTableMembership>,
         preserve_unaffected_datasets: bool,
         job_id: Uuid,
-    ) -> Result<(PathBuf, Option<PathBuf>), String> {
-        let provider_clone = provider.clone();
+    ) -> Result<EnvironmentSwapReceipt, String> {
         let staged = tokio::task::spawn_blocking(move || {
-            build_reconciled_database(
+            reconciliation::DuckDbEnvironmentDatabaseReconciler::new(
                 workspace_id,
                 environment_id,
-                &provider_clone,
-                &memberships,
-                preserve_unaffected_datasets,
+                provider,
             )
+            .build_reconciled_database(&memberships, preserve_unaffected_datasets)
         })
         .await
         .map_err(|error| error.to_string())??;
 
-        let stable = EnvironmentDatabase::from_provider_str(environment_id, &provider)?.db_path();
+        let stable = EnvironmentDatabase::new(environment_id, provider).db_path();
         let backup = stable.with_extension(format!("refresh.{job_id}"));
         if stable.exists() {
             std::fs::rename(&stable, &backup).map_err(|e| e.to_string())?;
@@ -43,21 +43,39 @@ impl LakeEnvironmentReconciler for DuckDbLakeEnvironmentReconciler {
             return Err(error.to_string());
         }
 
-        Ok((stable, if backup.exists() { Some(backup) } else { None }))
+        Ok(EnvironmentSwapReceipt::new(
+            stable,
+            if backup.exists() { Some(backup) } else { None },
+        ))
     }
 
-    fn restore_backups(&self, backups: &[(PathBuf, Option<PathBuf>)]) -> Result<(), String> {
+    fn rollback_swaps(&self, receipts: &[EnvironmentSwapReceipt]) -> Result<(), String> {
         let mut first_error = None;
-        for (stable, backup) in backups.iter().rev() {
+        for receipt in receipts.iter().rev() {
+            let stable = receipt.stable_path();
             if stable.exists() {
                 if let Err(error) = std::fs::remove_file(stable) {
                     first_error.get_or_insert_with(|| error.to_string());
                     continue;
                 }
             }
-            if let Some(backup) = backup {
+            if let Some(backup) = receipt.backup_path() {
                 if backup.exists() {
                     if let Err(error) = std::fs::rename(backup, stable) {
+                        first_error.get_or_insert_with(|| error.to_string());
+                    }
+                }
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    fn finalize_swaps(&self, receipts: &[EnvironmentSwapReceipt]) -> Result<(), String> {
+        let mut first_error = None;
+        for receipt in receipts {
+            if let Some(backup) = receipt.backup_path() {
+                if backup.exists() {
+                    if let Err(error) = std::fs::remove_file(backup) {
                         first_error.get_or_insert_with(|| error.to_string());
                     }
                 }
@@ -74,7 +92,7 @@ mod tests {
 
     #[test]
     fn restore_environment_backups_restores_the_previous_database() {
-        let reconciler = DuckDbLakeEnvironmentReconciler;
+        let reconciler = DuckDbEnvironmentDatabaseReconciler;
         let directory =
             std::env::temp_dir().join(format!("learnsql-refresh-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).expect("create temporary directory");
@@ -84,7 +102,10 @@ mod tests {
         fs::write(&backup, "previous").expect("write backup database");
 
         reconciler
-            .restore_backups(&[(stable.clone(), Some(backup.clone()))])
+            .rollback_swaps(&[EnvironmentSwapReceipt::new(
+                stable.clone(),
+                Some(backup.clone()),
+            )])
             .expect("restore backup");
 
         assert_eq!(

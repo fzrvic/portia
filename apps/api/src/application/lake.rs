@@ -117,7 +117,12 @@ impl LakeApplicationService {
             .await?;
         if delete_res.is_ok() {
             if let Some(catalog) = &self.catalog_manager {
-                catalog.drop_table(workspace_id, &table.name).await?;
+                catalog
+                    .drop_table(
+                        workspace_id,
+                        &crate::domain::lake::LakeTableName::new(&table.name)?,
+                    )
+                    .await?;
             }
         }
         Ok(delete_res)
@@ -191,137 +196,21 @@ impl LakeApplicationService {
         provider_type: String,
         db_path: String,
     ) -> Result<LakeTableRecord, String> {
-        let table_name = crate::domain::datasets::validate_name(&raw_name)?;
-        let name_exists = self
-            .lake_repo
-            .lake_table_name_exists(workspace_id, &table_name)
-            .await?;
-        if name_exists {
-            return Err(format!("Lake table '{table_name}' already exists"));
-        }
-
-        let execution = self
-            .lake_repo
-            .get_completed_query_execution_info(workspace_id, execution_id)
-            .await?;
-        let (sql_query, status, purpose, environment_id) =
-            execution.ok_or_else(|| "Completed query execution not found".to_string())?;
-        let execution_status = status
-            .parse::<crate::domain::query_execution::ExecutionStatus>()
-            .ok();
-        let query_purpose = purpose
-            .parse::<crate::domain::query_execution::QueryPurpose>()
-            .ok();
-        if execution_status != Some(crate::domain::query_execution::ExecutionStatus::Completed)
-            || query_purpose != Some(crate::domain::query_execution::QueryPurpose::Editor)
-        {
-            return Err("Only a completed editor query can be saved as a table".to_string());
-        }
-        if environment_id.is_none() {
-            return Err("The completed query has no data environment".to_string());
-        }
-
-        let raw_storage = self
-            .raw_storage
-            .as_ref()
-            .ok_or_else(|| "Raw storage not configured".to_string())?;
-        let catalog_manager = self
+        let catalog = self
             .catalog_manager
             .as_ref()
             .ok_or_else(|| "Catalog manager not configured".to_string())?;
-
-        let asset_id = Uuid::new_v4();
-        let file_id = Uuid::new_v4();
-        let raw_dir = raw_storage.asset_dir(asset_id);
-        let parquet_filename = format!("{table_name}.parquet");
-        crate::domain::raw_assets::safe_file_name(&parquet_filename)?;
-
-        let export_db_path = std::path::PathBuf::from(db_path);
-        let parquet_path = raw_dir.join("files").join(&parquet_filename);
-        let parquet_path_str = parquet_path.to_string_lossy().to_string();
-
-        if let Err(error) = catalog_manager
-            .export_query_to_parquet(&provider_type, &export_db_path, &sql_query, &parquet_path)
-            .await
-        {
-            let _ = raw_storage.remove_asset_dir(asset_id).await;
-            return Err(error);
-        }
-
-        let metadata = match tokio::fs::metadata(&parquet_path).await {
-            Ok(m) => m,
-            Err(e) => {
-                let _ = raw_storage.remove_asset_dir(asset_id).await;
-                return Err(e.to_string());
-            }
-        };
-        let file_size = metadata.len() as i64;
-
-        let raw_file = crate::application::ports::raw::RawFileRecord {
-            id: file_id,
-            raw_asset_id: asset_id,
-            relative_path: parquet_filename,
-            format: "PARQUET".to_string(),
-            size_bytes: file_size,
-            created_at: chrono::Utc::now(),
-        };
-
-        let (_name, row_count, schema_json, source_table_name) = match catalog_manager
-            .import_parquet_file(workspace_id, &raw_file, &table_name)
-            .await
-        {
-            Ok(info) => info,
-            Err(e) => {
-                let _ = catalog_manager.drop_table(workspace_id, &table_name).await;
-                let _ = self
-                    .lake_repo
-                    .cleanup_query_table(workspace_id, asset_id, &table_name)
-                    .await;
-                let _ = raw_storage.remove_asset_dir(asset_id).await;
-                return Err(e);
-            }
-        };
-
-        let lake_table = match self
-            .lake_repo
-            .create_lake_table_from_query_parquet(
-                workspace_id,
-                asset_id,
-                file_id,
-                table_name.clone(),
-                parquet_path_str,
-                execution_id,
-                file_size,
-                source_table_name,
-                row_count,
-                schema_json,
-            )
-            .await
-        {
-            Ok(table) => table,
-            Err(e) => {
-                let _ = catalog_manager.drop_table(workspace_id, &table_name).await;
-                let _ = self
-                    .lake_repo
-                    .cleanup_query_table(workspace_id, asset_id, &table_name)
-                    .await;
-                let _ = raw_storage.remove_asset_dir(asset_id).await;
-                return Err(e);
-            }
-        };
-
-        if let Err(e) = raw_storage.upload_asset(asset_id).await {
-            let _ = catalog_manager.drop_table(workspace_id, &table_name).await;
-            let _ = self
-                .lake_repo
-                .cleanup_query_table(workspace_id, asset_id, &table_name)
-                .await;
-            let _ = raw_storage.remove_asset_dir(asset_id).await;
-            return Err(e);
-        }
-
-        let _ = raw_storage.remove_asset_dir(asset_id).await;
-        Ok(lake_table)
+        let storage = self
+            .raw_storage
+            .as_ref()
+            .ok_or_else(|| "Raw storage not configured".to_string())?;
+        crate::application::save_query_result::SaveQueryResultToLake::new(
+            self.lake_repo.clone(),
+            catalog.clone(),
+            storage.clone(),
+        )
+        .save(workspace_id, raw_name, execution_id, provider_type, db_path)
+        .await
     }
 
     pub async fn cleanup_query_table(
@@ -609,7 +498,11 @@ mod tests {
 
     #[async_trait::async_trait]
     impl crate::application::ports::lake::LakeCatalogManager for MockCatalogManager {
-        async fn drop_table(&self, _workspace_id: Uuid, table_name: &str) -> Result<(), String> {
+        async fn drop_table(
+            &self,
+            _workspace_id: Uuid,
+            table_name: &crate::domain::lake::LakeTableName,
+        ) -> Result<(), String> {
             self.dropped.lock().unwrap().push(table_name.to_string());
             Ok(())
         }
@@ -628,18 +521,28 @@ mod tests {
             &self,
             _workspace_id: Uuid,
             _raw_file: &crate::application::ports::raw::RawFileRecord,
-            _table_name: &str,
-        ) -> Result<(String, i64, serde_json::Value, Option<String>), String> {
-            Ok(("query_table".to_string(), 10, serde_json::json!([]), None))
+            _table_name: &crate::domain::lake::LakeTableName,
+        ) -> Result<crate::domain::lake::ImportedLakeTable, String> {
+            crate::domain::lake::ImportedLakeTable::new(
+                crate::domain::lake::LakeTableName::new("query_table")?,
+                10,
+                vec![],
+                None,
+            )
         }
 
         async fn import_file(
             &self,
             _workspace_id: Uuid,
             _raw_file: &crate::application::ports::raw::RawFileRecord,
-            _requested_table_name: &str,
-        ) -> Result<Vec<(String, i64, serde_json::Value, Option<String>)>, String> {
-            Ok(vec![("table".to_string(), 10, serde_json::json!([]), None)])
+            _requested_table_name: &crate::domain::lake::LakeTableName,
+        ) -> Result<Vec<crate::domain::lake::ImportedLakeTable>, String> {
+            Ok(vec![crate::domain::lake::ImportedLakeTable::new(
+                crate::domain::lake::LakeTableName::new("table")?,
+                10,
+                vec![],
+                None,
+            )?])
         }
 
         async fn import_dbt_relation(
@@ -647,22 +550,24 @@ mod tests {
             _workspace_id: Uuid,
             _import_path: &std::path::Path,
             _relation_name: &str,
-            _lake_name: &str,
+            _lake_name: &crate::domain::lake::LakeTableName,
             _run_id: Uuid,
-        ) -> Result<crate::application::ports::lake::DbtRelationPromotionRecord, String> {
-            Ok(
-                crate::application::ports::lake::DbtRelationPromotionRecord {
-                    row_count: 10,
-                    schema_json: serde_json::json!([]),
-                    backup_table_name: None,
-                },
-            )
+        ) -> Result<crate::application::ports::lake::LakePromotionReceipt, String> {
+            Ok(crate::application::ports::lake::LakePromotionReceipt::new(
+                crate::domain::lake::ImportedLakeTable::new(
+                    crate::domain::lake::LakeTableName::new("table")?,
+                    10,
+                    vec![],
+                    None,
+                )?,
+                None,
+            ))
         }
 
         async fn rollback_dbt_promotion(
             &self,
             _workspace_id: Uuid,
-            _lake_table_name: &str,
+            _lake_table_name: &crate::domain::lake::LakeTableName,
             _backup_table_name: Option<&str>,
         ) -> Result<(), String> {
             Ok(())

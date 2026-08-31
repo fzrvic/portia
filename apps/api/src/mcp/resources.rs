@@ -120,9 +120,10 @@ pub(super) async fn read(
             ["workspaces", _, "environments", env_id, "schema"] => {
                 let env_id =
                     Uuid::parse_str(env_id).map_err(|_| invalid("Invalid environment ID"))?;
-                let service = crate::application::EnvironmentApplicationService::with_inspector(
+                let service = crate::application::EnvironmentApplicationService::with_dependencies(
                     server.state.environment_repo.clone(),
                     server.state.environment_schema_inspector.clone(),
+                    server.state.environment_database_provisioner.clone(),
                 );
                 let schema = service
                     .get_schema(workspace_id, env_id)

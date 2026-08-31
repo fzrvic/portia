@@ -1,3 +1,4 @@
+pub mod data_schema;
 pub mod datasets;
 pub mod dbt;
 pub mod environments;

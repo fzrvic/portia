@@ -1,7 +1,8 @@
 use super::{
-    quote_identifier, require_database_file, ColumnSchema, EngineInterrupt, QueryRows,
-    SqlEngineDriver, TableSchema, MAX_RESULT_ROWS,
+    quote_identifier, require_database_file, EngineInterrupt, QueryRows, SqlEngineDriver,
+    MAX_RESULT_ROWS,
 };
+use crate::domain::data_schema::{RelationColumn, RelationSchema};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DuckDbDriver;
@@ -21,7 +22,7 @@ fn open_read_only(db_path: &str) -> Result<::duckdb::Connection, String> {
 }
 
 impl SqlEngineDriver for DuckDbDriver {
-    fn inspect_schema(&self, db_path: &str) -> Result<Vec<TableSchema>, String> {
+    fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String> {
         let connection = open_read_only(db_path)?;
         let mut statement = connection
             .prepare("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema', 'pg_catalog') ORDER BY table_schema, table_name")
@@ -55,16 +56,16 @@ impl SqlEngineDriver for DuckDbDriver {
                     .map_err(|error| error.to_string())?;
                 let columns = columns
                     .query_map([], |row| {
-                        Ok(ColumnSchema {
+                        Ok(RelationColumn {
                             name: row.get(0)?,
-                            type_name: row.get(1)?,
+                            data_type: row.get(1)?,
                             primary_key: false,
                         })
                     })
                     .map_err(|error| error.to_string())?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| error.to_string())?;
-                Ok(TableSchema {
+                Ok(RelationSchema {
                     name: format!("{schema}.{table}"),
                     row_count,
                     columns,

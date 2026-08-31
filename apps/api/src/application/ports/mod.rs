@@ -12,6 +12,7 @@ pub mod observability;
 pub mod query_execution;
 pub mod raw;
 pub mod raw_job;
+pub mod task;
 pub mod workspace;
 pub mod workspace_lake_refresh;
 

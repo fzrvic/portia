@@ -195,12 +195,6 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         .map_err(|e| e.to_string())?;
         transaction.commit().await.map_err(|e| e.to_string())?;
 
-        let environment_repo =
-            crate::infrastructure::postgres::PostgresEnvironmentRepository::new(self.pool.clone());
-        use crate::application::ports::environment::EnvironmentRepository;
-        environment_repo
-            .ensure_default_environments(workspace.id)
-            .await?;
         Ok(workspace.into())
     }
 
@@ -283,12 +277,6 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
             )
             .await
             .map_err(|error| error.to_string())?;
-        let environment_repo =
-            crate::infrastructure::postgres::PostgresEnvironmentRepository::new(self.pool.clone());
-        use crate::application::ports::environment::EnvironmentRepository;
-        environment_repo
-            .ensure_default_environments(workspace.id)
-            .await?;
         println!(
             "✅ Seeding complete! User ID: {}, Workspace ID: {}",
             user.id, workspace.id

@@ -64,103 +64,11 @@ pub(super) async fn promote(
     input: (Uuid, DbtRunResult),
 ) -> Result<(), ActivityError> {
     let (run_id, result) = input;
-    let run = activities
-        .dbt_materialization_repo
-        .find_by_id(run_id)
-        .await
-        .map_err(activity_error)?
-        .ok_or_else(|| activity_error("dbt materialization run not found"))?;
-    if run.status == "CANCELLED" {
-        return Err(ActivityError::cancelled());
-    }
-    let model = activities
-        .dbt_project_repo
-        .find_model(run.workspace_id, run.project_id, run.model_id)
-        .await
-        .map_err(activity_error)?
-        .ok_or_else(|| activity_error("dbt model not found"))?;
-    let artifact = activities
-        .object_store
-        .get_object(&result.target_database_path)
-        .await
-        .map_err(activity_error)?;
-    let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
-    tokio::fs::write(&path, artifact)
-        .await
-        .map_err(activity_error)?;
-    let workspace_id = run.workspace_id;
-    let relation = result.relation_name.clone();
-    let lake_name = model.lake_table_name.clone();
-    let imported = activities
-        .lake_catalog_manager
-        .import_dbt_relation(workspace_id, &path, &relation, &lake_name, run_id)
-        .await;
-    let _ = tokio::fs::remove_file(&path).await;
-    let promotion = match imported {
-        Ok(promotion) => promotion,
-        Err(error) => {
-            activities.telemetry_recorder.record_promotion("failed");
-            return Err(activity_error(error));
-        }
-    };
-    if let Err(error) = activities
-        .lake_repo
-        .register_dbt_materialization(
-            run.workspace_id,
-            run.model_id,
-            run.revision_id,
-            run_id,
-            &model.lake_table_name,
-            &result.relation_name,
-            promotion.row_count,
-            promotion.schema_json.clone(),
-        )
-        .await
-    {
-        let rollback_error = activities
-            .lake_catalog_manager
-            .rollback_dbt_promotion(
-                workspace_id,
-                &model.lake_table_name,
-                promotion.backup_table_name.as_deref(),
-            )
-            .await
-            .err();
-        let message = rollback_error.map_or_else(
-            || error.to_string(),
-            |rollback_error| {
-                format!("{error}; restoring prior Lake table failed: {rollback_error}")
-            },
-        );
-        let _ = activities
-            .dbt_materialization_repo
-            .fail(run_id, &message)
-            .await;
-        activities.telemetry_recorder.record_promotion("failed");
-        return Err(activity_error(message));
-    }
     activities
-        .dbt_materialization_repo
-        .complete(
-            run_id,
-            &result.relation_name,
-            &result.target_database_path,
-            &result.manifest_key,
-            &result.run_results_key,
-            &result.logs_key,
-        )
+        .dbt_lake_promotion_service
+        .promote(run_id, result)
         .await
-        .map_err(activity_error)?;
-    if let Err(cleanup_error) = activities
-        .lake_catalog_manager
-        .finalize_dbt_promotion(workspace_id, promotion.backup_table_name.as_deref())
-        .await
-    {
-        error!(run_id = %run_id, %cleanup_error, "could not remove dbt Lake promotion backup");
-    }
-    info!(run_id = %run_id, workspace_id = %run.workspace_id, model_id = %run.model_id, lake_table = %model.lake_table_name, row_count = promotion.row_count, "dbt materialization completed");
-    activities.telemetry_recorder.record_promotion("completed");
-    Ok(())
+        .map_err(activity_error)
 }
 
 pub(super) async fn fail(

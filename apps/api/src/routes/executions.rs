@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     application::{
         ports::query_execution::{
-            QueryExecutionRecord as QueryExecution, QueryResultRecord as QueryResult,
+            QueryExecutionRecord as QueryExecution, QueryOutput as QueryResult,
         },
         QueryExecutionApplicationService,
     },

@@ -10,6 +10,8 @@ use crate::application::ports::workspace::{
 pub struct WorkspaceApplicationService {
     workspace_repo: Arc<dyn WorkspaceRepository>,
     storage_cleaner: Option<Arc<dyn WorkspaceStorageCleaner>>,
+    environment_provisioning:
+        Option<crate::application::environment_provisioning::EnvironmentProvisioningService>,
 }
 
 impl WorkspaceApplicationService {
@@ -17,6 +19,7 @@ impl WorkspaceApplicationService {
         Self {
             workspace_repo,
             storage_cleaner: None,
+            environment_provisioning: None,
         }
     }
 
@@ -27,6 +30,27 @@ impl WorkspaceApplicationService {
         Self {
             workspace_repo,
             storage_cleaner: Some(storage_cleaner),
+            environment_provisioning: None,
+        }
+    }
+
+    pub fn with_dependencies(
+        workspace_repo: Arc<dyn WorkspaceRepository>,
+        storage_cleaner: Arc<dyn WorkspaceStorageCleaner>,
+        environment_repo: Arc<dyn crate::application::ports::environment::EnvironmentRepository>,
+        provisioner: Arc<
+            dyn crate::application::ports::environment::EnvironmentDatabaseProvisioner,
+        >,
+    ) -> Self {
+        Self {
+            workspace_repo,
+            storage_cleaner: Some(storage_cleaner),
+            environment_provisioning: Some(
+                crate::application::environment_provisioning::EnvironmentProvisioningService::new(
+                    environment_repo,
+                    provisioner,
+                ),
+            ),
         }
     }
 
@@ -58,10 +82,18 @@ impl WorkspaceApplicationService {
         description: Option<&str>,
     ) -> Result<WorkspaceRecord, String> {
         let valid_name = crate::domain::workspaces::validate_workspace_name(name)?;
-        self.workspace_repo
+        let workspace = self
+            .workspace_repo
             .create_for_default_user(&valid_name, description)
             .await?
-            .ok_or_else(|| "Default user not found to create workspace".to_string())
+            .ok_or_else(|| "Default user not found to create workspace".to_string())?;
+        if let Some(provisioning) = &self.environment_provisioning {
+            if let Err(error) = provisioning.ensure_defaults(workspace.id).await {
+                let _ = self.workspace_repo.delete(workspace.id).await;
+                return Err(error);
+            }
+        }
+        Ok(workspace)
     }
 
     pub async fn delete_workspace(
