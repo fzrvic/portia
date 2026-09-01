@@ -1,0 +1,118 @@
+schema: spec-driven
+
+context: |
+  Product: LearnSQL is an interactive SQL workbench for importing data,
+  organizing governed Lake tables into datasets, reconciling them into local
+  query environments, running read-only SQL, and materializing controlled dbt
+  models.
+
+  Repository structure:
+  - apps/web: React 19, TypeScript, Vite, Monaco, Tailwind CSS, and Playwright.
+  - apps/api: Rust 2021, Axum, Tokio, SQLx, PostgreSQL, DuckDB, SQLite, Temporal,
+    S3-compatible object storage, and an RMCP Streamable HTTP server.
+  - apps/api/migrations: ordered PostgreSQL migrations; never rewrite an applied
+    migration, add a new migration instead.
+  - apps/api/tests: Python API, architecture, migration, workflow, dbt, and
+    disaster-recovery verifiers. Shared transport and polling helpers belong in
+    focused Python modules here rather than shell scripts.
+  - docs/openapi.yaml: versioned HTTP contract for public API behavior.
+
+  Architecture and domain model:
+  - Use Domain-Driven Design without ceremonial abstractions. Organize changes
+    around the workspace, Raw ingestion, Lake catalog, dataset reconciliation,
+    data environment, query execution, dbt transformation, and workflow
+    capabilities.
+  - Domain modules own provider-neutral invariants and value objects and must not
+    depend on Axum, SQLx, PostgreSQL, DuckDB, SQLite, Tokio, Temporal, RMCP,
+    filesystem, or object-storage types.
+  - Application services coordinate focused use cases and compensation through
+    explicit ports. Keep dependencies injectable so unit tests can use fakes.
+  - Infrastructure adapters own PostgreSQL persistence, DuckDB/SQLite mechanics,
+    S3-compatible storage, external imports, Temporal integration, and physical
+    files. Translate persistence and transport representations at boundaries.
+  - HTTP routes, MCP handlers, and Temporal activities are adapters. They should
+    validate/map protocol concerns and delegate business orchestration to the
+    application layer.
+  - The browser submits jobs and presents backend state. It must not execute the
+    database locally or author execution telemetry.
+
+  Data and workflow ownership:
+  - PostgreSQL is the control plane for identities, ownership, metadata, states,
+    revisions, lineage, outbox events, and stable locations.
+  - Raw and DuckLake Parquet payloads use S3-compatible storage. DuckLake catalogs
+    and each environment's stable DuckDB or SQLite database are backend-owned
+    files; local import files are transient worker caches.
+  - Dataset changes reconcile into every environment. DuckDB uses dataset schemas;
+    SQLite exposes flattened dataset__table relation names. Reconciliation uses
+    staged files, atomic swaps, revision acknowledgement, and rollback.
+  - Durable general work runs on the learnsql-jobs Temporal queue. External dbt
+    execution runs on learnsql-dbt-runner. Workflow IDs and existing workflow and
+    activity identifiers are compatibility contracts.
+  - Multi-store operations require explicit compensation. Do not report success
+    after partial catalog, metadata, object-storage, environment-swap, or dbt Lake
+    promotion failure.
+
+  External contracts and compatibility:
+  - Preserve existing HTTP paths, OpenAPI schemas, status codes, serialized JSON,
+    persisted JSON, database layouts, MCP tools/resources/templates, Temporal
+    identifiers, and storage layouts unless a change explicitly declares a
+    migration or breaking contract.
+  - HTTP and MCP interfaces that expose the same use case must share application
+    behavior while retaining protocol-specific authentication and error semantics.
+  - MCP is disabled unless MCP_API_TOKEN is configured. Preserve bearer, allowed
+    host/origin, Streamable HTTP session, durable task, 55-second synchronous query
+    fallback, and exact-name destructive confirmation behavior.
+  - Query execution is backend-authoritative and read-only. Preview results contain
+    at most 1,000 rows and expose truncation.
+  - Supported Raw formats are CSV, JSON Lines, Parquet, SQLite, and safe ZIP
+    archives. Never expose provider credentials or secrets to the browser or Git.
+
+  Verification conventions:
+  - Rust unit and architecture tests: cargo test --manifest-path apps/api/Cargo.toml --lib
+  - All Rust targets: cargo test --manifest-path apps/api/Cargo.toml --all-targets
+  - Web checks: npm --prefix apps/web run lint and npm --prefix apps/web run build
+  - Architecture verifier: python3 apps/api/tests/verify_architecture_boundaries.py
+  - Contract verifiers include verify_dbt_api_contract.py,
+    verify_dbt_migrations.py, and verify_temporal_workflows.py.
+  - API tests and integration verifiers must be written in Python under
+    apps/api/tests/. Run environment-dependent Docker/integration drills only when
+    their prerequisites are available and report skipped prerequisites explicitly.
+
+rules:
+  proposal:
+    - Identify the affected business capabilities and bounded contexts, not only source directories.
+    - State whether HTTP, OpenAPI, MCP, Temporal identifiers, persistence, storage layout, migrations, and the browser UI are affected; explicitly say when no change is required.
+    - Separate current behavior, proposed behavior, compatibility constraints, and non-goals so implementation details do not become accidental product requirements.
+    - Call out destructive operations, external side effects, data migrations, rollout requirements, and rollback expectations.
+  specs:
+    - Keep each specification focused on one stable business capability and use the project's Raw, Lake, Dataset, Environment, Query Execution, and dbt terminology consistently.
+    - Express observable requirements with SHALL or MUST and include scenarios for the primary success path and material validation, failure, cancellation, concurrency, or compensation paths.
+    - Keep domain requirements provider-neutral unless DuckDB or SQLite behavior is itself an established compatibility contract.
+    - Preserve HTTP and MCP parity for shared use cases while specifying protocol-specific authentication, transport, task, response, and error behavior separately.
+    - Do not specify desired refactors as existing behavior; record implementation structure and rationale in design.md.
+  design:
+    - Describe responsibilities, module boundaries, dependency direction, shared abstractions, and proposed file placement when structure materially changes.
+    - Keep domain rules independent of frameworks and adapters; place orchestration in focused application services behind explicit, testable ports.
+    - Document control-plane and data-plane changes, transaction boundaries, idempotency, compensation, cancellation, retry, concurrency, and rollback behavior.
+    - Explain HTTP, MCP, Temporal, database migration, serialized response, storage, security, observability, and deployment consequences where relevant.
+    - Prefer cohesive Rust structs and traits plus dependency injection when they improve unit testability; avoid unnecessary abstractions and oversized modules.
+  tasks:
+    - Break work into dependency-ordered, independently verifiable tasks and name the exact test, command, artifact, or observable result for each task.
+    - Include domain and application unit tests for invariants, success paths, edge cases, failure compensation, cancellation, and concurrency when applicable.
+    - Put API tests and integration verifiers in Python under apps/api/tests/ and keep reusable transport and polling behavior in focused helper modules.
+    - Include HTTP/OpenAPI and MCP contract work together whenever a shared use case changes, or explicitly verify that one protocol is unaffected.
+    - Include migration, architecture-boundary, web build/lint, Rust test, and environment-dependent integration checks in proportion to the change's risk.
+
+operations:
+  apply:
+    guidance:
+      - Preserve unrelated worktree changes and keep runtime changes within the approved OpenSpec scope.
+      - "Implement inward-out: domain invariants first, application ports and use cases second, infrastructure adapters third, then HTTP, MCP, Temporal, and browser composition."
+      - Add or update tests with each behavior change; do not defer all verification to the end.
+      - Preserve external contracts unless the approved change explicitly includes their migration and compatibility plan.
+      - Report commands that were run, their outcomes, and any integration checks skipped because prerequisites were unavailable.
+  archive:
+    guidance:
+      - Archive only after all required tasks are complete, strict OpenSpec validation passes, and the resulting main specs accurately describe shipped behavior.
+      - Confirm that HTTP and MCP impact, migrations, Temporal identifiers, storage layouts, and rollback behavior were addressed before promoting delta specs.
+      - Keep the archived change and promoted openspec/specs baseline tracked in Git, and summarize the capabilities added, modified, or removed.
