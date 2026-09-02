@@ -2,9 +2,9 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::workspace::{
-    QueryEngineRecord, StorageRecord, UserRecord, WorkspaceDetailsRecord, WorkspaceFilesRecord,
-    WorkspaceRecord, WorkspaceRepository,
+use crate::application::ports::workspace::WorkspaceRepository;
+use crate::domain::workspaces::{
+    QueryEngine, StorageLocation, User, Workspace, WorkspaceDeletionInventory, WorkspaceDetails,
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -15,7 +15,7 @@ pub(crate) struct UserRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<UserRow> for UserRecord {
+impl From<UserRow> for User {
     fn from(row: UserRow) -> Self {
         Self {
             id: row.id,
@@ -36,7 +36,7 @@ pub(crate) struct WorkspaceRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<WorkspaceRow> for WorkspaceRecord {
+impl From<WorkspaceRow> for Workspace {
     fn from(row: WorkspaceRow) -> Self {
         Self {
             id: row.id,
@@ -59,7 +59,7 @@ pub(crate) struct QueryEngineRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<QueryEngineRow> for QueryEngineRecord {
+impl From<QueryEngineRow> for QueryEngine {
     fn from(row: QueryEngineRow) -> Self {
         Self {
             id: row.id,
@@ -83,7 +83,7 @@ pub(crate) struct StorageRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<StorageRow> for StorageRecord {
+impl From<StorageRow> for StorageLocation {
     fn from(row: StorageRow) -> Self {
         Self {
             id: row.id,
@@ -110,7 +110,7 @@ impl PostgresWorkspaceRepository {
 
 #[async_trait::async_trait]
 impl WorkspaceRepository for PostgresWorkspaceRepository {
-    async fn default_user(&self) -> Result<Option<UserRecord>, String> {
+    async fn default_user(&self) -> Result<Option<User>, String> {
         let row = sqlx::query_as::<_, UserRow>("SELECT * FROM users ORDER BY created_at LIMIT 1")
             .fetch_optional(&self.pool)
             .await
@@ -119,7 +119,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         Ok(row.map(Into::into))
     }
 
-    async fn list(&self) -> Result<Vec<WorkspaceRecord>, String> {
+    async fn list(&self) -> Result<Vec<Workspace>, String> {
         let rows =
             sqlx::query_as::<_, WorkspaceRow>("SELECT * FROM workspaces ORDER BY created_at DESC")
                 .fetch_all(&self.pool)
@@ -129,7 +129,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    async fn list_for_user(&self, user_id: Uuid) -> Result<Vec<WorkspaceRecord>, String> {
+    async fn list_for_user(&self, user_id: Uuid) -> Result<Vec<Workspace>, String> {
         let rows = sqlx::query_as::<_, WorkspaceRow>(
             "SELECT * FROM workspaces WHERE user_id = $1 ORDER BY created_at",
         )
@@ -145,7 +145,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         &self,
         name: &str,
         description: Option<&str>,
-    ) -> Result<Option<WorkspaceRecord>, String> {
+    ) -> Result<Option<Workspace>, String> {
         let Some(user) = self.default_user().await? else {
             return Ok(None);
         };
@@ -159,7 +159,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         user_id: Uuid,
         name: &str,
         description: Option<&str>,
-    ) -> Result<WorkspaceRecord, String> {
+    ) -> Result<Workspace, String> {
         let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
         let slug = name.to_lowercase().replace(' ', "-");
         let workspace = sqlx::query_as::<_, WorkspaceRow>(
@@ -198,7 +198,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         Ok(workspace.into())
     }
 
-    async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetailsRecord>, String> {
+    async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, String> {
         let Some(workspace) =
             sqlx::query_as::<_, WorkspaceRow>("SELECT * FROM workspaces WHERE id = $1")
                 .bind(workspace_id)
@@ -221,14 +221,14 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|e| e.to_string())?;
-        Ok(Some(WorkspaceDetailsRecord {
+        Ok(Some(WorkspaceDetails {
             workspace: workspace.into(),
             engines: engines.into_iter().map(Into::into).collect(),
             storages: storages.into_iter().map(Into::into).collect(),
         }))
     }
 
-    async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceFilesRecord>, String> {
+    async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDeletionInventory>, String> {
         let raw_asset_ids = sqlx::query_scalar("SELECT id FROM raw_assets WHERE workspace_id = $1")
             .bind(workspace_id)
             .fetch_all(&self.pool)
@@ -246,7 +246,7 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(|e| e.to_string())?;
-        Ok(deleted.map(|_| WorkspaceFilesRecord {
+        Ok(deleted.map(|_| WorkspaceDeletionInventory {
             raw_asset_ids,
             environment_ids,
         }))
@@ -291,7 +291,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        QueryEngineRecord, QueryEngineRow, StorageRecord, StorageRow, WorkspaceRecord, WorkspaceRow,
+        QueryEngine, QueryEngineRow, StorageLocation, StorageRow, User, UserRow, Workspace,
+        WorkspaceRow,
     };
 
     #[test]
@@ -299,6 +300,16 @@ mod tests {
         let id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
+
+        let user_row = UserRow {
+            id,
+            email: "alice@example.com".to_string(),
+            name: "Alice".to_string(),
+            created_at: now,
+        };
+        let user: User = user_row.into();
+        assert_eq!(user.id, id);
+        assert_eq!(user.email, "alice@example.com");
 
         let ws_row = WorkspaceRow {
             id,
@@ -308,7 +319,7 @@ mod tests {
             description: Some("Description".to_string()),
             created_at: now,
         };
-        let ws: WorkspaceRecord = ws_row.into();
+        let ws: Workspace = ws_row.into();
         assert_eq!(ws.id, id);
         assert_eq!(ws.name, "Default");
 
@@ -320,7 +331,7 @@ mod tests {
             config: serde_json::json!({}),
             created_at: now,
         };
-        let qe: QueryEngineRecord = qe_row.into();
+        let qe: QueryEngine = qe_row.into();
         assert_eq!(qe.engine_type, "DUCKDB");
 
         let st_row = StorageRow {
@@ -332,7 +343,7 @@ mod tests {
             config: serde_json::json!({}),
             created_at: now,
         };
-        let st: StorageRecord = st_row.into();
+        let st: StorageLocation = st_row.into();
         assert_eq!(st.storage_type, "BACKEND_FILE");
     }
 }

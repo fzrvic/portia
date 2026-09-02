@@ -9,12 +9,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::{
-        ports::workspace::{
-            WorkspaceDetailsRecord as WorkspaceDetails, WorkspaceRecord as Workspace,
-        },
-        WorkspaceApplicationService,
-    },
+    application::WorkspaceApplicationService,
+    domain::workspaces::{Workspace, WorkspaceDetails},
     AppState,
 };
 
