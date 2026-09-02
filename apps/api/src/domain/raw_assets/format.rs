@@ -1,9 +1,11 @@
+//! Raw asset formats, extensions, and MIME-type detection.
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
 
-/// Supported tabular/file raw asset formats.
+/// Supported tabular and archive raw asset formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum RawAssetFormat {
@@ -11,6 +13,7 @@ pub enum RawAssetFormat {
     Jsonl,
     Parquet,
     Sqlite,
+    Zip,
 }
 
 impl RawAssetFormat {
@@ -20,26 +23,28 @@ impl RawAssetFormat {
             Self::Jsonl => "JSONL",
             Self::Parquet => "PARQUET",
             Self::Sqlite => "SQLITE",
+            Self::Zip => "ZIP",
         }
     }
 
     pub fn from_path(path: &Path) -> Option<Self> {
-        match path
-            .extension()?
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .as_str()
-        {
+        let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+        match ext.as_str() {
             "csv" => Some(Self::Csv),
             "jsonl" | "ndjson" => Some(Self::Jsonl),
             "parquet" => Some(Self::Parquet),
             "sqlite" | "sqlite3" | "db" => Some(Self::Sqlite),
+            "zip" => Some(Self::Zip),
             _ => None,
         }
     }
 
     pub fn is_tabular(&self) -> bool {
         matches!(self, Self::Csv | Self::Jsonl | Self::Parquet | Self::Sqlite)
+    }
+
+    pub fn is_archive(&self) -> bool {
+        matches!(self, Self::Zip)
     }
 }
 
@@ -58,31 +63,10 @@ impl FromStr for RawAssetFormat {
             "JSONL" | "NDJSON" => Ok(Self::Jsonl),
             "PARQUET" => Ok(Self::Parquet),
             "SQLITE" | "SQLITE3" | "DB" => Ok(Self::Sqlite),
+            "ZIP" => Ok(Self::Zip),
             other => Err(format!("Unsupported raw format: '{other}'")),
         }
     }
-}
-
-/// Raw asset import sources.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ImportSource {
-    DirectUpload {
-        file_name: String,
-    },
-    Kaggle {
-        dataset_ref: String,
-        file_name: Option<String>,
-    },
-    GoogleDrive {
-        file_id: String,
-        file_name: Option<String>,
-    },
-}
-
-pub fn safe_file_name(name: &str) -> Result<&str, String> {
-    (!name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..")
-        .then_some(name)
-        .ok_or_else(|| "Invalid file name".to_string())
 }
 
 pub fn supported_format(path: &Path) -> Option<&'static str> {
@@ -92,19 +76,12 @@ pub fn supported_format(path: &Path) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn rejects_unsafe_file_names() {
-        assert!(safe_file_name("../secrets.csv").is_err());
-        assert!(safe_file_name("nested/file.csv").is_err());
-        assert_eq!(safe_file_name("source.csv").unwrap(), "source.csv");
-    }
 
     #[test]
     fn recognizes_supported_raw_asset_formats() {
         assert_eq!(supported_format(Path::new("data.CSV")), Some("CSV"));
         assert_eq!(supported_format(Path::new("data.ndjson")), Some("JSONL"));
+        assert_eq!(supported_format(Path::new("archive.zip")), Some("ZIP"));
         assert_eq!(supported_format(Path::new("data.txt")), None);
 
         assert_eq!(
