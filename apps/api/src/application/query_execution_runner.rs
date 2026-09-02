@@ -10,59 +10,7 @@ use crate::application::{
     workload_limiter::LimitedWorkloadService,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct QueryExecutionCommand {
-    pub execution_id: Uuid,
-    pub workspace_id: Uuid,
-    pub environment_provider: String,
-    pub environment_db_path: String,
-    pub sql_text: String,
-    pub purpose: String,
-}
-
-impl QueryExecutionCommand {
-    pub fn new(
-        execution_id: Uuid,
-        workspace_id: Uuid,
-        environment_provider: impl Into<String>,
-        environment_db_path: impl Into<String>,
-        sql_text: impl Into<String>,
-        purpose: impl Into<String>,
-    ) -> Result<Self, String> {
-        let environment_provider = environment_provider.into();
-        let environment_db_path = environment_db_path.into();
-        let sql_text = sql_text.into();
-        let purpose = purpose.into();
-
-        if execution_id.is_nil() {
-            return Err("Execution ID cannot be nil".to_string());
-        }
-        if workspace_id.is_nil() {
-            return Err("Workspace ID cannot be nil".to_string());
-        }
-        if environment_provider.trim().is_empty() {
-            return Err("Environment provider cannot be empty".to_string());
-        }
-        if environment_db_path.trim().is_empty() {
-            return Err("Environment database path cannot be empty".to_string());
-        }
-        if sql_text.trim().is_empty() {
-            return Err("SQL text cannot be empty".to_string());
-        }
-        if purpose.trim().is_empty() {
-            return Err("Query purpose cannot be empty".to_string());
-        }
-
-        Ok(Self {
-            execution_id,
-            workspace_id,
-            environment_provider,
-            environment_db_path,
-            sql_text,
-            purpose,
-        })
-    }
-}
+pub use crate::domain::tasks::QueryExecutionCommand;
 
 #[derive(Debug, Clone)]
 pub struct QueryExecutionRunResult {

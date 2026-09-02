@@ -22,37 +22,7 @@ use crate::domain::{
     lake::DatasetTableMembership,
     lake_refresh_scope::LakeRefreshScope,
 };
-use uuid::Uuid;
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct WorkspaceLakeRefreshCommand {
-    pub job_id: Uuid,
-    pub workspace_id: Uuid,
-    pub event_ids: Vec<Uuid>,
-    pub scope: LakeRefreshScope,
-}
-
-impl WorkspaceLakeRefreshCommand {
-    pub fn new(
-        job_id: Uuid,
-        workspace_id: Uuid,
-        event_ids: Vec<Uuid>,
-        scope: LakeRefreshScope,
-    ) -> Result<Self, String> {
-        if job_id.is_nil() {
-            return Err("Job ID cannot be nil".to_string());
-        }
-        if workspace_id.is_nil() {
-            return Err("Workspace ID cannot be nil".to_string());
-        }
-        Ok(Self {
-            job_id,
-            workspace_id,
-            event_ids,
-            scope,
-        })
-    }
-}
+pub use crate::domain::tasks::WorkspaceLakeRefreshCommand;
 
 impl From<WorkspaceLakeRefreshCommand> for WorkspaceLakeRefreshInput {
     fn from(cmd: WorkspaceLakeRefreshCommand) -> Self {

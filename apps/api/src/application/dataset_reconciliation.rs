@@ -11,54 +11,7 @@ use crate::application::{
     workload_limiter::LimitedWorkloadService,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct DatasetReconciliationCommand {
-    pub job_id: Uuid,
-    pub workspace_id: Uuid,
-    pub dataset_id: Uuid,
-    pub operation: String,
-    pub requested_name: Option<String>,
-    pub requested_description: Option<String>,
-    pub requested_table_ids: Vec<Uuid>,
-}
-
-impl DatasetReconciliationCommand {
-    pub fn new(
-        job_id: Uuid,
-        workspace_id: Uuid,
-        dataset_id: Uuid,
-        operation: impl Into<String>,
-        requested_name: Option<String>,
-        requested_description: Option<String>,
-        requested_table_ids: Vec<Uuid>,
-    ) -> Result<Self, String> {
-        let operation = operation.into();
-        if job_id.is_nil() {
-            return Err("Job ID cannot be nil".to_string());
-        }
-        if workspace_id.is_nil() {
-            return Err("Workspace ID cannot be nil".to_string());
-        }
-        if dataset_id.is_nil() {
-            return Err("Dataset ID cannot be nil".to_string());
-        }
-        if !matches!(operation.as_str(), "CREATE" | "UPDATE" | "DELETE") {
-            return Err(format!("Invalid reconciliation operation: '{operation}'"));
-        }
-        if operation == "CREATE" && requested_name.as_ref().map_or(true, |n| n.trim().is_empty()) {
-            return Err("Dataset name is required for CREATE".to_string());
-        }
-        Ok(Self {
-            job_id,
-            workspace_id,
-            dataset_id,
-            operation,
-            requested_name,
-            requested_description,
-            requested_table_ids,
-        })
-    }
-}
+pub use crate::domain::tasks::DatasetReconciliationCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DatasetReconciliationResult {

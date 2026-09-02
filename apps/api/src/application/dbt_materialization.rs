@@ -11,47 +11,7 @@ use crate::application::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct DbtMaterializationCommand {
-    pub run_id: Uuid,
-    pub workspace_id: Uuid,
-    pub project_id: Uuid,
-    pub model_id: Uuid,
-    pub revision_id: Uuid,
-}
-
-impl DbtMaterializationCommand {
-    pub fn new(
-        run_id: Uuid,
-        workspace_id: Uuid,
-        project_id: Uuid,
-        model_id: Uuid,
-        revision_id: Uuid,
-    ) -> Result<Self, String> {
-        if run_id.is_nil() {
-            return Err("Run ID cannot be nil".to_string());
-        }
-        if workspace_id.is_nil() {
-            return Err("Workspace ID cannot be nil".to_string());
-        }
-        if project_id.is_nil() {
-            return Err("Project ID cannot be nil".to_string());
-        }
-        if model_id.is_nil() {
-            return Err("Model ID cannot be nil".to_string());
-        }
-        if revision_id.is_nil() {
-            return Err("Revision ID cannot be nil".to_string());
-        }
-        Ok(Self {
-            run_id,
-            workspace_id,
-            project_id,
-            model_id,
-            revision_id,
-        })
-    }
-}
+pub use crate::domain::tasks::DbtMaterializationCommand;
 
 pub use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
 

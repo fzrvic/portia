@@ -4,33 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::application::durable_tasks::DurableTaskKind;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum DispatchStatus {
-    Pending,
-    Leased,
-    Acknowledged,
-    Failed,
-}
-
-impl DispatchStatus {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Pending => "PENDING",
-            Self::Leased => "LEASED",
-            Self::Acknowledged => "ACKNOWLEDGED",
-            Self::Failed => "FAILED",
-        }
-    }
-}
-
-impl std::fmt::Display for DispatchStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
+pub use crate::domain::tasks::{DispatchStatus, DurableTaskKind};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkflowDispatchEnvelope {

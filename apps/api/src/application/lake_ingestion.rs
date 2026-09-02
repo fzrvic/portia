@@ -10,38 +10,7 @@ use crate::application::ports::{
 use crate::application::workload_limiter::LimitedWorkloadService;
 use crate::domain::lake::LakeTableName;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LakeIngestionCommand {
-    pub job_id: Uuid,
-    pub workspace_id: Uuid,
-    pub raw_file_ids: Vec<Uuid>,
-    pub table_names: HashMap<Uuid, String>,
-}
-
-impl LakeIngestionCommand {
-    pub fn new(
-        job_id: Uuid,
-        workspace_id: Uuid,
-        raw_file_ids: Vec<Uuid>,
-        table_names: HashMap<Uuid, String>,
-    ) -> Result<Self, String> {
-        if job_id.is_nil() {
-            return Err("Job ID cannot be nil".to_string());
-        }
-        if workspace_id.is_nil() {
-            return Err("Workspace ID cannot be nil".to_string());
-        }
-        if raw_file_ids.is_empty() {
-            return Err("Raw file IDs cannot be empty".to_string());
-        }
-        Ok(Self {
-            job_id,
-            workspace_id,
-            raw_file_ids,
-            table_names,
-        })
-    }
-}
+pub use crate::domain::tasks::LakeIngestionCommand;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LakeIngestionResult {

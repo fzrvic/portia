@@ -2,11 +2,9 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::{
-    durable_tasks::DurableTaskKind,
-    ports::task_dispatch::{
-        DispatchStatus, WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository,
-    },
+use crate::{
+    application::ports::task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
+    domain::tasks::{DispatchStatus, DurableTaskKind},
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -32,13 +30,7 @@ impl TryFrom<WorkflowDispatchOutboxRow> for WorkflowDispatchEnvelope {
 
     fn try_from(row: WorkflowDispatchOutboxRow) -> Result<Self, Self::Error> {
         let task_kind: DurableTaskKind = row.task_kind.parse()?;
-        let status = match row.status.as_str() {
-            "PENDING" => DispatchStatus::Pending,
-            "LEASED" => DispatchStatus::Leased,
-            "ACKNOWLEDGED" => DispatchStatus::Acknowledged,
-            "FAILED" => DispatchStatus::Failed,
-            other => return Err(format!("Unknown dispatch status: '{other}'")),
-        };
+        let status: DispatchStatus = row.status.parse()?;
 
         Ok(Self {
             id: row.id,

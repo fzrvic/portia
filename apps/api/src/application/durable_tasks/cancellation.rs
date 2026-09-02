@@ -82,7 +82,7 @@ mod tests {
     use crate::application::{
         durable_tasks::DurableTaskKind,
         ports::{
-            task_projection::{MockTaskProjectionRepository, TaskProjectionRecord},
+            task_projection::{MockTaskProjectionRepository, TaskProjection, TaskProjectionRecord},
             workflow_execution::MockWorkflowCanceller,
         },
     };
@@ -91,18 +91,19 @@ mod tests {
         identity: DurableTaskId,
         status: TaskProjectionStatus,
     ) -> TaskProjectionRecord {
-        TaskProjectionRecord {
-            kind: identity.kind,
-            task_id: identity.task_id,
-            workspace_id: identity.workspace_id,
+        TaskProjection::new(
+            identity.kind,
+            identity.task_id,
+            identity.workspace_id,
             status,
-            error_message: None,
-            progress_bytes: None,
-            result_value: None,
-            created_at: Utc::now(),
-            started_at: None,
-            completed_at: None,
-        }
+            None,
+            None,
+            None,
+            Utc::now(),
+            None,
+            None,
+        )
+        .unwrap()
     }
 
     #[tokio::test]
