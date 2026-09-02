@@ -4,7 +4,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::domain::datasets::{Dataset, DatasetName, DatasetOperation, DatasetOperationKind};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DatasetRecord {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -12,6 +14,56 @@ pub struct DatasetRecord {
     pub description: Option<String>,
     pub table_ids: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
+}
+
+impl DatasetRecord {
+    /// Convert this record into a rich domain Dataset aggregate.
+    pub fn to_domain(&self) -> Result<Dataset, String> {
+        let name = DatasetName::new(&self.name)?;
+        Ok(Dataset::new(
+            self.id,
+            self.workspace_id,
+            name,
+            self.description.clone(),
+            self.table_ids.clone(),
+            self.created_at,
+        ))
+    }
+}
+
+impl From<Dataset> for DatasetRecord {
+    fn from(dataset: Dataset) -> Self {
+        let table_ids = dataset.table_ids_vec();
+        Self {
+            id: dataset.id,
+            workspace_id: dataset.workspace_id,
+            name: dataset.name.into_inner(),
+            description: dataset.description,
+            table_ids,
+            created_at: dataset.created_at,
+        }
+    }
+}
+
+impl From<&Dataset> for DatasetRecord {
+    fn from(dataset: &Dataset) -> Self {
+        Self {
+            id: dataset.id,
+            workspace_id: dataset.workspace_id,
+            name: dataset.name.as_str().to_string(),
+            description: dataset.description.clone(),
+            table_ids: dataset.table_ids_vec(),
+            created_at: dataset.created_at,
+        }
+    }
+}
+
+impl TryFrom<DatasetRecord> for Dataset {
+    type Error = String;
+
+    fn try_from(record: DatasetRecord) -> Result<Self, Self::Error> {
+        record.to_domain()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +81,45 @@ pub struct DatasetReconciliationJobRecord {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
+}
+
+impl DatasetReconciliationJobRecord {
+    pub fn operation_kind(&self) -> Result<DatasetOperationKind, String> {
+        self.operation.parse()
+    }
+
+    pub fn to_domain_operation(&self) -> Result<DatasetOperation, String> {
+        let kind: DatasetOperationKind = self.operation.parse()?;
+        let table_ids: Vec<Uuid> = serde_json::from_value(self.requested_table_ids.clone())
+            .unwrap_or_default();
+        match kind {
+            DatasetOperationKind::Create => {
+                let name_str = self
+                    .requested_name
+                    .as_deref()
+                    .ok_or_else(|| "Requested name is required for CREATE operation".to_string())?;
+                let name = DatasetName::new(name_str)?;
+                Ok(DatasetOperation::Create {
+                    name,
+                    description: self.requested_description.clone(),
+                    lake_table_ids: table_ids,
+                })
+            }
+            DatasetOperationKind::Update => {
+                let name = self
+                    .requested_name
+                    .as_deref()
+                    .map(DatasetName::new)
+                    .transpose()?;
+                Ok(DatasetOperation::Update {
+                    name,
+                    description: self.requested_description.clone(),
+                    lake_table_ids: table_ids,
+                })
+            }
+            DatasetOperationKind::Delete => Ok(DatasetOperation::Delete),
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -97,7 +188,7 @@ pub trait DatasetWorkflowLauncher: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::{DatasetJobRepository, DatasetRepository, DatasetWorkflowLauncher};
+    use super::*;
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {
@@ -107,5 +198,25 @@ mod tests {
         accepts_dataset_repo(None);
         accepts_job_repo(None);
         accepts_workflow_launcher(None);
+    }
+
+    #[test]
+    fn record_domain_conversions() {
+        let t1 = Uuid::new_v4();
+        let record = DatasetRecord {
+            id: Uuid::new_v4(),
+            workspace_id: Uuid::new_v4(),
+            name: "sales_data".to_string(),
+            description: Some("Sales records".to_string()),
+            table_ids: vec![t1],
+            created_at: Utc::now(),
+        };
+
+        let domain_ds = record.to_domain().unwrap();
+        assert_eq!(domain_ds.name.as_str(), "sales_data");
+        assert_eq!(domain_ds.table_count(), 1);
+
+        let roundtrip: DatasetRecord = domain_ds.into();
+        assert_eq!(roundtrip.name, "sales_data");
     }
 }

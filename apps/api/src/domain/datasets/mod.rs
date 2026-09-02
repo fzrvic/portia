@@ -1,17 +1,21 @@
+//! Datasets bounded context domain models, entities, and operations.
+
+pub mod dataset;
+pub mod name;
+pub mod operation;
+
+pub use dataset::Dataset;
+pub use name::DatasetName;
+pub use operation::{DatasetOperation, DatasetOperationKind};
+
+/// Validates a dataset name string (for backward compatibility).
 pub fn validate_name(name: &str) -> Result<String, String> {
-    let name = name.trim().to_string();
-    if name.is_empty() {
-        Err("Dataset name is required".to_string())
-    } else if name.len() > 255 {
-        Err("Dataset name must be 255 characters or shorter".to_string())
-    } else {
-        Ok(name)
-    }
+    DatasetName::new(name).map(|n| n.into_inner())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_name;
+    use super::*;
 
     #[test]
     fn validates_dataset_name_inputs() {
