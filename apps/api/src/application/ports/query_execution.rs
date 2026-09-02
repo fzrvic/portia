@@ -1,49 +1,15 @@
-//! Query execution application port.
+//! Query execution application port and repository boundaries.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QueryExecutionRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub environment_id: Option<Uuid>,
-    pub query_engine_id: Option<Uuid>,
-    pub sql_text: String,
-    pub purpose: String, // 'EDITOR', 'PREVIEW'
-    pub status: String,  // 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'
-    pub execution_time_ms: Option<f64>,
-    pub row_count: Option<i32>,
-    pub error_message: Option<String>,
-    pub cancel_requested: bool,
-    pub executed_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-}
+pub use crate::domain::query_execution::{
+    validate_sql, ExecutionStatus, QueryExecution, QueryPurpose, QueryExecutionTask,
+};
 
-impl QueryExecutionRecord {
-    pub fn execution_status(
-        &self,
-    ) -> Result<crate::domain::query_execution::ExecutionStatus, String> {
-        self.status.parse()
-    }
-
-    pub fn query_purpose(&self) -> Result<crate::domain::query_execution::QueryPurpose, String> {
-        self.purpose.parse()
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QueryExecutionTaskRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub environment_provider: Option<String>,
-    pub environment_db_path: Option<String>,
-    pub sql_text: String,
-    pub status: String,
-    pub cancel_requested: bool,
-}
+// Transitional type aliases for backwards compatibility
+pub type QueryExecutionRecord = QueryExecution;
+pub type QueryExecutionTaskRecord = QueryExecutionTask;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,12 +45,12 @@ impl std::fmt::Display for QueryEngineError {
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait QueryExecutionRepository: Send + Sync {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String>;
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecution>, String>;
     async fn get(
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<QueryExecutionRecord>, String>;
+    ) -> Result<Option<QueryExecution>, String>;
     async fn result(
         &self,
         workspace_id: Uuid,
@@ -94,7 +60,7 @@ pub trait QueryExecutionRepository: Send + Sync {
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<QueryExecutionRecord>, String>;
+    ) -> Result<Option<QueryExecution>, String>;
     async fn submit(
         &self,
         workspace_id: Uuid,
@@ -103,11 +69,11 @@ pub trait QueryExecutionRepository: Send + Sync {
         db_path: &str,
         sql: &str,
         purpose: &str,
-    ) -> Result<QueryExecutionRecord, String>;
+    ) -> Result<QueryExecution, String>;
     async fn find_task(
         &self,
         execution_id: Uuid,
-    ) -> Result<Option<QueryExecutionTaskRecord>, String>;
+    ) -> Result<Option<QueryExecutionTask>, String>;
     async fn get_result_value(
         &self,
         execution_id: Uuid,

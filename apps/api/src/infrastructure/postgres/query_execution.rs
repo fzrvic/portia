@@ -2,9 +2,8 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::query_execution::{
-    QueryExecutionRecord, QueryExecutionRepository, QueryExecutionTaskRecord,
-};
+use crate::application::ports::query_execution::QueryExecutionRepository;
+use crate::domain::query_execution::{QueryExecution, QueryExecutionTask};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct QueryExecutionRow {
@@ -24,7 +23,7 @@ pub(crate) struct QueryExecutionRow {
     pub completed_at: Option<DateTime<Utc>>,
 }
 
-impl From<QueryExecutionRow> for QueryExecutionRecord {
+impl From<QueryExecutionRow> for QueryExecution {
     fn from(row: QueryExecutionRow) -> Self {
         Self {
             id: row.id,
@@ -58,7 +57,7 @@ impl PostgresQueryExecutionRepository {
 
 #[async_trait::async_trait]
 impl QueryExecutionRepository for PostgresQueryExecutionRepository {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String> {
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecution>, String> {
         let rows = sqlx::query_as::<_, QueryExecutionRow>(
             "SELECT * FROM query_executions WHERE workspace_id = $1 AND purpose = 'EDITOR' ORDER BY executed_at DESC LIMIT 50",
         )
@@ -74,7 +73,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<QueryExecutionRecord>, String> {
+    ) -> Result<Option<QueryExecution>, String> {
         let row = sqlx::query_as::<_, QueryExecutionRow>(
             "SELECT * FROM query_executions WHERE id = $1 AND workspace_id = $2",
         )
@@ -106,17 +105,46 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<QueryExecutionRecord>, String> {
-        let row = sqlx::query_as::<_, QueryExecutionRow>(
-            "UPDATE query_executions SET cancel_requested = true WHERE id = $1 AND workspace_id = $2 AND status NOT IN ('COMPLETED', 'FAILED') RETURNING *",
+    ) -> Result<Option<QueryExecution>, String> {
+        let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
+        let current = sqlx::query_as::<_, QueryExecutionRow>(
+            "SELECT * FROM query_executions WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
         )
         .bind(job_id)
         .bind(workspace_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
+        let Some(current) = current else {
+            return Ok(None);
+        };
+
+        let updated = match current.status.as_str() {
+            "QUEUED" => {
+                sqlx::query_as::<_, QueryExecutionRow>(
+                    "UPDATE query_executions SET status = 'CANCELLED', cancel_requested = true, error_message = 'Query cancelled before execution', completed_at = NOW() WHERE id = $1 RETURNING *",
+                )
+                .bind(job_id)
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(|e| e.to_string())?
+            }
+            "RUNNING" => {
+                sqlx::query_as::<_, QueryExecutionRow>(
+                    "UPDATE query_executions SET cancel_requested = true WHERE id = $1 RETURNING *",
+                )
+                .bind(job_id)
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(|e| e.to_string())?
+            }
+            _ => current,
+        };
+
+        transaction.commit().await.map_err(|e| e.to_string())?;
+        notify_query(&self.pool, job_id).await;
+        Ok(Some(updated.into()))
     }
 
     async fn submit(
@@ -127,63 +155,38 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         db_path: &str,
         sql: &str,
         purpose: &str,
-    ) -> Result<QueryExecutionRecord, String> {
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-
-        let row = sqlx::query_as::<_, QueryExecutionRow>(
-            "INSERT INTO query_executions (workspace_id, environment_id, environment_provider, environment_db_path, sql_text, purpose, status)
-             VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED') RETURNING *",
+    ) -> Result<QueryExecution, String> {
+        let engine = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM query_engines WHERE workspace_id = $1 LIMIT 1",
         )
         .bind(workspace_id)
-        .bind(environment_id)
-        .bind(provider)
-        .bind(db_path)
-        .bind(sql)
-        .bind(purpose)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
 
-        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
-            id: Uuid::new_v4(),
-            task_kind: crate::application::durable_tasks::DurableTaskKind::QueryExecution,
-            task_id: row.id,
-            workspace_id,
-            workflow_id: crate::application::durable_tasks::DurableTaskKind::QueryExecution.format_workflow_id(row.id),
-            schema_version: 1,
-            command_payload: serde_json::json!({
-                "execution_id": row.id,
-                "workspace_id": workspace_id,
-                "environment_provider": provider,
-                "environment_db_path": db_path,
-                "sql_text": sql,
-                "purpose": purpose,
-            }),
-            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
-            attempt: 0,
-            next_attempt_at: Utc::now(),
-            leased_until: None,
-            error_message: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
-
-        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
-            &mut tx,
-            &dispatch_envelope,
+        let row = sqlx::query_as::<_, QueryExecutionRow>(
+            "INSERT INTO query_executions (workspace_id, environment_id, query_engine_id, sql_text, purpose, status, cancel_requested, environment_provider, environment_db_path) VALUES ($1, $2, $3, $4, $5, 'QUEUED', false, $6, $7) RETURNING *",
         )
-        .await?;
+        .bind(workspace_id)
+        .bind(environment_id)
+        .bind(engine)
+        .bind(sql)
+        .bind(purpose)
+        .bind(provider)
+        .bind(db_path)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
 
-        tx.commit().await.map_err(|e| e.to_string())?;
-
+        notify_query(&self.pool, row.id).await;
         Ok(row.into())
     }
 
     async fn find_task(
         &self,
         execution_id: Uuid,
-    ) -> Result<Option<QueryExecutionTaskRecord>, String> {
-        #[derive(FromRow)]
+    ) -> Result<Option<QueryExecutionTask>, String> {
+        #[derive(Debug, FromRow)]
         struct TaskRow {
             id: Uuid,
             workspace_id: Uuid,
@@ -202,7 +205,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(|r| QueryExecutionTaskRecord {
+        Ok(row.map(|r| QueryExecutionTask {
             id: r.id,
             workspace_id: r.workspace_id,
             environment_provider: r.environment_provider,
@@ -314,7 +317,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{QueryExecutionRecord, QueryExecutionRow};
+    use super::{QueryExecution, QueryExecutionRow};
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {
@@ -339,7 +342,7 @@ mod tests {
             completed_at: None,
         };
 
-        let record: QueryExecutionRecord = row.into();
+        let record: QueryExecution = row.into();
         assert_eq!(record.id, id);
         assert_eq!(record.workspace_id, workspace_id);
         assert_eq!(record.sql_text, "SELECT 1");
