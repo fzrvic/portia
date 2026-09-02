@@ -18,17 +18,27 @@ pub struct TokioWorkloadLimiter {
 impl TokioWorkloadLimiter {
     pub fn with_current_limits() -> Self {
         Self {
-            external_raw_imports: Arc::new(Semaphore::new(1)),
-            repository: Arc::new(Semaphore::new(1)),
-            query: Arc::new(Semaphore::new(2)),
+            external_raw_imports: Arc::new(Semaphore::new(
+                WorkloadClass::ExternalRawImport.default_concurrency_limit(),
+            )),
+            repository: Arc::new(Semaphore::new(
+                WorkloadClass::Repository.default_concurrency_limit(),
+            )),
+            query: Arc::new(Semaphore::new(
+                WorkloadClass::Query.default_concurrency_limit(),
+            )),
         }
     }
 
     fn semaphore(&self, workload: WorkloadClass) -> Arc<Semaphore> {
         match workload {
             WorkloadClass::ExternalRawImport => self.external_raw_imports.clone(),
-            WorkloadClass::Repository => self.repository.clone(),
-            WorkloadClass::Query => self.query.clone(),
+            WorkloadClass::Repository | WorkloadClass::LakeReconciliation | WorkloadClass::DbtTransformation => {
+                self.repository.clone()
+            }
+            WorkloadClass::Query | WorkloadClass::InteractiveQuery | WorkloadClass::ControlPlane => {
+                self.query.clone()
+            }
         }
     }
 }

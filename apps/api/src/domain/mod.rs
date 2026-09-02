@@ -8,6 +8,7 @@ pub mod lake_refresh_scope;
 pub mod query_execution;
 pub mod raw_assets;
 pub mod tasks;
+pub mod workload;
 pub mod workspaces;
 
 // Transitional compatibility re-exports

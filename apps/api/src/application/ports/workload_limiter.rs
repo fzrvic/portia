@@ -1,11 +1,6 @@
-//! Application boundary for worker capacity policies.
+//! Application boundary for worker capacity policies and execution permits.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkloadClass {
-    ExternalRawImport,
-    Repository,
-    Query,
-}
+pub use crate::domain::workload::{WorkloadBudget, WorkloadClass, WorkloadLease};
 
 pub trait WorkloadPermit: Send {}
 
