@@ -32,6 +32,7 @@ pub struct DatasetReconciliationJobRecord {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait DatasetRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String>;
     async fn find(
@@ -59,6 +60,7 @@ pub trait DatasetRepository: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait DatasetJobRepository: Send + Sync {
     async fn create_reconciliation_job(
         &self,

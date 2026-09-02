@@ -174,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn activity_modules_do_not_import_concrete_postgres_repositories() {
+    fn activity_modules_depend_only_on_application_services_or_task_context() {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let activities_dir = manifest_dir.join("src/workflows/activities");
         assert!(
@@ -188,10 +188,22 @@ mod tests {
             "src/workflows/activities must contain rust files"
         );
 
-        let forbidden = ["crate::infrastructure::postgres"];
+        let forbidden = [
+            "crate::infrastructure",
+            "infrastructure::",
+            "application::ports::",
+            "Arc<dyn",
+            "Semaphore",
+        ];
 
         let mut all_violations = Vec::new();
         for file in files {
+            if file
+                .file_name()
+                .is_some_and(|name| name == "task_context.rs")
+            {
+                continue;
+            }
             let violations = check_file_forbidden_tokens(&file, &forbidden);
             for (line_num, token, line_content) in violations {
                 all_violations.push(format!(

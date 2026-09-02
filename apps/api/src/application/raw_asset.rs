@@ -367,6 +367,10 @@ mod tests {
             Ok(())
         }
 
+        async fn is_archive(&self, _original: &std::path::Path) -> Result<bool, String> {
+            Ok(false)
+        }
+
         async fn discover_files(
             &self,
             _asset_id: Uuid,

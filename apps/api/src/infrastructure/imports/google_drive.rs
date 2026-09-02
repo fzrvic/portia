@@ -8,17 +8,13 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use crate::{
-    application::ports::google_drive_job::{
-        GoogleDriveImportJobRecord as GoogleDriveImportJob, GoogleDriveJobRepository,
-    },
-    infrastructure::storage::raw,
-};
+use crate::application::ports::google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob;
+use crate::application::ports::import_progress::ImportProgress;
 
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 
@@ -151,128 +147,6 @@ impl GoogleDriveImportManager {
             "Google Drive import is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REFRESH_TOKEN on the API container."
                 .to_string()
         })
-    }
-
-    async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
-            self.pool.clone(),
-        );
-        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
-        let job = job_repo
-            .start_google_drive_import_job(job_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        let Some(job) = job else {
-            return Ok(());
-        };
-
-        let client = self.client()?;
-        let temporary = temporary_path(job.id);
-
-        // Setup range downloading stream and progress callback
-        let pool_for_progress = self.pool.clone();
-        let progress_callback = move |bytes_downloaded| {
-            let pool = pool_for_progress.clone();
-            tokio::spawn(async move {
-                let repo =
-                    crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(pool);
-                let _ = repo
-                    .update_google_drive_import_progress(job_id, bytes_downloaded as i64)
-                    .await;
-            });
-        };
-
-        client
-            .download(
-                &job.file_id,
-                &temporary,
-                job.max_bytes as u64,
-                progress_callback,
-            )
-            .await?;
-
-        let archive = is_zip_download(&temporary)?;
-        let raw_asset_id = Uuid::new_v4();
-        let target = raw::original_path(raw_asset_id, &job.file_name)?;
-        let parent = target
-            .parent()
-            .ok_or_else(|| "Repository path is invalid".to_string())?;
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| error.to_string())?;
-        tokio::fs::rename(&temporary, &target)
-            .await
-            .map_err(|error| error.to_string())?;
-
-        let raw_for_extract = raw_asset_id;
-        let target_for_extract = target.clone();
-        tokio::task::spawn_blocking(move || {
-            raw::unpack_or_copy(raw_for_extract, &target_for_extract)
-        })
-        .await
-        .map_err(|error| error.to_string())??;
-
-        let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(raw_asset_id))
-            .await
-            .map_err(|error| error.to_string())??;
-        if files.is_empty() {
-            return Err(
-                "No supported data files (CSV, Parquet, JSONL, SQLite) found in Google Drive asset"
-                    .to_string(),
-            );
-        }
-
-        let mut source_metadata = job.source_metadata.clone();
-        if archive {
-            source_metadata["archive"] = Value::Bool(true);
-        }
-
-        let raw_repo =
-            crate::infrastructure::postgres::PostgresRawRepository::new(self.pool.clone());
-        use crate::application::ports::raw::RawRepository;
-        raw_repo
-            .create_raw_asset(
-                raw_asset_id,
-                job.workspace_id,
-                job.display_name.clone(),
-                job.description.clone(),
-                "GOOGLE_DRIVE",
-                target.to_string_lossy().to_string(),
-                source_metadata.clone(),
-                files,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-
-        raw::upload_asset(raw_asset_id).await?;
-        tokio::fs::remove_dir_all(raw::raw_dir(raw_asset_id))
-            .await
-            .map_err(|error| error.to_string())?;
-
-        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
-            self.pool.clone(),
-        );
-        job_repo
-            .complete_google_drive_import_job(job.id, raw_asset_id, source_metadata)
-            .await
-            .map_err(|error| error.to_string())?;
-
-        Ok(())
-    }
-}
-
-pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
-    let manager = GoogleDriveImportManager::new(pool.clone());
-    match manager.run_inner(job_id).await {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            cleanup_temporary_files(job_id).await;
-            let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
-                pool.clone(),
-            );
-            let _ = job_repo.fail_google_drive_import_job(job_id, &error).await;
-            Err(error)
-        }
     }
 }
 
@@ -413,6 +287,66 @@ impl GoogleDriveClient {
         progress_callback(bytes);
         Ok(())
     }
+
+    async fn download_with_progress(
+        &self,
+        file_id: &str,
+        target: &Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String> {
+        validate_file_id(file_id)?;
+        let access_token = self.get_access_token().await?;
+        let url = format!("https://www.googleapis.com/drive/v3/files/{file_id}");
+        let response = self
+            .http
+            .get(&url)
+            .query(&[("alt", "media")])
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|error| format!("Google Drive download API request failed: {error}"))?
+            .error_for_status()
+            .map_err(|error| format!("Google Drive download returned error status: {error}"))?;
+        if response
+            .content_length()
+            .is_some_and(|size| size > max_bytes)
+        {
+            return Err(format!(
+                "Google Drive file exceeds the configured {} byte limit",
+                max_bytes
+            ));
+        }
+        let parent = target
+            .parent()
+            .ok_or_else(|| "Repository path is invalid".to_string())?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut output = tokio::fs::File::create(target)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut stream = response.bytes_stream();
+        let mut bytes = 0_u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk =
+                chunk.map_err(|error| format!("Google Drive chunk download failed: {error}"))?;
+            bytes = bytes.saturating_add(chunk.len() as u64);
+            if bytes > max_bytes {
+                return Err(format!(
+                    "Google Drive file exceeds the configured {} byte limit",
+                    max_bytes
+                ));
+            }
+            output
+                .write_all(&chunk)
+                .await
+                .map_err(|error| error.to_string())?;
+            progress.report(bytes as i64).await?;
+        }
+        output.flush().await.map_err(|error| error.to_string())?;
+        progress.report(bytes as i64).await
+    }
 }
 
 fn configured_max_bytes() -> u64 {
@@ -421,16 +355,6 @@ fn configured_max_bytes() -> u64 {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(DEFAULT_MAX_BYTES)
-}
-
-pub fn temporary_path(job_id: Uuid) -> PathBuf {
-    PathBuf::from(format!(
-        "./data/env_storage/repository/{job_id}.google_drive.part"
-    ))
-}
-
-async fn cleanup_temporary_files(job_id: Uuid) {
-    let _ = tokio::fs::remove_file(temporary_path(job_id)).await;
 }
 
 fn source_key(file_id: &str) -> String {
@@ -469,22 +393,34 @@ pub fn is_zip_download(path: &Path) -> Result<bool, String> {
 }
 
 #[derive(Clone)]
-pub struct PostgresGoogleDriveImporter {
-    pool: PgPool,
+pub struct GoogleDriveDownloadProvider {
+    client: GoogleDriveClient,
 }
 
-impl PostgresGoogleDriveImporter {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+impl GoogleDriveDownloadProvider {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            client: GoogleDriveClient::from_env().ok_or_else(|| {
+                "Google Drive import is not configured on the worker instance".to_string()
+            })?,
+        })
     }
 }
 
 #[async_trait::async_trait]
 impl crate::application::ports::google_drive_job::GoogleDriveImporter
-    for PostgresGoogleDriveImporter
+    for GoogleDriveDownloadProvider
 {
-    async fn execute_import(&self, job_id: Uuid) -> Result<(), String> {
-        execute_import(&self.pool, job_id).await
+    async fn download(
+        &self,
+        file_id: &str,
+        target: &Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String> {
+        self.client
+            .download_with_progress(file_id, target, max_bytes, progress)
+            .await
     }
 }
 

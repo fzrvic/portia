@@ -3,7 +3,7 @@ use std::sync::Arc;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
-use super::{activity_error, JobActivities};
+use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
 use crate::workflows::dataset_reconciliation::DatasetReconciliationOutput;
 
 pub(super) async fn run(
@@ -11,102 +11,12 @@ pub(super) async fn run(
     ctx: ActivityContext,
     job_id: Uuid,
 ) -> Result<DatasetReconciliationOutput, ActivityError> {
-    let _permit = activities
-        .repository_slots
-        .acquire()
+    let output = activities
+        .dataset_reconciliation_service
+        .run(job_id, &TemporalTaskContext::new(ctx))
         .await
         .map_err(activity_error)?;
-    match run_inner(&activities, &ctx, job_id).await {
-        Ok(output) => Ok(output),
-        Err(error) => {
-            let _ = activities
-                .dataset_job_repo
-                .fail_reconciliation_job(job_id, &error)
-                .await;
-            Err(activity_error(error))
-        }
-    }
-}
-
-async fn run_inner(
-    activities: &JobActivities,
-    ctx: &ActivityContext,
-    job_id: Uuid,
-) -> Result<DatasetReconciliationOutput, String> {
-    let job = activities
-        .dataset_job_repo
-        .start_reconciliation_job(job_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let job = match job {
-        Some(job) => job,
-        None => activities
-            .dataset_job_repo
-            .find_reconciliation_job_by_id(job_id)
-            .await
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "Dataset reconciliation job not found".to_string())?,
-    };
-    if job.status == "COMPLETED" {
-        return Ok(DatasetReconciliationOutput { job_id });
-    }
-    if ctx.is_cancelled() {
-        return Err("Dataset reconciliation cancelled".to_string());
-    }
-    ctx.record_heartbeat(vec![]);
-    let requested_ids: Vec<Uuid> =
-        serde_json::from_value(job.requested_table_ids.clone()).map_err(|e| e.to_string())?;
-    if job.operation != "DELETE" {
-        let exists = activities
-            .lake_repo
-            .verify_lake_tables_exist(job.workspace_id, &requested_ids)
-            .await
-            .map_err(|e| e.to_string())?;
-        if !exists {
-            return Err("A selected lake table no longer exists".to_string());
-        }
-    }
-    match job.operation.as_str() {
-        "CREATE" => {
-            activities
-                .dataset_repo
-                .create(
-                    job.dataset_id,
-                    job.workspace_id,
-                    job.requested_name
-                        .clone()
-                        .ok_or("Dataset name is missing")?,
-                    job.requested_description.clone(),
-                    requested_ids,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        "UPDATE" => {
-            activities
-                .dataset_repo
-                .update(
-                    job.workspace_id,
-                    job.dataset_id,
-                    job.requested_description.clone(),
-                    requested_ids,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        "DELETE" => {
-            activities
-                .dataset_repo
-                .delete(job.workspace_id, job.dataset_id)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        _ => return Err("Invalid reconciliation operation".to_string()),
-    }
-    activities
-        .dataset_job_repo
-        .complete_reconciliation_job(job_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(DatasetReconciliationOutput { job_id })
+    Ok(DatasetReconciliationOutput {
+        job_id: output.job_id,
+    })
 }

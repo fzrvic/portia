@@ -77,11 +77,7 @@ impl std::fmt::Display for QueryEngineError {
 }
 
 #[async_trait::async_trait]
-pub trait QueryCancellation: Send {
-    async fn cancelled(self: Box<Self>);
-}
-
-#[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait QueryExecutionRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecutionRecord>, String>;
     async fn get(
@@ -143,13 +139,14 @@ pub trait QueryWorkflowLauncher: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait QueryEngineExecutor: Send + Sync {
     async fn execute_query(
         &self,
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<Box<dyn QueryCancellation>>,
+        cancellation: Option<Box<dyn crate::application::ports::task::TaskCancellation>>,
     ) -> Result<QueryOutput, QueryEngineError>;
 }
 

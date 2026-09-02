@@ -1,0 +1,5 @@
+# Keep local Cargo builds consistent with CI and the production image.
+# libduckdb-sys downloads the DuckDB version pinned by Cargo.lock, avoiding a
+# machine-specific `libduckdb.so` installation for Rust test linking.
+[env]
+DUCKDB_DOWNLOAD_LIB = "1"

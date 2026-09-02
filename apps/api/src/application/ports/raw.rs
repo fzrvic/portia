@@ -46,6 +46,7 @@ pub struct KaggleSearchResultRecord {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait RawRepository: Send + Sync {
     async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String>;
     async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFileRecord>, String>;
@@ -78,6 +79,7 @@ pub trait RawRepository: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait RawStorageManager: Send + Sync {
     fn asset_dir(&self, asset_id: Uuid) -> std::path::PathBuf;
     fn original_path(&self, asset_id: Uuid, file_name: &str) -> Result<std::path::PathBuf, String>;
@@ -87,6 +89,7 @@ pub trait RawStorageManager: Send + Sync {
         asset_id: Uuid,
         original: &std::path::Path,
     ) -> Result<(), String>;
+    async fn is_archive(&self, original: &std::path::Path) -> Result<bool, String>;
     async fn discover_files(&self, asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String>;
     async fn hydrate_asset(&self, asset_id: Uuid) -> Result<(), String>;
     async fn upload_asset(&self, asset_id: Uuid) -> Result<(), String>;

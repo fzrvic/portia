@@ -46,6 +46,7 @@ pub struct LakeImportJobRecord {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait LakeRepository: Send + Sync {
     async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTableRecord>, String>;
     async fn find_lake_table(

@@ -1776,6 +1776,7 @@ dependencies = [
  "duckdb",
  "futures",
  "futures-util",
+ "mockall",
  "prometheus",
  "prost-wkt-types",
  "reqwest",

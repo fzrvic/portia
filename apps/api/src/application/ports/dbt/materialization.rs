@@ -25,6 +25,7 @@ pub struct DbtMaterializationRun {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait DbtMaterializationRepository: Send + Sync {
     async fn create(
         &self,

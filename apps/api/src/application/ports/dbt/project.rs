@@ -42,6 +42,7 @@ pub struct DbtModel {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait DbtProjectRepository: Send + Sync {
     async fn create_project(
         &self,

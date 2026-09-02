@@ -15,9 +15,13 @@ DOMAIN_DIR = ROOT / "apps/api/src/domain"
 PORTS_DIR = ROOT / "apps/api/src/application/ports"
 
 
-def find_violations(directory: Path, forbidden_tokens: list[str]) -> list[str]:
+def find_violations(
+    directory: Path, forbidden_tokens: list[str], excluded_names: set[str] | None = None
+) -> list[str]:
     violations = []
     for rs_file in sorted(directory.rglob("*.rs")):
+        if rs_file.name in (excluded_names or set()):
+            continue
         lines = rs_file.read_text().splitlines()
         in_test_module = False
         for idx, line in enumerate(lines, start=1):
@@ -80,8 +84,11 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         forbidden = [
             "crate::infrastructure",
             "infrastructure::",
+            "application::ports::",
+            "Arc<dyn",
+            "Semaphore",
         ]
-        violations = find_violations(activities_dir, forbidden)
+        violations = find_violations(activities_dir, forbidden, {"task_context.rs"})
         self.assertEqual(violations, [], f"Workflow activities violations found:\n" + "\n".join(violations))
 
 
@@ -141,5 +148,4 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
 

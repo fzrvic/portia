@@ -7,6 +7,7 @@ use crate::application::ports::{
     raw::{RawRepository, RawStorageManager},
     task::TaskContext,
 };
+use crate::application::workload_limiter::LimitedWorkloadService;
 use crate::domain::lake::LakeTableName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub struct LakeIngestionService {
     raw_storage: Arc<dyn RawStorageManager>,
     catalog: Arc<dyn LakeCatalogManager>,
     lake_repo: Arc<dyn LakeRepository>,
+    workload: LimitedWorkloadService,
 }
 
 impl LakeIngestionService {
@@ -32,6 +34,7 @@ impl LakeIngestionService {
         raw_storage: Arc<dyn RawStorageManager>,
         catalog: Arc<dyn LakeCatalogManager>,
         lake_repo: Arc<dyn LakeRepository>,
+        workload: LimitedWorkloadService,
     ) -> Self {
         Self {
             job_repo,
@@ -39,6 +42,7 @@ impl LakeIngestionService {
             raw_storage,
             catalog,
             lake_repo,
+            workload,
         }
     }
 
@@ -47,6 +51,7 @@ impl LakeIngestionService {
         job_id: Uuid,
         context: &dyn TaskContext,
     ) -> Result<LakeIngestionResult, String> {
+        let _permit = self.workload.acquire().await?;
         match self.run_inner(job_id, context).await {
             Ok(result) => Ok(result),
             Err(error) => {

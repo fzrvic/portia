@@ -12,10 +12,12 @@ use crate::application::ports::{
     observability::TelemetryRecorder,
     task::TaskContext,
     workspace_lake_refresh::{
-        EnvironmentSwapReceipt, LakeEnvironmentReconciler, WorkspaceLakeRefreshInput,
-        WorkspaceLakeRefreshRepository, WorkspaceLockManager,
+        EnvironmentSwapReceipt, LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository,
+        WorkspaceLockManager,
     },
 };
+
+pub use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshInput;
 use crate::domain::{
     lake::{DatasetTableMembership, LakeTableName},
     lake_refresh_scope::LakeRefreshScope,

@@ -213,41 +213,111 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         learnsql_api::infrastructure::postgres::PostgresWorkspaceLockManager::new(pool.clone()),
     );
     let google_drive_importer = Arc::new(
-        learnsql_api::infrastructure::imports::google_drive::PostgresGoogleDriveImporter::new(
-            pool.clone(),
-        ),
+        learnsql_api::infrastructure::imports::google_drive::GoogleDriveDownloadProvider::new()
+            .map_err(std::io::Error::other)?,
     );
     let kaggle_importer = Arc::new(
-        learnsql_api::infrastructure::imports::kaggle::PostgresKaggleImporter::new(pool.clone()),
+        learnsql_api::infrastructure::imports::kaggle::KaggleDownloadProvider::new()
+            .map_err(std::io::Error::other)?,
     );
     let query_engine_executor =
         Arc::new(learnsql_api::infrastructure::duckdb::sql_engine::DuckDbSqlEngine::new());
     let telemetry_recorder =
         Arc::new(learnsql_api::infrastructure::observability::PrometheusTelemetryRecorder::new());
 
+    let workload_limiter: Arc<
+        dyn learnsql_api::application::ports::workload_limiter::WorkloadLimiter,
+    > = Arc::new(
+        learnsql_api::infrastructure::workload_limiter::TokioWorkloadLimiter::with_current_limits(),
+    );
+    let repository_workload = || {
+        learnsql_api::application::workload_limiter::LimitedWorkloadService::new(
+            workload_limiter.clone(),
+            learnsql_api::application::ports::workload_limiter::WorkloadClass::Repository,
+        )
+    };
+    let workspace_lake_refresh_service =
+        learnsql_api::application::workspace_lake_refresh::WorkspaceLakeRefreshService::new(
+            workspace_lake_refresh_repo,
+            dataset_repo.clone(),
+            lake_repo.clone(),
+            environment_repo,
+            lake_change_outbox_repo,
+            lake_environment_reconciler,
+            workspace_lock_manager,
+            telemetry_recorder.clone(),
+        );
+    let dbt_lake_promotion_service =
+        learnsql_api::application::dbt_lake_promotion::DbtLakePromotionService::new(
+            dbt_materialization_repo.clone(),
+            dbt_project_repo.clone(),
+            lake_repo.clone(),
+            lake_catalog_manager.clone(),
+            object_store,
+            telemetry_recorder,
+        );
+    let dbt_materialization_service =
+        learnsql_api::application::dbt_materialization::DbtMaterializationService::new(
+            dbt_materialization_repo,
+            dbt_project_repo,
+            Arc::new(dbt_lake_promotion_service),
+        );
+    let lake_ingestion_service =
+        learnsql_api::application::lake_ingestion::LakeIngestionService::new(
+            lake_job_repo,
+            raw_repo.clone(),
+            raw_storage.clone(),
+            lake_catalog_manager,
+            lake_repo.clone(),
+            repository_workload(),
+        );
+    let dataset_reconciliation_service =
+        learnsql_api::application::dataset_reconciliation::DatasetReconciliationService::new(
+            dataset_job_repo,
+            dataset_repo,
+            lake_repo,
+            repository_workload(),
+        );
+    let query_execution_runner_service =
+        learnsql_api::application::query_execution_runner::QueryExecutionRunnerService::new(
+            query_execution_repo,
+            query_engine_executor,
+            learnsql_api::application::workload_limiter::LimitedWorkloadService::new(
+                workload_limiter.clone(),
+                learnsql_api::application::ports::workload_limiter::WorkloadClass::Query,
+            ),
+        );
+    let kaggle_raw_import_service =
+        learnsql_api::application::raw_import::kaggle::KaggleRawImportService::new(
+            raw_job_repo,
+            raw_repo.clone(),
+            raw_storage.clone(),
+            kaggle_importer,
+            learnsql_api::application::workload_limiter::LimitedWorkloadService::new(
+                workload_limiter.clone(),
+                learnsql_api::application::ports::workload_limiter::WorkloadClass::ExternalRawImport,
+            ),
+        );
+    let google_drive_raw_import_service =
+        learnsql_api::application::raw_import::google_drive::GoogleDriveRawImportService::new(
+            google_drive_job_repo,
+            raw_repo,
+            raw_storage,
+            google_drive_importer,
+            learnsql_api::application::workload_limiter::LimitedWorkloadService::new(
+                workload_limiter,
+                learnsql_api::application::ports::workload_limiter::WorkloadClass::ExternalRawImport,
+            ),
+        );
+
     let activities = JobActivities::new(
-        dataset_repo,
-        dataset_job_repo,
-        dbt_materialization_repo,
-        dbt_project_repo,
-        environment_repo,
-        google_drive_job_repo,
-        lake_repo,
-        lake_job_repo,
-        lake_change_outbox_repo,
-        query_execution_repo,
-        raw_repo,
-        raw_job_repo,
-        workspace_lake_refresh_repo,
-        lake_catalog_manager,
-        lake_environment_reconciler,
-        object_store,
-        raw_storage,
-        workspace_lock_manager,
-        google_drive_importer,
-        kaggle_importer,
-        query_engine_executor,
-        telemetry_recorder,
+        workspace_lake_refresh_service,
+        dbt_materialization_service,
+        lake_ingestion_service,
+        dataset_reconciliation_service,
+        kaggle_raw_import_service,
+        google_drive_raw_import_service,
+        query_execution_runner_service,
     );
 
     let options = WorkerOptions::new(JOB_TASK_QUEUE)

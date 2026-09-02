@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::import_progress::ImportProgress;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoogleDriveImportJobRecord {
     pub id: Uuid,
@@ -24,6 +26,7 @@ pub struct GoogleDriveImportJobRecord {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait GoogleDriveJobRepository: Send + Sync {
     async fn create_google_drive_import_job(
         &self,
@@ -61,8 +64,15 @@ pub trait GoogleDriveJobRepository: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait GoogleDriveImporter: Send + Sync {
-    async fn execute_import(&self, job_id: Uuid) -> Result<(), String>;
+    async fn download(
+        &self,
+        file_id: &str,
+        target: &std::path::Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String>;
 }
 
 #[cfg(test)]

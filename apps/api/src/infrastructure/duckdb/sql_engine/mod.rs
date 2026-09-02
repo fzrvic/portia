@@ -226,9 +226,7 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<
-            Box<dyn crate::application::ports::query_execution::QueryCancellation>,
-        >,
+        cancellation: Option<Box<dyn crate::application::ports::task::TaskCancellation>>,
     ) -> Result<
         crate::application::ports::query_execution::QueryOutput,
         crate::application::ports::query_execution::QueryEngineError,

@@ -13,12 +13,10 @@ use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use crate::{
-    application::ports::{
-        raw::{KaggleFileRecord as KaggleFile, KaggleSearchResultRecord as KaggleSearchResult},
-        raw_job::{DatasetImportJobRecord as DatasetImportJob, RawJobRepository},
-    },
-    infrastructure::storage::raw,
+use crate::application::ports::{
+    import_progress::ImportProgress,
+    raw::{KaggleFileRecord as KaggleFile, KaggleSearchResultRecord as KaggleSearchResult},
+    raw_job::DatasetImportJobRecord as DatasetImportJob,
 };
 
 pub use crate::application::ports::raw::{KaggleFileRecord, KaggleSearchResultRecord};
@@ -135,112 +133,6 @@ impl KaggleImportManager {
             "Kaggle import is not configured. Set KAGGLE_API_TOKEN on the API container."
                 .to_string()
         })
-    }
-
-    async fn run_inner(&self, job_id: Uuid) -> Result<(), String> {
-        let raw_job_repo =
-            crate::infrastructure::postgres::PostgresRawJobRepository::new(self.pool.clone());
-        use crate::application::ports::raw_job::RawJobRepository;
-        let job = raw_job_repo
-            .start_kaggle_import_job(job_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        let Some(job) = job else {
-            return Ok(());
-        };
-
-        let client = self.client()?;
-        let temporary = temporary_path(job.id);
-        client
-            .download(
-                &job.dataset_ref,
-                &job.file_name,
-                &temporary,
-                job.max_bytes as u64,
-            )
-            .await?;
-
-        let archive = is_zip_download(&temporary)?;
-        let raw_asset_id = Uuid::new_v4();
-        let original_name = if archive {
-            format!("{}.zip", job.file_name)
-        } else {
-            job.file_name.clone()
-        };
-        let target = raw::original_path(raw_asset_id, &original_name)?;
-        let parent = target
-            .parent()
-            .ok_or_else(|| "Repository path is invalid".to_string())?;
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| error.to_string())?;
-        tokio::fs::rename(&temporary, &target)
-            .await
-            .map_err(|error| error.to_string())?;
-        let raw_for_extract = raw_asset_id;
-        let target_for_extract = target.clone();
-        tokio::task::spawn_blocking(move || {
-            raw::unpack_or_copy(raw_for_extract, &target_for_extract)
-        })
-        .await
-        .map_err(|error| error.to_string())??;
-        let files = tokio::task::spawn_blocking(move || raw::discover_raw_files(raw_asset_id))
-            .await
-            .map_err(|error| error.to_string())??;
-        if files.is_empty() {
-            return Err(
-                "No supported data files (CSV, Parquet, JSONL, SQLite) found in Kaggle asset"
-                    .to_string(),
-            );
-        }
-        let mut source_metadata = job.source_metadata.clone();
-        if archive {
-            source_metadata["archive"] = Value::Bool(true);
-        }
-        let raw_repo =
-            crate::infrastructure::postgres::PostgresRawRepository::new(self.pool.clone());
-        use crate::application::ports::raw::RawRepository;
-        raw_repo
-            .create_raw_asset(
-                raw_asset_id,
-                job.workspace_id,
-                job.display_name.clone(),
-                job.description.clone(),
-                "KAGGLE",
-                target.to_string_lossy().to_string(),
-                source_metadata.clone(),
-                files,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        raw::upload_asset(raw_asset_id).await?;
-        tokio::fs::remove_dir_all(raw::raw_dir(raw_asset_id))
-            .await
-            .map_err(|error| error.to_string())?;
-
-        let raw_job_repo =
-            crate::infrastructure::postgres::PostgresRawJobRepository::new(self.pool.clone());
-        raw_job_repo
-            .complete_kaggle_import_job(job.id, raw_asset_id, source_metadata)
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-}
-
-/// Execute one persisted import job from a Temporal activity. The job row is the
-/// durable input, so retries do not depend on process-local queue state.
-pub async fn execute_import(pool: &PgPool, job_id: Uuid) -> Result<(), String> {
-    let manager = KaggleImportManager::new(pool.clone());
-    match manager.run_inner(job_id).await {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            cleanup_temporary_files(job_id).await;
-            let raw_job_repo =
-                crate::infrastructure::postgres::PostgresRawJobRepository::new(pool.clone());
-            let _ = raw_job_repo.fail_kaggle_import_job(job_id, &error).await;
-            Err(error)
-        }
     }
 }
 
@@ -413,6 +305,61 @@ impl KaggleClient {
         output.flush().await.map_err(|error| error.to_string())
     }
 
+    async fn download_with_progress(
+        &self,
+        dataset_ref: &str,
+        file_name: &str,
+        target: &Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String> {
+        let response = self
+            .request(&format!("datasets/download/{dataset_ref}"))
+            .query(&[("filename", file_name)])
+            .send()
+            .await
+            .map_err(kaggle_error)?
+            .error_for_status()
+            .map_err(kaggle_error)?;
+        if response
+            .content_length()
+            .is_some_and(|size| size > max_bytes)
+        {
+            return Err(format!(
+                "Kaggle file exceeds the configured {} byte limit",
+                max_bytes
+            ));
+        }
+        let parent = target
+            .parent()
+            .ok_or_else(|| "Repository path is invalid".to_string())?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut output = tokio::fs::File::create(target)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut stream = response.bytes_stream();
+        let mut bytes = 0_u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(kaggle_error)?;
+            bytes = bytes.saturating_add(chunk.len() as u64);
+            if bytes > max_bytes {
+                return Err(format!(
+                    "Kaggle file exceeds the configured {} byte limit",
+                    max_bytes
+                ));
+            }
+            output
+                .write_all(&chunk)
+                .await
+                .map_err(|error| error.to_string())?;
+            progress.report(bytes as i64).await?;
+        }
+        output.flush().await.map_err(|error| error.to_string())?;
+        progress.report(bytes as i64).await
+    }
+
     fn request(&self, path: &str) -> reqwest::RequestBuilder {
         self.http
             .get(self.api_url.join(path).expect("constant Kaggle API path"))
@@ -426,16 +373,6 @@ fn configured_max_bytes() -> u64 {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(DEFAULT_MAX_BYTES)
-}
-
-pub fn temporary_path(job_id: Uuid) -> PathBuf {
-    PathBuf::from(format!(
-        "./data/env_storage/repository/{job_id}.kaggle.part"
-    ))
-}
-
-async fn cleanup_temporary_files(job_id: Uuid) {
-    let _ = tokio::fs::remove_file(temporary_path(job_id)).await;
 }
 
 fn source_key(dataset_ref: &str, file_name: &str) -> String {
@@ -550,20 +487,31 @@ fn kaggle_error(error: reqwest::Error) -> String {
 }
 
 #[derive(Clone)]
-pub struct PostgresKaggleImporter {
-    pool: PgPool,
+pub struct KaggleDownloadProvider {
+    client: KaggleClient,
 }
 
-impl PostgresKaggleImporter {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+impl KaggleDownloadProvider {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            client: KaggleClient::from_env_or_err()?,
+        })
     }
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::raw_job::KaggleImporter for PostgresKaggleImporter {
-    async fn execute_import(&self, job_id: Uuid) -> Result<(), String> {
-        execute_import(&self.pool, job_id).await
+impl crate::application::ports::raw_job::KaggleImporter for KaggleDownloadProvider {
+    async fn download(
+        &self,
+        dataset_ref: &str,
+        file_name: &str,
+        target: &Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String> {
+        self.client
+            .download_with_progress(dataset_ref, file_name, target, max_bytes, progress)
+            .await
     }
 }
 

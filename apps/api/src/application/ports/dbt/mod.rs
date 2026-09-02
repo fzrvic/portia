@@ -11,3 +11,8 @@ mod project;
 pub use error::DbtRepositoryError;
 pub use materialization::{DbtMaterializationRepository, DbtMaterializationRun};
 pub use project::{DbtModel, DbtProject, DbtProjectRepository, DbtProjectRevision};
+
+#[cfg(test)]
+pub use materialization::MockDbtMaterializationRepository;
+#[cfg(test)]
+pub use project::MockDbtProjectRepository;

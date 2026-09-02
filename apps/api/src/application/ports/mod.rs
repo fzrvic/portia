@@ -4,6 +4,7 @@ pub mod dbt_project_store;
 pub mod dbt_runner;
 pub mod environment;
 pub mod google_drive_job;
+pub mod import_progress;
 pub mod lake;
 pub mod lake_change_outbox;
 pub mod object_store;
@@ -13,6 +14,7 @@ pub mod query_execution;
 pub mod raw;
 pub mod raw_job;
 pub mod task;
+pub mod workload_limiter;
 pub mod workspace;
 pub mod workspace_lake_refresh;
 

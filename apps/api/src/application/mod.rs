@@ -1,6 +1,8 @@
 pub mod dataset;
+pub mod dataset_reconciliation;
 pub mod dbt;
 pub mod dbt_lake_promotion;
+pub mod dbt_materialization;
 pub mod dbt_retention;
 pub mod environment;
 pub mod environment_provisioning;
@@ -9,8 +11,11 @@ pub mod lake_change_dispatcher;
 pub mod lake_ingestion;
 pub mod ports;
 pub mod query_execution;
+pub mod query_execution_runner;
 pub mod raw_asset;
+pub mod raw_import;
 pub mod save_query_result;
+pub mod workload_limiter;
 pub mod workspace;
 pub mod workspace_lake_refresh;
 

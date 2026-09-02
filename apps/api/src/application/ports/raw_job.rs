@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::import_progress::ImportProgress;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DatasetImportJobRecord {
     pub id: Uuid,
@@ -25,6 +27,7 @@ pub struct DatasetImportJobRecord {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait RawJobRepository: Send + Sync {
     async fn create_kaggle_import_job(
         &self,
@@ -62,8 +65,16 @@ pub trait RawJobRepository: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait KaggleImporter: Send + Sync {
-    async fn execute_import(&self, job_id: Uuid) -> Result<(), String>;
+    async fn download(
+        &self,
+        dataset_ref: &str,
+        file_name: &str,
+        target: &std::path::Path,
+        max_bytes: u64,
+        progress: &dyn ImportProgress,
+    ) -> Result<(), String>;
 }
 
 #[cfg(test)]

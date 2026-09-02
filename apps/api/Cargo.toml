@@ -36,6 +36,9 @@ subtle = "2.6"
 tower = { version = "0.5", features = ["util"] }
 prometheus = "0.14"
 
+[dev-dependencies]
+mockall = "0.14"
+
 [profile.release.package.temporalio-protos]
 opt-level = 0
 

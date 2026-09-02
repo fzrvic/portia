@@ -34,6 +34,25 @@ impl RawStorageManager for LocalAndObjectRawStorage {
             .map_err(|e| e.to_string())?
     }
 
+    async fn is_archive(&self, original: &Path) -> Result<bool, String> {
+        let original = original.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let mut file = std::fs::File::open(original).map_err(|error| error.to_string())?;
+            use std::io::Read;
+            let mut signature = [0_u8; 4];
+            match file.read_exact(&mut signature) {
+                Ok(()) => Ok(matches!(
+                    signature,
+                    [b'P', b'K', 3, 4] | [b'P', b'K', 5, 6] | [b'P', b'K', 7, 8]
+                )),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+                Err(error) => Err(error.to_string()),
+            }
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
     async fn discover_files(&self, asset_id: Uuid) -> Result<Vec<(String, String, i64)>, String> {
         tokio::task::spawn_blocking(move || raw::discover_raw_files(asset_id))
             .await
