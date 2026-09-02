@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::dataset::{DatasetRecord, DatasetRepository};
+use crate::{
+    application::ports::dataset::DatasetRepository,
+    domain::datasets::{Dataset, DatasetName},
+};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct DatasetRow {
@@ -14,16 +17,17 @@ pub(crate) struct DatasetRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<DatasetRow> for DatasetRecord {
-    fn from(row: DatasetRow) -> Self {
-        Self {
-            id: row.id,
-            workspace_id: row.workspace_id,
-            name: row.name,
-            description: row.description,
-            table_ids: row.table_ids,
-            created_at: row.created_at,
-        }
+impl DatasetRow {
+    pub fn to_domain(self) -> Result<Dataset, String> {
+        let name = DatasetName::new(&self.name)?;
+        Ok(Dataset::new(
+            self.id,
+            self.workspace_id,
+            name,
+            self.description,
+            self.table_ids,
+            self.created_at,
+        ))
     }
 }
 
@@ -50,7 +54,7 @@ impl PostgresDatasetRepository {
 
 #[async_trait::async_trait]
 impl DatasetRepository for PostgresDatasetRepository {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String> {
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String> {
         let rows = sqlx::query_as::<_, DatasetRow>(
             "SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id ORDER BY lt.name) FILTER (WHERE dt.lake_table_id IS NOT NULL), ARRAY[]::uuid[]) AS table_ids,d.created_at FROM datasets d LEFT JOIN dataset_tables dt ON dt.dataset_id=d.id LEFT JOIN lake_tables lt ON lt.id=dt.lake_table_id WHERE d.workspace_id=$1 GROUP BY d.id ORDER BY d.created_at DESC"
         )
@@ -59,14 +63,14 @@ impl DatasetRepository for PostgresDatasetRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(|r| r.to_domain()).collect()
     }
 
     async fn find(
         &self,
         workspace_id: Uuid,
         dataset_id: Uuid,
-    ) -> Result<Option<DatasetRecord>, String> {
+    ) -> Result<Option<Dataset>, String> {
         let row = sqlx::query_as::<_, DatasetRow>(
             "SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM datasets d LEFT JOIN dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id"
         )
@@ -76,7 +80,7 @@ impl DatasetRepository for PostgresDatasetRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
+        row.map(|r| r.to_domain()).transpose()
     }
 
     async fn exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String> {
@@ -97,7 +101,7 @@ impl DatasetRepository for PostgresDatasetRepository {
         name: String,
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
-    ) -> Result<DatasetRecord, String> {
+    ) -> Result<Dataset, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let dataset = sqlx::query_as::<_, DatasetEntityRow>(
             "INSERT INTO datasets (id, workspace_id, name, description) VALUES ($1, $2, $3, $4) RETURNING *"
@@ -128,14 +132,15 @@ impl DatasetRepository for PostgresDatasetRepository {
         .map_err(|e| e.to_string())?;
         tx.commit().await.map_err(|e| e.to_string())?;
 
-        Ok(DatasetRecord {
+        let dataset_name = DatasetName::new(&name)?;
+        Ok(Dataset::new(
             id,
             workspace_id,
-            name,
-            description: dataset.description,
-            table_ids: lake_table_ids,
-            created_at: dataset.created_at,
-        })
+            dataset_name,
+            dataset.description,
+            lake_table_ids,
+            dataset.created_at,
+        ))
     }
 
     async fn update(
@@ -144,7 +149,7 @@ impl DatasetRepository for PostgresDatasetRepository {
         dataset_id: Uuid,
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
-    ) -> Result<DatasetRecord, String> {
+    ) -> Result<Dataset, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let dataset = sqlx::query_as::<_, DatasetEntityRow>(
             "UPDATE datasets SET description = $3 WHERE id = $1 AND workspace_id = $2 RETURNING *",
@@ -180,14 +185,15 @@ impl DatasetRepository for PostgresDatasetRepository {
         .map_err(|e| e.to_string())?;
         tx.commit().await.map_err(|e| e.to_string())?;
 
-        Ok(DatasetRecord {
-            id: dataset_id,
+        let dataset_name = DatasetName::new(&dataset.name)?;
+        Ok(Dataset::new(
+            dataset_id,
             workspace_id,
-            name: dataset.name,
-            description: dataset.description,
-            table_ids: lake_table_ids,
-            created_at: dataset.created_at,
-        })
+            dataset_name,
+            dataset.description,
+            lake_table_ids,
+            dataset.created_at,
+        ))
     }
 
     async fn delete(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<(), String> {
@@ -221,7 +227,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{DatasetRecord, DatasetRow};
+    use super::DatasetRow;
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {
@@ -239,10 +245,11 @@ mod tests {
             created_at: now,
         };
 
-        let record: DatasetRecord = row.into();
-        assert_eq!(record.id, id);
-        assert_eq!(record.name, "analytics");
-        assert_eq!(record.description, Some("Analytics dataset".to_string()));
-        assert_eq!(record.table_ids, vec![table_id]);
+        let domain = row.to_domain().unwrap();
+        assert_eq!(domain.id, id);
+        assert_eq!(domain.name.as_str(), "analytics");
+        assert_eq!(domain.description.as_deref(), Some("Analytics dataset"));
+        assert!(domain.contains_table(&table_id));
+        assert_eq!(domain.created_at, now);
     }
 }

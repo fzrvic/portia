@@ -124,7 +124,7 @@ impl McpServer {
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Raw asset not found"))?;
-        if !p.confirm || item.name != p.expected_name {
+        if !p.confirm || item.original_file_name.as_str() != p.expected_name {
             return Err(invalid(
                 "confirm must be true and expected_name must exactly match",
             ));

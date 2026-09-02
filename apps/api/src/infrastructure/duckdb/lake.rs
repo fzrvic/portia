@@ -1,5 +1,5 @@
-use crate::application::ports::raw::RawFileRecord as RawFile;
 use crate::domain::environments::ProviderType;
+use crate::domain::raw_assets::RawFile;
 pub use crate::domain::lake::{
     normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
 };
@@ -166,20 +166,24 @@ impl LakeCatalog {
         file: &RawFile,
         requested_name: &LakeTableName,
     ) -> Result<Vec<ImportedLakeTable>, String> {
-        let path = raw_dir(file.raw_asset_id)
+        let path = raw_dir(file.asset_id)
             .join("files")
-            .join(&file.relative_path);
+            .join(&file.original_file_name);
         let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
         self.attach(&connection)?;
-        match file.format.as_str() {
-            "CSV" => self.import_duckdb_file(&connection, &path, requested_name, "read_csv_auto"),
-            "JSONL" => {
+        match file.format() {
+            Some(crate::domain::raw_assets::RawAssetFormat::Csv) => {
+                self.import_duckdb_file(&connection, &path, requested_name, "read_csv_auto")
+            }
+            Some(crate::domain::raw_assets::RawAssetFormat::Jsonl) => {
                 self.import_duckdb_file(&connection, &path, requested_name, "read_json_auto")
             }
-            "PARQUET" => {
+            Some(crate::domain::raw_assets::RawAssetFormat::Parquet) => {
                 self.import_duckdb_file(&connection, &path, requested_name, "read_parquet")
             }
-            "SQLITE" => self.import_sqlite(&connection, &path, requested_name),
+            Some(crate::domain::raw_assets::RawAssetFormat::Sqlite) => {
+                self.import_sqlite(&connection, &path, requested_name)
+            }
             _ => Err("Unsupported raw file format".to_string()),
         }
     }

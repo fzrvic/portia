@@ -144,12 +144,12 @@ impl LakeIngestionService {
                 return Err("Lake import cancelled".to_string());
             }
             context.heartbeat();
-            if let Err(error) = self.raw_storage.hydrate_asset(file.raw_asset_id).await {
+            if let Err(error) = self.raw_storage.hydrate_asset(file.asset_id).await {
                 self.compensate(workspace_id, &created).await;
                 return Err(error);
             }
             let requested = command.table_names.get(&file.id).cloned().unwrap_or_else(|| {
-                std::path::Path::new(&file.relative_path)
+                std::path::Path::new(&file.original_file_name)
                     .file_stem()
                     .and_then(|value| value.to_str())
                     .unwrap_or("table")
@@ -246,12 +246,12 @@ impl LakeIngestionService {
                 return Err("Lake import cancelled".to_string());
             }
             context.heartbeat();
-            if let Err(error) = self.raw_storage.hydrate_asset(file.raw_asset_id).await {
+            if let Err(error) = self.raw_storage.hydrate_asset(file.asset_id).await {
                 self.compensate(job.workspace_id, &created).await;
                 return Err(error);
             }
             let requested = names.get(&file.id).cloned().unwrap_or_else(|| {
-                std::path::Path::new(&file.relative_path)
+                std::path::Path::new(&file.original_file_name)
                     .file_stem()
                     .and_then(|value| value.to_str())
                     .unwrap_or("table")

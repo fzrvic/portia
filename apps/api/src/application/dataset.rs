@@ -4,12 +4,12 @@ use uuid::Uuid;
 use crate::{
     application::ports::{
         dataset::{
-            DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRecord, DatasetRepository,
+            DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRepository,
             DatasetWorkflowLauncher,
         },
         lake::LakeRepository,
     },
-    domain::datasets::validate_name,
+    domain::datasets::{validate_name, Dataset},
 };
 
 #[derive(Clone)]
@@ -105,7 +105,7 @@ impl DatasetApplicationService {
         Ok(())
     }
 
-    pub async fn list_datasets(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String> {
+    pub async fn list_datasets(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String> {
         self.dataset_repo.list(workspace_id).await
     }
 
@@ -113,7 +113,7 @@ impl DatasetApplicationService {
         &self,
         workspace_id: Uuid,
         dataset_id: Uuid,
-    ) -> Result<Option<DatasetRecord>, String> {
+    ) -> Result<Option<Dataset>, String> {
         self.dataset_repo.find(workspace_id, dataset_id).await
     }
 
@@ -200,7 +200,7 @@ impl DatasetApplicationService {
                 workspace_id,
                 dataset_id,
                 "UPDATE",
-                Some(dataset.name),
+                Some(dataset.name.to_string()),
                 description.filter(|v| !v.trim().is_empty()),
                 lake_table_ids,
                 workflow_id,
@@ -243,21 +243,27 @@ mod tests {
     use uuid::Uuid;
 
     use super::DatasetApplicationService;
-    use crate::application::ports::{
-        dataset::{
-            DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRecord, DatasetRepository,
+    use crate::{
+        application::ports::{
+            dataset::{
+                DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRepository,
+            },
+            lake::LakeRepository,
         },
-        lake::{LakeRepository, LakeTableOriginRecord, LakeTableRecord},
+        domain::{
+            datasets::{Dataset, DatasetName},
+            lake::{LakeProducer, LakeTable},
+        },
     };
 
     #[derive(Default)]
     struct MockDatasetRepository {
-        datasets: Mutex<Vec<DatasetRecord>>,
+        datasets: Mutex<Vec<Dataset>>,
     }
 
     #[async_trait::async_trait]
     impl DatasetRepository for MockDatasetRepository {
-        async fn list(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String> {
+        async fn list(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String> {
             Ok(self
                 .datasets
                 .lock()
@@ -272,7 +278,7 @@ mod tests {
             &self,
             workspace_id: Uuid,
             dataset_id: Uuid,
-        ) -> Result<Option<DatasetRecord>, String> {
+        ) -> Result<Option<Dataset>, String> {
             Ok(self
                 .datasets
                 .lock()
@@ -288,7 +294,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|d| d.workspace_id == workspace_id && d.name == name))
+                .any(|d| d.workspace_id == workspace_id && d.name.as_str() == name))
         }
 
         async fn create(
@@ -298,15 +304,16 @@ mod tests {
             name: String,
             description: Option<String>,
             lake_table_ids: Vec<Uuid>,
-        ) -> Result<DatasetRecord, String> {
-            let d = DatasetRecord {
+        ) -> Result<Dataset, String> {
+            let dataset_name = DatasetName::new(&name)?;
+            let d = Dataset::new(
                 id,
                 workspace_id,
-                name,
+                dataset_name,
                 description,
-                table_ids: lake_table_ids,
-                created_at: chrono::Utc::now(),
-            };
+                lake_table_ids,
+                chrono::Utc::now(),
+            );
             self.datasets.lock().unwrap().push(d.clone());
             Ok(d)
         }
@@ -317,14 +324,14 @@ mod tests {
             dataset_id: Uuid,
             description: Option<String>,
             lake_table_ids: Vec<Uuid>,
-        ) -> Result<DatasetRecord, String> {
+        ) -> Result<Dataset, String> {
             let mut lock = self.datasets.lock().unwrap();
             let d = lock
                 .iter_mut()
                 .find(|d| d.workspace_id == workspace_id && d.id == dataset_id)
                 .ok_or_else(|| "Dataset not found".to_string())?;
-            d.description = description;
-            d.table_ids = lake_table_ids;
+            d.update_metadata(description);
+            d.set_table_ids(lake_table_ids);
             Ok(d.clone())
         }
 
@@ -347,21 +354,21 @@ mod tests {
         async fn list_lake_tables(
             &self,
             _workspace_id: Uuid,
-        ) -> Result<Vec<LakeTableRecord>, String> {
+        ) -> Result<Vec<LakeTable>, String> {
             Ok(vec![])
         }
         async fn find_lake_table(
             &self,
             _workspace_id: Uuid,
             _table_id: Uuid,
-        ) -> Result<Option<LakeTableRecord>, String> {
+        ) -> Result<Option<LakeTable>, String> {
             Ok(None)
         }
         async fn find_lake_table_origin(
             &self,
             _workspace_id: Uuid,
             _table_id: Uuid,
-        ) -> Result<Option<LakeTableOriginRecord>, String> {
+        ) -> Result<Option<LakeProducer>, String> {
             Ok(None)
         }
         async fn lake_table_name_exists(
@@ -383,7 +390,7 @@ mod tests {
             _source_table_name: Option<String>,
             _row_count: i64,
             _schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
+        ) -> Result<LakeTable, String> {
             Err("not implemented in mock".to_string())
         }
         async fn register_raw_file_table(
@@ -394,7 +401,7 @@ mod tests {
             _source_table_name: Option<&str>,
             _row_count: i64,
             _schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
+        ) -> Result<LakeTable, String> {
             Err("not implemented in mock".to_string())
         }
         async fn cleanup_query_table(
@@ -436,7 +443,7 @@ mod tests {
             _source_relation: &str,
             _row_count: i64,
             _schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
+        ) -> Result<LakeTable, String> {
             Err("not implemented in mock".to_string())
         }
     }

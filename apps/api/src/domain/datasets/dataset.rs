@@ -14,6 +14,7 @@ pub struct Dataset {
     pub workspace_id: Uuid,
     pub name: DatasetName,
     pub description: Option<String>,
+    #[serde(rename = "table_ids", alias = "lake_table_ids")]
     pub lake_table_ids: BTreeSet<Uuid>,
     pub created_at: DateTime<Utc>,
 }

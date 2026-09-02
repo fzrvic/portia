@@ -14,7 +14,7 @@ use crate::domain::{
 };
 
 /// LakeTable aggregate root representing a governed Parquet-backed analytical table.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct LakeTable {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -24,6 +24,29 @@ pub struct LakeTable {
     pub row_count: i64,
     pub status: LakeTableStatus,
     pub created_at: DateTime<Utc>,
+}
+
+impl Serialize for LakeTable {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("LakeTable", 9)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("workspace_id", &self.workspace_id)?;
+        state.serialize_field("raw_file_id", &match &self.origin {
+            LakeProducer::RawFile { raw_file_id } => Some(*raw_file_id),
+            _ => None,
+        })?;
+        state.serialize_field("source_table_name", &self.origin.source_relation())?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("row_count", &self.row_count)?;
+        state.serialize_field("schema_json", &self.schema_json())?;
+        state.serialize_field("status", &self.status.to_string())?;
+        state.serialize_field("created_at", &self.created_at)?;
+        state.end()
+    }
 }
 
 impl LakeTable {
@@ -141,5 +164,12 @@ mod tests {
 
         let active_membership = DatasetTableMembership::new("sales", name).unwrap();
         assert!(table.can_delete(&[active_membership]).is_err());
+
+        let json = serde_json::to_value(&table).unwrap();
+        assert_eq!(json["name"], "orders");
+        assert_eq!(json["rowCount"], serde_json::Value::Null); // row_count
+        assert_eq!(json["row_count"], 100);
+        assert_eq!(json["status"], "ACTIVE");
+        assert!(json["schema_json"].is_array());
     }
 }

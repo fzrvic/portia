@@ -6,66 +6,6 @@ use uuid::Uuid;
 
 use crate::domain::datasets::{Dataset, DatasetName, DatasetOperation, DatasetOperationKind};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DatasetRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub name: String,
-    pub description: Option<String>,
-    pub table_ids: Vec<Uuid>,
-    pub created_at: DateTime<Utc>,
-}
-
-impl DatasetRecord {
-    /// Convert this record into a rich domain Dataset aggregate.
-    pub fn to_domain(&self) -> Result<Dataset, String> {
-        let name = DatasetName::new(&self.name)?;
-        Ok(Dataset::new(
-            self.id,
-            self.workspace_id,
-            name,
-            self.description.clone(),
-            self.table_ids.clone(),
-            self.created_at,
-        ))
-    }
-}
-
-impl From<Dataset> for DatasetRecord {
-    fn from(dataset: Dataset) -> Self {
-        let table_ids = dataset.table_ids_vec();
-        Self {
-            id: dataset.id,
-            workspace_id: dataset.workspace_id,
-            name: dataset.name.into_inner(),
-            description: dataset.description,
-            table_ids,
-            created_at: dataset.created_at,
-        }
-    }
-}
-
-impl From<&Dataset> for DatasetRecord {
-    fn from(dataset: &Dataset) -> Self {
-        Self {
-            id: dataset.id,
-            workspace_id: dataset.workspace_id,
-            name: dataset.name.as_str().to_string(),
-            description: dataset.description.clone(),
-            table_ids: dataset.table_ids_vec(),
-            created_at: dataset.created_at,
-        }
-    }
-}
-
-impl TryFrom<DatasetRecord> for Dataset {
-    type Error = String;
-
-    fn try_from(record: DatasetRecord) -> Result<Self, Self::Error> {
-        record.to_domain()
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DatasetReconciliationJobRecord {
     pub id: Uuid,
@@ -125,12 +65,12 @@ impl DatasetReconciliationJobRecord {
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait DatasetRepository: Send + Sync {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<DatasetRecord>, String>;
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String>;
     async fn find(
         &self,
         workspace_id: Uuid,
         dataset_id: Uuid,
-    ) -> Result<Option<DatasetRecord>, String>;
+    ) -> Result<Option<Dataset>, String>;
     async fn exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String>;
     async fn create(
         &self,
@@ -139,14 +79,14 @@ pub trait DatasetRepository: Send + Sync {
         name: String,
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
-    ) -> Result<DatasetRecord, String>;
+    ) -> Result<Dataset, String>;
     async fn update(
         &self,
         workspace_id: Uuid,
         dataset_id: Uuid,
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
-    ) -> Result<DatasetRecord, String>;
+    ) -> Result<Dataset, String>;
     async fn delete(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<(), String>;
 }
 
@@ -198,25 +138,5 @@ mod tests {
         accepts_dataset_repo(None);
         accepts_job_repo(None);
         accepts_workflow_launcher(None);
-    }
-
-    #[test]
-    fn record_domain_conversions() {
-        let t1 = Uuid::new_v4();
-        let record = DatasetRecord {
-            id: Uuid::new_v4(),
-            workspace_id: Uuid::new_v4(),
-            name: "sales_data".to_string(),
-            description: Some("Sales records".to_string()),
-            table_ids: vec![t1],
-            created_at: Utc::now(),
-        };
-
-        let domain_ds = record.to_domain().unwrap();
-        assert_eq!(domain_ds.name.as_str(), "sales_data");
-        assert_eq!(domain_ds.table_count(), 1);
-
-        let roundtrip: DatasetRecord = domain_ds.into();
-        assert_eq!(roundtrip.name, "sales_data");
     }
 }

@@ -12,14 +12,12 @@ use crate::{
     application::{
         ports::{
             dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
-            lake::{
-                LakeImportJobRecord as LakeImportJob, LakeTableOriginRecord as LakeTableOrigin,
-                LakeTableRecord as LakeTable,
-            },
+            lake::LakeImportJobRecord as LakeImportJob,
             workspace_lake_refresh::EnvironmentLakeRefreshState,
         },
         LakeApplicationService,
     },
+    domain::lake::{LakeProducer, LakeTable},
     routes::{internal_error_string, ApiResult},
     AppState,
 };
@@ -154,7 +152,7 @@ pub async fn delete_lake(
 pub async fn get_lake_origin(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, table_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<LakeTableOrigin>> {
+) -> ApiResult<Json<LakeProducer>> {
     lake_service(&state)
         .get_table_origin(workspace_id, table_id)
         .await
@@ -259,19 +257,20 @@ pub async fn create_table_from_query(
         })?;
 
     let reconciliation_job = if let Some(mut dataset) = target_dataset {
-        dataset.table_ids.push(lake_table.id);
+        dataset.attach_table(lake_table.id);
         let dataset_service = crate::application::DatasetApplicationService::with_launcher(
             state.dataset_repo.clone(),
             state.lake_repo.clone(),
             state.dataset_job_repo.clone(),
             Arc::new(state.temporal.clone()),
         );
+        let table_ids = dataset.table_ids_vec();
         match dataset_service
             .update_dataset(
                 workspace_id,
                 dataset.id,
                 dataset.description,
-                dataset.table_ids,
+                table_ids,
             )
             .await
         {

@@ -14,14 +14,12 @@ use crate::{
     application::{
         ports::{
             google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
-            raw::{
-                KaggleSearchResultRecord as KaggleSearchResult, RawAssetRecord as RawAsset,
-                RawFileRecord as RawFile,
-            },
+            raw::KaggleSearchResultRecord as KaggleSearchResult,
             raw_job::DatasetImportJobRecord as DatasetImportJob,
         },
         RawAssetApplicationService,
     },
+    domain::raw_assets::{RawAsset, RawFile},
     routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
     AppState,
 };

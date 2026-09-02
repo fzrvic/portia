@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::raw::{RawAssetRecord, RawFileRecord, RawRepository};
+use crate::{
+    application::ports::raw::RawRepository,
+    domain::raw_assets::{ImportProvider, RawAsset, RawAssetFormat, RawAssetName, RawFile},
+};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct RawAssetRow {
@@ -16,18 +19,49 @@ pub(crate) struct RawAssetRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<RawAssetRow> for RawAssetRecord {
-    fn from(row: RawAssetRow) -> Self {
-        Self {
-            id: row.id,
-            workspace_id: row.workspace_id,
-            name: row.name,
-            description: row.description,
-            source_type: row.source_type,
-            original_path: row.original_path,
-            metadata: row.metadata,
-            created_at: row.created_at,
-        }
+impl RawAssetRow {
+    pub fn to_domain(self, files: Vec<RawFile>) -> Result<RawAsset, String> {
+        let name = RawAssetName::new(&self.name)?;
+        let format = RawAssetFormat::from_path(std::path::Path::new(&self.original_path))
+            .unwrap_or(RawAssetFormat::Csv);
+        let provider = match self.source_type.to_ascii_uppercase().as_str() {
+            "KAGGLE" => ImportProvider::Kaggle {
+                dataset_ref: self
+                    .metadata
+                    .get("dataset_ref")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                file_name: Some(self.name.clone()),
+                source_metadata: self.metadata.clone(),
+            },
+            "GOOGLE_DRIVE" => ImportProvider::GoogleDrive {
+                file_id: self
+                    .metadata
+                    .get("file_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                file_name: Some(self.name.clone()),
+                source_metadata: self.metadata.clone(),
+            },
+            _ => ImportProvider::DirectUpload {
+                file_name: self.name.clone(),
+            },
+        };
+        let total_size: i64 = files.iter().map(|f| f.file_size_bytes).sum();
+
+        RawAsset::new(
+            self.id,
+            self.workspace_id,
+            name,
+            &self.original_path,
+            total_size,
+            format,
+            provider,
+            files,
+            self.created_at,
+        )
     }
 }
 
@@ -41,16 +75,17 @@ pub(crate) struct RawFileRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<RawFileRow> for RawFileRecord {
-    fn from(row: RawFileRow) -> Self {
-        Self {
-            id: row.id,
-            raw_asset_id: row.raw_asset_id,
-            relative_path: row.relative_path,
-            format: row.format,
-            size_bytes: row.size_bytes,
-            created_at: row.created_at,
-        }
+impl RawFileRow {
+    pub fn to_domain(self) -> Result<RawFile, String> {
+        RawFile::new(
+            self.id,
+            self.raw_asset_id,
+            &self.relative_path,
+            &self.relative_path,
+            self.size_bytes,
+            None,
+            self.created_at,
+        )
     }
 }
 
@@ -67,7 +102,7 @@ impl PostgresRawRepository {
 
 #[async_trait::async_trait]
 impl RawRepository for PostgresRawRepository {
-    async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String> {
+    async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String> {
         let rows = sqlx::query_as::<_, RawAssetRow>(
             "SELECT * FROM raw_assets WHERE workspace_id = $1 ORDER BY created_at DESC",
         )
@@ -76,10 +111,10 @@ impl RawRepository for PostgresRawRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(|r| r.to_domain(vec![])).collect()
     }
 
-    async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFileRecord>, String> {
+    async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFile>, String> {
         let rows = sqlx::query_as::<_, RawFileRow>(
             "SELECT * FROM raw_files WHERE raw_asset_id = $1 ORDER BY relative_path",
         )
@@ -88,14 +123,14 @@ impl RawRepository for PostgresRawRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(RawFileRow::to_domain).collect()
     }
 
     async fn find_raw_asset(
         &self,
         workspace_id: Uuid,
         asset_id: Uuid,
-    ) -> Result<Option<RawAssetRecord>, String> {
+    ) -> Result<Option<RawAsset>, String> {
         let row = sqlx::query_as::<_, RawAssetRow>(
             "SELECT * FROM raw_assets WHERE id = $1 AND workspace_id = $2",
         )
@@ -105,14 +140,20 @@ impl RawRepository for PostgresRawRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
+        match row {
+            Some(r) => {
+                let files = self.list_files(asset_id).await?;
+                r.to_domain(files).map(Some)
+            }
+            None => Ok(None),
+        }
     }
 
     async fn get_raw_files_by_ids(
         &self,
         workspace_id: Uuid,
         file_ids: &[Uuid],
-    ) -> Result<Vec<RawFileRecord>, String> {
+    ) -> Result<Vec<RawFile>, String> {
         let rows = sqlx::query_as::<_, RawFileRow>(
             "SELECT rf.* FROM raw_files rf JOIN raw_assets ra ON ra.id = rf.raw_asset_id WHERE ra.workspace_id = $1 AND rf.id = ANY($2)",
         )
@@ -122,7 +163,7 @@ impl RawRepository for PostgresRawRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(RawFileRow::to_domain).collect()
     }
 
     async fn create_raw_asset(
@@ -135,7 +176,7 @@ impl RawRepository for PostgresRawRepository {
         original_path: String,
         metadata: serde_json::Value,
         files: Vec<(String, String, i64)>,
-    ) -> Result<RawAssetRecord, String> {
+    ) -> Result<RawAsset, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let row = sqlx::query_as::<_, RawAssetRow>(
             "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *"
@@ -151,20 +192,33 @@ impl RawRepository for PostgresRawRepository {
         .await
         .map_err(|e| e.to_string())?;
 
+        let mut domain_files = Vec::new();
         for (relative_path, format, size_bytes) in files {
+            let file_id = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO raw_files (raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4)"
+                "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4, $5)"
             )
+            .bind(file_id)
             .bind(id)
-            .bind(relative_path)
-            .bind(format)
+            .bind(&relative_path)
+            .bind(&format)
             .bind(size_bytes)
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
+
+            domain_files.push(RawFile::new(
+                file_id,
+                id,
+                &relative_path,
+                &relative_path,
+                size_bytes,
+                None,
+                Utc::now(),
+            )?);
         }
         tx.commit().await.map_err(|e| e.to_string())?;
-        Ok(row.into())
+        row.to_domain(domain_files)
     }
 
     async fn delete_raw_asset(
@@ -201,7 +255,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{RawAssetRecord, RawAssetRow, RawFileRecord, RawFileRow};
+    use super::{RawAssetRow, RawFileRow};
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {
@@ -220,10 +274,9 @@ mod tests {
             created_at: now,
         };
 
-        let asset: RawAssetRecord = asset_row.into();
+        let asset = asset_row.to_domain(vec![]).unwrap();
         assert_eq!(asset.id, id);
-        assert_eq!(asset.name, "test_dataset");
-        assert_eq!(asset.description, None);
+        assert_eq!(asset.original_file_name.as_str(), "test_dataset");
 
         let file_row = RawFileRow {
             id,
@@ -234,9 +287,8 @@ mod tests {
             created_at: now,
         };
 
-        let file: RawFileRecord = file_row.into();
-        assert_eq!(file.relative_path, "data.csv");
-        assert_eq!(file.format, "csv");
-        assert_eq!(file.size_bytes, 1024);
+        let file = file_row.to_domain().unwrap();
+        assert_eq!(file.original_file_name, "data.csv");
+        assert_eq!(file.file_size_bytes, 1024);
     }
 }

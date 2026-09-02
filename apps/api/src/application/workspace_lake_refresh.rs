@@ -19,7 +19,7 @@ use crate::application::ports::{
 
 pub use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshInput;
 use crate::domain::{
-    lake::{DatasetTableMembership, LakeTableName},
+    lake::DatasetTableMembership,
     lake_refresh_scope::LakeRefreshScope,
 };
 use uuid::Uuid;
@@ -162,8 +162,8 @@ impl WorkspaceLakeRefreshService {
             let tables = self.lake.list_lake_tables(input.workspace_id).await?;
             let table_names: HashMap<_, _> = tables
                 .into_iter()
-                .map(|table| LakeTableName::new(&table.name).map(|name| (table.id, name)))
-                .collect::<Result<_, _>>()?;
+                .map(|table| (table.id, table.name))
+                .collect();
             let targeted: Option<HashSet<_>> = match &input.scope {
                 LakeRefreshScope::FullWorkspace => None,
                 LakeRefreshScope::Tables(table_ids) => Some(table_ids.iter().copied().collect()),
@@ -172,14 +172,14 @@ impl WorkspaceLakeRefreshService {
             for dataset in datasets {
                 if targeted
                     .as_ref()
-                    .is_some_and(|ids| !dataset.table_ids.iter().any(|id| ids.contains(id)))
+                    .is_some_and(|ids| !dataset.lake_table_ids.iter().any(|id| ids.contains(id)))
                 {
                     continue;
                 }
-                for table_id in dataset.table_ids {
+                for table_id in dataset.lake_table_ids {
                     if let Some(table_name) = table_names.get(&table_id) {
                         memberships.push(DatasetTableMembership::new(
-                            dataset.name.clone(),
+                            dataset.name.to_string(),
                             table_name.clone(),
                         )?);
                     }

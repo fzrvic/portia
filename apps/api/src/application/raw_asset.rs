@@ -1,8 +1,9 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::application::ports::raw::{
-    RawAssetRecord, RawFileRecord, RawRepository, RawStorageManager,
+use crate::{
+    application::ports::raw::{RawRepository, RawStorageManager},
+    domain::raw_assets::{RawAsset, RawFile},
 };
 
 #[derive(Clone)]
@@ -29,7 +30,7 @@ impl RawAssetApplicationService {
         }
     }
 
-    pub async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String> {
+    pub async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String> {
         self.raw_repo.list_assets(workspace_id).await
     }
 
@@ -37,7 +38,7 @@ impl RawAssetApplicationService {
         &self,
         workspace_id: Uuid,
         asset_id: Uuid,
-    ) -> Result<Vec<RawFileRecord>, String> {
+    ) -> Result<Vec<RawFile>, String> {
         self.ensure_asset(workspace_id, asset_id).await?;
         self.raw_repo.list_files(asset_id).await
     }
@@ -46,7 +47,7 @@ impl RawAssetApplicationService {
         &self,
         workspace_id: Uuid,
         asset_id: Uuid,
-    ) -> Result<Option<RawAssetRecord>, String> {
+    ) -> Result<Option<RawAsset>, String> {
         self.raw_repo.find_raw_asset(workspace_id, asset_id).await
     }
 
@@ -54,7 +55,7 @@ impl RawAssetApplicationService {
         &self,
         workspace_id: Uuid,
         asset_id: Uuid,
-    ) -> Result<RawAssetRecord, String> {
+    ) -> Result<RawAsset, String> {
         self.raw_repo
             .find_raw_asset(workspace_id, asset_id)
             .await?
@@ -71,7 +72,7 @@ impl RawAssetApplicationService {
         original_path: String,
         metadata: serde_json::Value,
         files: Vec<(String, String, i64)>,
-    ) -> Result<RawAssetRecord, String> {
+    ) -> Result<RawAsset, String> {
         self.raw_repo
             .create_raw_asset(
                 id,
@@ -93,7 +94,7 @@ impl RawAssetApplicationService {
         name: String,
         description: Option<String>,
         original_path: String,
-    ) -> Result<RawAssetRecord, String> {
+    ) -> Result<RawAsset, String> {
         let valid_name = crate::domain::datasets::validate_name(&name)?;
         let file_name = std::path::Path::new(&original_path)
             .file_name()
@@ -113,8 +114,12 @@ impl RawAssetApplicationService {
             }
         };
 
+        if files.is_empty() {
+            let _ = raw_storage.remove_asset_dir(asset_id).await;
+            return Err("Uploaded archive contains no valid tabular data files".to_string());
+        }
+
         let asset = match self
-            .raw_repo
             .create_raw_asset(
                 asset_id,
                 workspace_id,
@@ -135,12 +140,10 @@ impl RawAssetApplicationService {
         };
 
         if let Err(e) = raw_storage.upload_asset(asset_id).await {
-            let _ = self.raw_repo.delete_raw_asset(workspace_id, asset_id).await;
             let _ = raw_storage.remove_asset_dir(asset_id).await;
             return Err(e);
         }
 
-        let _ = raw_storage.remove_asset_dir(asset_id).await;
         Ok(asset)
     }
 
@@ -149,8 +152,13 @@ impl RawAssetApplicationService {
         workspace_id: Uuid,
         asset_id: Uuid,
     ) -> Result<Result<(), String>, String> {
-        self.ensure_asset(workspace_id, asset_id).await?;
-        self.raw_repo.delete_raw_asset(workspace_id, asset_id).await
+        let res = self.raw_repo.delete_raw_asset(workspace_id, asset_id).await?;
+        if res.is_ok() {
+            if let Some(storage) = &self.raw_storage {
+                let _ = storage.delete_asset(asset_id).await;
+            }
+        }
+        Ok(res)
     }
 
     pub async fn delete_asset_and_storage(
@@ -171,6 +179,16 @@ impl RawAssetApplicationService {
         }
         Ok(res)
     }
+
+    pub async fn get_raw_files_by_ids(
+        &self,
+        workspace_id: Uuid,
+        file_ids: &[Uuid],
+    ) -> Result<Vec<RawFile>, String> {
+        self.raw_repo
+            .get_raw_files_by_ids(workspace_id, file_ids)
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -179,17 +197,20 @@ mod tests {
     use uuid::Uuid;
 
     use super::RawAssetApplicationService;
-    use crate::application::ports::raw::{RawAssetRecord, RawFileRecord, RawRepository};
+    use crate::{
+        application::ports::raw::RawRepository,
+        domain::raw_assets::{ImportProvider, RawAsset, RawAssetFormat, RawAssetName, RawFile},
+    };
 
     #[derive(Default)]
     struct MockRawRepository {
-        assets: Mutex<Vec<RawAssetRecord>>,
-        files: Mutex<Vec<RawFileRecord>>,
+        assets: Mutex<Vec<RawAsset>>,
+        files: Mutex<Vec<RawFile>>,
     }
 
     #[async_trait::async_trait]
     impl RawRepository for MockRawRepository {
-        async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAssetRecord>, String> {
+        async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String> {
             Ok(self
                 .assets
                 .lock()
@@ -204,7 +225,7 @@ mod tests {
             &self,
             workspace_id: Uuid,
             asset_id: Uuid,
-        ) -> Result<Option<RawAssetRecord>, String> {
+        ) -> Result<Option<RawAsset>, String> {
             Ok(self
                 .assets
                 .lock()
@@ -214,13 +235,13 @@ mod tests {
                 .cloned())
         }
 
-        async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFileRecord>, String> {
+        async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFile>, String> {
             Ok(self
                 .files
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|f| f.raw_asset_id == asset_id)
+                .filter(|f| f.asset_id == asset_id)
                 .cloned()
                 .collect())
         }
@@ -229,7 +250,7 @@ mod tests {
             &self,
             _workspace_id: Uuid,
             file_ids: &[Uuid],
-        ) -> Result<Vec<RawFileRecord>, String> {
+        ) -> Result<Vec<RawFile>, String> {
             Ok(self
                 .files
                 .lock()
@@ -245,33 +266,45 @@ mod tests {
             id: Uuid,
             workspace_id: Uuid,
             name: String,
-            description: Option<String>,
-            source_type: &str,
+            _description: Option<String>,
+            _source_type: &str,
             original_path: String,
-            metadata: serde_json::Value,
+            _metadata: serde_json::Value,
             files: Vec<(String, String, i64)>,
-        ) -> Result<RawAssetRecord, String> {
-            let asset = RawAssetRecord {
+        ) -> Result<RawAsset, String> {
+            let mut domain_files = Vec::new();
+            for (relative_path, _format, size_bytes) in files {
+                let file = RawFile::new(
+                    Uuid::new_v4(),
+                    id,
+                    &relative_path,
+                    &relative_path,
+                    size_bytes,
+                    None,
+                    chrono::Utc::now(),
+                )?;
+                self.files.lock().unwrap().push(file.clone());
+                domain_files.push(file);
+            }
+            let aname = RawAssetName::new(&name)?;
+            let format = RawAssetFormat::from_path(std::path::Path::new(&original_path))
+                .unwrap_or(RawAssetFormat::Csv);
+            let provider = ImportProvider::DirectUpload {
+                file_name: name.clone(),
+            };
+            let total_size = domain_files.iter().map(|f| f.file_size_bytes).sum();
+            let asset = RawAsset::new(
                 id,
                 workspace_id,
-                name,
-                description,
-                source_type: source_type.to_string(),
+                aname,
                 original_path,
-                metadata,
-                created_at: chrono::Utc::now(),
-            };
+                total_size,
+                format,
+                provider,
+                domain_files,
+                chrono::Utc::now(),
+            )?;
             self.assets.lock().unwrap().push(asset.clone());
-            for (relative_path, format, size_bytes) in files {
-                self.files.lock().unwrap().push(RawFileRecord {
-                    id: Uuid::new_v4(),
-                    raw_asset_id: id,
-                    relative_path,
-                    format,
-                    size_bytes,
-                    created_at: chrono::Utc::now(),
-                });
-            }
             Ok(asset)
         }
 
@@ -287,7 +320,7 @@ mod tests {
             self.files
                 .lock()
                 .unwrap()
-                .retain(|f| f.raw_asset_id != asset_id);
+                .retain(|f| f.asset_id != asset_id);
             Ok(Ok(()))
         }
     }
@@ -417,7 +450,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(asset.name, "Uploaded Set");
+        assert_eq!(asset.original_file_name.as_str(), "Uploaded Set");
         let files = service.list_files(workspace_id, asset.id).await.unwrap();
         assert_eq!(files.len(), 1);
 

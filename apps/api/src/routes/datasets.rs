@@ -9,11 +9,10 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        ports::dataset::{
-            DatasetReconciliationJobRecord as DatasetReconciliationJob, DatasetRecord as Dataset,
-        },
+        ports::dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
         DatasetApplicationService,
     },
+    domain::datasets::Dataset,
     routes::{internal_error_string, ApiResult},
     AppState,
 };

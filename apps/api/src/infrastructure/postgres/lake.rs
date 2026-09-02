@@ -2,7 +2,13 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::lake::{LakeRepository, LakeTableOriginRecord, LakeTableRecord};
+use crate::{
+    application::ports::lake::LakeRepository,
+    domain::{
+        data_schema::RelationSchema,
+        lake::{LakeProducer, LakeProducerType, LakeTableName, LakeTableStatus, LakeTable},
+    },
+};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct LakeTableRow {
@@ -17,19 +23,31 @@ pub(crate) struct LakeTableRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<LakeTableRow> for LakeTableRecord {
-    fn from(row: LakeTableRow) -> Self {
-        Self {
-            id: row.id,
-            workspace_id: row.workspace_id,
-            raw_file_id: row.raw_file_id,
-            source_table_name: row.source_table_name,
-            name: row.name,
-            row_count: row.row_count,
-            schema_json: row.schema_json,
-            status: row.status,
-            created_at: row.created_at,
-        }
+impl LakeTableRow {
+    pub fn to_domain(self, origin: Option<LakeProducer>) -> Result<LakeTable, String> {
+        let name = LakeTableName::new(&self.name)?;
+        let schema = RelationSchema::from_lake_schema(&self.name, self.row_count, &self.schema_json)?;
+        let status: LakeTableStatus = self.status.parse()?;
+        let origin = origin.unwrap_or_else(|| {
+            if let Some(raw_file_id) = self.raw_file_id {
+                LakeProducer::RawFile { raw_file_id }
+            } else {
+                LakeProducer::QueryExport {
+                    execution_id: Uuid::nil(),
+                    source_table_name: self.source_table_name.clone(),
+                }
+            }
+        });
+        Ok(LakeTable::new(
+            self.id,
+            self.workspace_id,
+            name,
+            schema,
+            origin,
+            self.row_count,
+            status,
+            self.created_at,
+        ))
     }
 }
 
@@ -44,16 +62,27 @@ pub(crate) struct LakeTableOriginRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<LakeTableOriginRow> for LakeTableOriginRecord {
-    fn from(row: LakeTableOriginRow) -> Self {
-        Self {
-            lake_table_id: row.lake_table_id,
-            producer_type: row.producer_type,
-            producer_id: row.producer_id,
-            producer_revision_id: row.producer_revision_id,
-            materialization_run_id: row.materialization_run_id,
-            source_relation: row.source_relation,
-            created_at: row.created_at,
+impl LakeTableOriginRow {
+    pub fn to_domain_producer(&self) -> Result<LakeProducer, String> {
+        let ptype: LakeProducerType = self.producer_type.parse()?;
+        match ptype {
+            LakeProducerType::RawFile => Ok(LakeProducer::RawFile {
+                raw_file_id: self.producer_id.unwrap_or_default(),
+            }),
+            LakeProducerType::Query => Ok(LakeProducer::QueryExport {
+                execution_id: self.producer_id.unwrap_or_default(),
+                source_table_name: self.source_relation.clone(),
+            }),
+            LakeProducerType::DbtModel => Ok(LakeProducer::DbtModel {
+                project_id: None,
+                model_id: self.producer_id,
+                revision_id: self.producer_revision_id,
+                materialization_run_id: self.materialization_run_id,
+                source_relation: self.source_relation.clone(),
+            }),
+            LakeProducerType::Dataset => Ok(LakeProducer::RawFile {
+                raw_file_id: self.producer_id.unwrap_or_default(),
+            }),
         }
     }
 }
@@ -71,7 +100,7 @@ impl PostgresLakeRepository {
 
 #[async_trait::async_trait]
 impl LakeRepository for PostgresLakeRepository {
-    async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTableRecord>, String> {
+    async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, String> {
         let rows = sqlx::query_as::<_, LakeTableRow>(
             "SELECT * FROM lake_tables WHERE workspace_id = $1 ORDER BY name",
         )
@@ -80,14 +109,14 @@ impl LakeRepository for PostgresLakeRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(|r| r.to_domain(None)).collect()
     }
 
     async fn find_lake_table(
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableRecord>, String> {
+    ) -> Result<Option<LakeTable>, String> {
         let row = sqlx::query_as::<_, LakeTableRow>(
             "SELECT * FROM lake_tables WHERE id = $1 AND workspace_id = $2",
         )
@@ -97,54 +126,84 @@ impl LakeRepository for PostgresLakeRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
+        row.map(|r| r.to_domain(None)).transpose()
     }
 
     async fn find_lake_table_origin(
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableOriginRecord>, String> {
-        let row = sqlx::query_as::<_, LakeTableOriginRow>(
-            "SELECT o.* FROM lake_table_origins o JOIN lake_tables lt ON lt.id=o.lake_table_id WHERE lt.workspace_id=$1 AND o.lake_table_id=$2",
+    ) -> Result<Option<LakeProducer>, String> {
+        let origin_row = sqlx::query_as::<_, LakeTableOriginRow>(
+            "SELECT o.* FROM lake_table_origins o INNER JOIN lake_tables t ON t.id = o.lake_table_id WHERE o.lake_table_id = $1 AND t.workspace_id = $2",
         )
-        .bind(workspace_id)
         .bind(table_id)
+        .bind(workspace_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
-    }
-
-    async fn verify_lake_tables_exist(
-        &self,
-        workspace_id: Uuid,
-        table_ids: &[Uuid],
-    ) -> Result<bool, String> {
-        if table_ids.is_empty() {
-            return Ok(true);
-        }
-        let found: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)",
-        )
-        .bind(workspace_id)
-        .bind(table_ids)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        Ok(found == table_ids.len() as i64)
+        origin_row.map(|r| r.to_domain_producer()).transpose()
     }
 
     async fn lake_table_name_exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String> {
-        sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM lake_tables WHERE workspace_id = $1 AND name = $2)",
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(1) FROM lake_tables WHERE workspace_id = $1 AND name = $2",
         )
         .bind(workspace_id)
         .bind(name)
         .fetch_one(&self.pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+        Ok(count > 0)
+    }
+
+    async fn cleanup_query_table(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+        table_name: &str,
+    ) -> Result<(), String> {
+        let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
+
+        let table_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM lake_tables WHERE workspace_id = $1 AND name = $2",
+        )
+        .bind(workspace_id)
+        .bind(table_name)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if let Some(id) = table_id {
+            sqlx::query("DELETE FROM lake_table_origins WHERE lake_table_id = $1")
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|e| e.to_string())?;
+
+            sqlx::query("DELETE FROM lake_tables WHERE id = $1")
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+
+        sqlx::query("DELETE FROM raw_files WHERE raw_asset_id = $1")
+            .bind(asset_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        sqlx::query("DELETE FROM raw_assets WHERE id = $1")
+            .bind(asset_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        transaction.commit().await.map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     async fn create_lake_table_from_query_parquet(
@@ -159,7 +218,7 @@ impl LakeRepository for PostgresLakeRepository {
         source_table_name: Option<String>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
         sqlx::query(
             "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'QUERY', $5, $6)"
@@ -191,9 +250,9 @@ impl LakeRepository for PostgresLakeRepository {
         .bind(workspace_id)
         .bind(file_id)
         .bind(source_table_name)
-        .bind(table_name)
+        .bind(&table_name)
         .bind(row_count)
-        .bind(schema_json)
+        .bind(&schema_json)
         .fetch_one(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
@@ -218,7 +277,11 @@ impl LakeRepository for PostgresLakeRepository {
         .map_err(|e| e.to_string())?;
 
         transaction.commit().await.map_err(|e| e.to_string())?;
-        Ok(lake_table_row.into())
+        let origin = LakeProducer::QueryExport {
+            execution_id,
+            source_table_name: lake_table_row.source_table_name.clone(),
+        };
+        lake_table_row.to_domain(Some(origin))
     }
 
     async fn register_raw_file_table(
@@ -229,7 +292,7 @@ impl LakeRepository for PostgresLakeRepository {
         source_table_name: Option<&str>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let table_row: Option<LakeTableRow> = sqlx::query_as(
             "INSERT INTO lake_tables (workspace_id,raw_file_id,source_table_name,name,row_count,schema_json) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (workspace_id,name) DO UPDATE SET row_count=EXCLUDED.row_count, schema_json=EXCLUDED.schema_json, source_table_name=EXCLUDED.source_table_name WHERE lake_tables.raw_file_id=EXCLUDED.raw_file_id RETURNING *",
@@ -239,7 +302,7 @@ impl LakeRepository for PostgresLakeRepository {
         .bind(source_table_name)
         .bind(name)
         .bind(row_count)
-        .bind(schema_json)
+        .bind(&schema_json)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
@@ -258,43 +321,30 @@ impl LakeRepository for PostgresLakeRepository {
         } else {
             "CREATED"
         };
-        sqlx::query("INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,source_relation) VALUES ($1,'RAW_FILE',$2,$3) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='RAW_FILE',producer_id=EXCLUDED.producer_id,producer_revision_id=NULL,materialization_run_id=NULL,source_relation=EXCLUDED.source_relation")
-            .bind(table_row.id)
-            .bind(raw_file_id)
-            .bind(source_table_name)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::query("INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,$3,'RAW_FILE',$4)")
-            .bind(workspace_id)
-            .bind(table_row.id)
-            .bind(change_type)
-            .bind(raw_file_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        tx.commit().await.map_err(|e| e.to_string())?;
-        Ok(table_row.into())
-    }
 
-    async fn cleanup_query_table(
-        &self,
-        workspace_id: Uuid,
-        asset_id: Uuid,
-        table_name: &str,
-    ) -> Result<(), String> {
-        let _ = sqlx::query("DELETE FROM lake_tables WHERE workspace_id=$1 AND name=$2")
-            .bind(workspace_id)
-            .bind(table_name)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        let _ = sqlx::query("DELETE FROM raw_assets WHERE id=$1")
-            .bind(asset_id)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        sqlx::query(
+            "INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,source_relation) VALUES ($1,'RAW_FILE',$2,$3) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='RAW_FILE',producer_id=EXCLUDED.producer_id,producer_revision_id=NULL,materialization_run_id=NULL,source_relation=EXCLUDED.source_relation",
+        )
+        .bind(table_row.id)
+        .bind(raw_file_id)
+        .bind(source_table_name)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,$3,'RAW_FILE',$4)",
+        )
+        .bind(workspace_id)
+        .bind(table_row.id)
+        .bind(change_type)
+        .bind(raw_file_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
+        let origin = LakeProducer::RawFile { raw_file_id };
+        table_row.to_domain(Some(origin))
     }
 
     async fn delete_lake_table(
@@ -302,46 +352,62 @@ impl LakeRepository for PostgresLakeRepository {
         workspace_id: Uuid,
         table_id: Uuid,
     ) -> Result<Result<(), String>, String> {
-        let is_referenced = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM dataset_tables dt JOIN datasets d ON d.id=dt.dataset_id WHERE d.workspace_id=$1 AND dt.lake_table_id=$2)"
-        )
-        .bind(workspace_id)
-        .bind(table_id)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        if is_referenced {
-            return Ok(Err("Lake table is used by a dataset".to_string()));
-        }
-
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-        let origin: Option<(String, Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT producer_type,producer_id,producer_revision_id,materialization_run_id FROM lake_table_origins WHERE lake_table_id=$1",
+
+        let table_row = sqlx::query_as::<_, LakeTableRow>(
+            "SELECT * FROM lake_tables WHERE id = $1 AND workspace_id = $2",
         )
         .bind(table_id)
+        .bind(workspace_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-        sqlx::query("DELETE FROM lake_tables WHERE id = $1 AND workspace_id=$2")
+
+        let table_row = match table_row {
+            Some(row) => row,
+            None => return Ok(Err("Lake table not found".to_string())),
+        };
+
+        let dataset_memberships: Vec<String> = sqlx::query_scalar(
+            "SELECT d.name FROM datasets d INNER JOIN dataset_tables dt ON dt.dataset_id = d.id WHERE dt.lake_table_id = $1 AND d.workspace_id = $2",
+        )
+        .bind(table_id)
+        .bind(workspace_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if !dataset_memberships.is_empty() {
+            let msg = format!(
+                "Cannot delete lake table '{}' because it is referenced by dataset(s): {}",
+                table_row.name,
+                dataset_memberships.join(", ")
+            );
+            return Ok(Err(msg));
+        }
+
+        sqlx::query("DELETE FROM lake_table_origins WHERE lake_table_id = $1")
+            .bind(table_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        sqlx::query("DELETE FROM lake_tables WHERE id = $1 AND workspace_id = $2")
             .bind(table_id)
             .bind(workspace_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        let (producer_type, producer_id, producer_revision_id, materialization_run_id) =
-            origin.unwrap_or_else(|| ("UNKNOWN".to_string(), None, None, None));
-        sqlx::query("INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id,producer_revision_id,materialization_run_id) VALUES ($1,NULL,'DELETED',$2,$3,$4,$5)")
-            .bind(workspace_id)
-            .bind(producer_type)
-            .bind(producer_id)
-            .bind(producer_revision_id)
-            .bind(materialization_run_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        tx.commit().await.map_err(|e| e.to_string())?;
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,'DELETED','DATASET',NULL)",
+        )
+        .bind(workspace_id)
+        .bind(table_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
 
+        tx.commit().await.map_err(|e| e.to_string())?;
         Ok(Ok(()))
     }
 
@@ -350,14 +416,33 @@ impl LakeRepository for PostgresLakeRepository {
         workspace_id: Uuid,
         execution_id: Uuid,
     ) -> Result<Option<(String, String, String, Option<Uuid>)>, String> {
-        sqlx::query_as(
-            "SELECT sql_text,status,purpose,environment_id FROM query_executions WHERE id = $1 AND workspace_id = $2"
+        let row: Option<(String, String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT status, export_path, source_table_name, target_table_id FROM query_executions WHERE id = $1 AND workspace_id = $2",
         )
         .bind(execution_id)
         .bind(workspace_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+        Ok(row)
+    }
+
+    async fn verify_lake_tables_exist(
+        &self,
+        workspace_id: Uuid,
+        table_ids: &[Uuid],
+    ) -> Result<bool, String> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(1) FROM lake_tables WHERE workspace_id = $1 AND id = ANY($2)",
+        )
+        .bind(workspace_id)
+        .bind(table_ids)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(count == table_ids.len() as i64)
     }
 
     async fn register_dbt_materialization(
@@ -370,16 +455,23 @@ impl LakeRepository for PostgresLakeRepository {
         source_relation: &str,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let table_row: LakeTableRow = sqlx::query_as("INSERT INTO lake_tables (workspace_id,raw_file_id,source_table_name,name,row_count,schema_json) VALUES ($1,NULL,$2,$3,$4,$5) ON CONFLICT (workspace_id,name) DO UPDATE SET raw_file_id=NULL,source_table_name=EXCLUDED.source_table_name,row_count=EXCLUDED.row_count,schema_json=EXCLUDED.schema_json,status='READY' RETURNING *")
-            .bind(workspace_id).bind(source_relation).bind(name).bind(row_count).bind(schema_json).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
+            .bind(workspace_id).bind(source_relation).bind(name).bind(row_count).bind(&schema_json).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
         sqlx::query("INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,producer_revision_id,materialization_run_id,source_relation) VALUES ($1,'DBT_MODEL',$2,$3,$4,$5) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='DBT_MODEL',producer_id=EXCLUDED.producer_id,producer_revision_id=EXCLUDED.producer_revision_id,materialization_run_id=EXCLUDED.materialization_run_id,source_relation=EXCLUDED.source_relation")
             .bind(table_row.id).bind(model_id).bind(revision_id).bind(run_id).bind(source_relation).execute(&mut *tx).await.map_err(|e| e.to_string())?;
         sqlx::query("INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id,producer_revision_id,materialization_run_id) VALUES ($1,$2,'MATERIALIZED','DBT_MODEL',$3,$4,$5)")
             .bind(workspace_id).bind(table_row.id).bind(model_id).bind(revision_id).bind(run_id).execute(&mut *tx).await.map_err(|e| e.to_string())?;
         tx.commit().await.map_err(|e| e.to_string())?;
-        Ok(table_row.into())
+        let origin = LakeProducer::DbtModel {
+            project_id: None,
+            model_id: Some(model_id),
+            revision_id: Some(revision_id),
+            materialization_run_id: Some(run_id),
+            source_relation: Some(source_relation.to_string()),
+        };
+        table_row.to_domain(Some(origin))
     }
 }
 
@@ -388,7 +480,8 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{LakeTableOriginRecord, LakeTableOriginRow, LakeTableRecord, LakeTableRow};
+    use super::{LakeTableOriginRow, LakeTableRow};
+    use crate::domain::lake::LakeProducerType;
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {
@@ -408,9 +501,9 @@ mod tests {
             created_at: now,
         };
 
-        let table: LakeTableRecord = table_row.into();
+        let table = table_row.to_domain(None).unwrap();
         assert_eq!(table.id, id);
-        assert_eq!(table.name, "customers");
+        assert_eq!(table.name.as_str(), "customers");
         assert_eq!(table.row_count, 100);
 
         let origin_row = LakeTableOriginRow {
@@ -423,8 +516,7 @@ mod tests {
             created_at: now,
         };
 
-        let origin: LakeTableOriginRecord = origin_row.into();
-        assert_eq!(origin.lake_table_id, id);
-        assert_eq!(origin.producer_type, "DBT_MODEL");
+        let origin = origin_row.to_domain_producer().unwrap();
+        assert_eq!(origin.producer_type(), LakeProducerType::DbtModel);
     }
 }

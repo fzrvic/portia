@@ -50,7 +50,7 @@ impl McpServer {
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Lake table not found"))?;
-        if !p.confirm || item.name != p.expected_name {
+        if !p.confirm || item.name.as_str() != p.expected_name {
             return Err(invalid(
                 "confirm must be true and expected_name must exactly match",
             ));
@@ -122,19 +122,20 @@ impl McpServer {
             .map_err(invalid)?;
 
         let reconciliation_job = if let Some(mut dataset) = target_dataset {
-            dataset.table_ids.push(lake_table.id);
+            dataset.attach_table(lake_table.id);
             let dataset_service = crate::application::DatasetApplicationService::with_launcher(
                 self.state.dataset_repo.clone(),
                 self.state.lake_repo.clone(),
                 self.state.dataset_job_repo.clone(),
                 Arc::new(self.state.temporal.clone()),
             );
+            let table_ids = dataset.table_ids_vec();
             match dataset_service
                 .update_dataset(
                     p.workspace_id,
                     dataset.id,
                     dataset.description,
-                    dataset.table_ids,
+                    table_ids,
                 )
                 .await
             {

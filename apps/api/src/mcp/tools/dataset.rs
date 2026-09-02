@@ -57,7 +57,7 @@ impl McpServer {
             .await
             .map_err(mcp_error)?
             .ok_or_else(|| invalid("Dataset not found"))?;
-        if !p.confirm || dataset.name != p.expected_name {
+        if !p.confirm || dataset.name.as_str() != p.expected_name {
             return Err(invalid(
                 "confirm must be true and expected_name must exactly match",
             ));

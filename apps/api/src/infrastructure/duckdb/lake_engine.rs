@@ -1,9 +1,10 @@
 use std::path::Path;
 use uuid::Uuid;
 
-use crate::application::ports::{lake::LakeCatalogManager, raw::RawFileRecord};
+use crate::application::ports::lake::LakeCatalogManager;
 use crate::domain::environments::ProviderType;
 use crate::domain::lake::{ImportedLakeTable, LakeTableName};
+use crate::domain::raw_assets::RawFile;
 use crate::infrastructure::duckdb::lake::{EnvironmentDatabase, LakeCatalog};
 
 #[derive(Default, Clone)]
@@ -58,7 +59,7 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     async fn import_parquet_file(
         &self,
         workspace_id: Uuid,
-        raw_file: &RawFileRecord,
+        raw_file: &RawFile,
         table_name: &LakeTableName,
     ) -> Result<ImportedLakeTable, String> {
         let file = raw_file.clone();
@@ -79,7 +80,7 @@ impl LakeCatalogManager for DuckDbLakeCatalogEngine {
     async fn import_file(
         &self,
         workspace_id: Uuid,
-        raw_file: &RawFileRecord,
+        raw_file: &RawFile,
         requested_table_name: &LakeTableName,
     ) -> Result<Vec<ImportedLakeTable>, String> {
         let file = raw_file.clone();

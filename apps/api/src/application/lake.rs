@@ -1,12 +1,15 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::application::ports::{
-    lake::{
-        LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
-        LakeTableOriginRecord, LakeTableRecord, LakeWorkflowLauncher,
+use crate::{
+    application::ports::{
+        lake::{
+            LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
+            LakeWorkflowLauncher,
+        },
+        raw::{RawRepository, RawStorageManager},
     },
-    raw::{RawRepository, RawStorageManager},
+    domain::lake::{LakeProducer, LakeTable},
 };
 
 #[derive(Clone)]
@@ -49,7 +52,7 @@ impl LakeApplicationService {
         }
     }
 
-    pub async fn list_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTableRecord>, String> {
+    pub async fn list_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, String> {
         self.lake_repo.list_lake_tables(workspace_id).await
     }
 
@@ -57,7 +60,7 @@ impl LakeApplicationService {
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableRecord>, String> {
+    ) -> Result<Option<LakeTable>, String> {
         self.lake_repo.find_lake_table(workspace_id, table_id).await
     }
 
@@ -65,7 +68,7 @@ impl LakeApplicationService {
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         self.lake_repo
             .find_lake_table(workspace_id, table_id)
             .await?
@@ -76,7 +79,7 @@ impl LakeApplicationService {
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableOriginRecord>, String> {
+    ) -> Result<Option<LakeProducer>, String> {
         self.lake_repo
             .find_lake_table_origin(workspace_id, table_id)
             .await
@@ -120,7 +123,7 @@ impl LakeApplicationService {
                 catalog
                     .drop_table(
                         workspace_id,
-                        &crate::domain::lake::LakeTableName::new(&table.name)?,
+                        &table.name,
                     )
                     .await?;
             }
@@ -160,7 +163,7 @@ impl LakeApplicationService {
 
         let mut table_names = std::collections::HashMap::new();
         for file in files {
-            let default_name = std::path::Path::new(&file.relative_path)
+            let default_name = std::path::Path::new(&file.original_file_name)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("table")
@@ -195,7 +198,7 @@ impl LakeApplicationService {
         execution_id: Uuid,
         provider_type: String,
         db_path: String,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         let catalog = self
             .catalog_manager
             .as_ref()
@@ -247,7 +250,7 @@ impl LakeApplicationService {
         source_table_name: Option<String>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         self.lake_repo
             .create_lake_table_from_query_parquet(
                 workspace_id,
@@ -272,7 +275,7 @@ impl LakeApplicationService {
         source_table_name: Option<&str>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         self.lake_repo
             .register_raw_file_table(
                 workspace_id,
@@ -292,11 +295,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::LakeApplicationService;
-    use crate::application::ports::lake::{LakeRepository, LakeTableOriginRecord, LakeTableRecord};
+    use crate::{
+        application::ports::lake::LakeRepository,
+        domain::{
+            data_schema::RelationSchema,
+            lake::{LakeProducer, LakeTableName, LakeTableStatus, LakeTable},
+        },
+    };
 
     #[derive(Default)]
     struct MockLakeRepository {
-        tables: Mutex<Vec<LakeTableRecord>>,
+        tables: Mutex<Vec<LakeTable>>,
     }
 
     #[async_trait::async_trait]
@@ -304,7 +313,7 @@ mod tests {
         async fn list_lake_tables(
             &self,
             workspace_id: Uuid,
-        ) -> Result<Vec<LakeTableRecord>, String> {
+        ) -> Result<Vec<LakeTable>, String> {
             Ok(self
                 .tables
                 .lock()
@@ -319,7 +328,7 @@ mod tests {
             &self,
             workspace_id: Uuid,
             table_id: Uuid,
-        ) -> Result<Option<LakeTableRecord>, String> {
+        ) -> Result<Option<LakeTable>, String> {
             Ok(self
                 .tables
                 .lock()
@@ -333,7 +342,7 @@ mod tests {
             &self,
             _workspace_id: Uuid,
             _table_id: Uuid,
-        ) -> Result<Option<LakeTableOriginRecord>, String> {
+        ) -> Result<Option<LakeProducer>, String> {
             Ok(None)
         }
 
@@ -347,33 +356,38 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|t| t.workspace_id == workspace_id && t.name == name))
+                .any(|t| t.workspace_id == workspace_id && t.name.as_str() == name))
         }
 
         async fn create_lake_table_from_query_parquet(
             &self,
             workspace_id: Uuid,
             _asset_id: Uuid,
-            file_id: Uuid,
+            _file_id: Uuid,
             table_name: String,
             _parquet_path_str: String,
-            _execution_id: Uuid,
+            execution_id: Uuid,
             _file_size: i64,
             source_table_name: Option<String>,
             row_count: i64,
             schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
-            let table = LakeTableRecord {
-                id: Uuid::new_v4(),
-                workspace_id,
-                raw_file_id: Some(file_id),
+        ) -> Result<LakeTable, String> {
+            let name = LakeTableName::new(&table_name)?;
+            let schema = RelationSchema::from_lake_schema(&table_name, row_count, &schema_json)?;
+            let origin = LakeProducer::QueryExport {
+                execution_id,
                 source_table_name,
-                name: table_name,
-                row_count,
-                schema_json,
-                status: "ACTIVE".to_string(),
-                created_at: chrono::Utc::now(),
             };
+            let table = LakeTable::new(
+                Uuid::new_v4(),
+                workspace_id,
+                name,
+                schema,
+                origin,
+                row_count,
+                LakeTableStatus::Active,
+                chrono::Utc::now(),
+            );
             self.tables.lock().unwrap().push(table.clone());
             Ok(table)
         }
@@ -383,21 +397,23 @@ mod tests {
             workspace_id: Uuid,
             raw_file_id: Uuid,
             name: &str,
-            source_table_name: Option<&str>,
+            _source_table_name: Option<&str>,
             row_count: i64,
             schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
-            let table = LakeTableRecord {
-                id: Uuid::new_v4(),
+        ) -> Result<LakeTable, String> {
+            let tname = LakeTableName::new(name)?;
+            let schema = RelationSchema::from_lake_schema(name, row_count, &schema_json)?;
+            let origin = LakeProducer::RawFile { raw_file_id };
+            let table = LakeTable::new(
+                Uuid::new_v4(),
                 workspace_id,
-                raw_file_id: Some(raw_file_id),
-                source_table_name: source_table_name.map(String::from),
-                name: name.to_string(),
+                tname,
+                schema,
+                origin,
                 row_count,
-                schema_json,
-                status: "ACTIVE".to_string(),
-                created_at: chrono::Utc::now(),
-            };
+                LakeTableStatus::Active,
+                chrono::Utc::now(),
+            );
             self.tables.lock().unwrap().push(table.clone());
             Ok(table)
         }
@@ -449,7 +465,7 @@ mod tests {
             _source_relation: &str,
             _row_count: i64,
             _schema_json: serde_json::Value,
-        ) -> Result<LakeTableRecord, String> {
+        ) -> Result<LakeTable, String> {
             Err("not implemented in mock".to_string())
         }
     }
@@ -476,7 +492,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(table.name, "monthly_revenue");
+        assert_eq!(table.name.as_str(), "monthly_revenue");
         assert!(service
             .table_name_exists(workspace_id, "monthly_revenue")
             .await
@@ -484,7 +500,7 @@ mod tests {
 
         let found = service.find_table(workspace_id, table.id).await.unwrap();
         assert!(found.is_some());
-        assert_eq!(found.unwrap().name, "monthly_revenue");
+        assert_eq!(found.unwrap().name.as_str(), "monthly_revenue");
 
         let deleted = service.delete_table(workspace_id, table.id).await.unwrap();
         assert!(deleted.is_ok());
@@ -520,7 +536,7 @@ mod tests {
         async fn import_parquet_file(
             &self,
             _workspace_id: Uuid,
-            _raw_file: &crate::application::ports::raw::RawFileRecord,
+            _raw_file: &crate::domain::raw_assets::RawFile,
             _table_name: &crate::domain::lake::LakeTableName,
         ) -> Result<crate::domain::lake::ImportedLakeTable, String> {
             crate::domain::lake::ImportedLakeTable::new(
@@ -534,7 +550,7 @@ mod tests {
         async fn import_file(
             &self,
             _workspace_id: Uuid,
-            _raw_file: &crate::application::ports::raw::RawFileRecord,
+            _raw_file: &crate::domain::raw_assets::RawFile,
             _requested_table_name: &crate::domain::lake::LakeTableName,
         ) -> Result<Vec<crate::domain::lake::ImportedLakeTable>, String> {
             Ok(vec![crate::domain::lake::ImportedLakeTable::new(

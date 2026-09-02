@@ -4,104 +4,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::domain::{
-    data_schema::RelationSchema,
-    lake::{ImportedLakeTable, LakeProducer, LakeProducerType, LakeTableName, LakeTableStatus, LakeTable},
+use crate::domain::lake::{
+    ImportedLakeTable, LakeProducer, LakeTableName, LakeTable,
 };
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LakeTableRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub raw_file_id: Option<Uuid>,
-    pub source_table_name: Option<String>,
-    pub name: String,
-    pub row_count: i64,
-    pub schema_json: serde_json::Value,
-    pub status: String,
-    pub created_at: DateTime<Utc>,
-}
-
-impl LakeTableRecord {
-    /// Convert this record into a rich domain LakeTable aggregate root.
-    pub fn to_domain(&self, origin: LakeProducer) -> Result<LakeTable, String> {
-        let name = LakeTableName::new(&self.name)?;
-        let schema = RelationSchema::from_lake_schema(&self.name, self.row_count, &self.schema_json)?;
-        let status: LakeTableStatus = self.status.parse()?;
-        Ok(LakeTable::new(
-            self.id,
-            self.workspace_id,
-            name,
-            schema,
-            origin,
-            self.row_count,
-            status,
-            self.created_at,
-        ))
-    }
-}
-
-impl From<&LakeTable> for LakeTableRecord {
-    fn from(table: &LakeTable) -> Self {
-        Self {
-            id: table.id,
-            workspace_id: table.workspace_id,
-            raw_file_id: match &table.origin {
-                LakeProducer::RawFile { raw_file_id } => Some(*raw_file_id),
-                _ => None,
-            },
-            source_table_name: table.origin.source_relation().map(|s| s.to_string()),
-            name: table.name.as_str().to_string(),
-            row_count: table.row_count,
-            schema_json: table.schema_json(),
-            status: table.status.to_string(),
-            created_at: table.created_at,
-        }
-    }
-}
-
-impl From<LakeTable> for LakeTableRecord {
-    fn from(table: LakeTable) -> Self {
-        (&table).into()
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LakeTableOriginRecord {
-    pub lake_table_id: Uuid,
-    pub producer_type: String,
-    pub producer_id: Option<Uuid>,
-    pub producer_revision_id: Option<Uuid>,
-    pub materialization_run_id: Option<Uuid>,
-    pub source_relation: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
-impl LakeTableOriginRecord {
-    /// Convert this origin record into a rich domain LakeProducer enum.
-    pub fn to_domain_producer(&self) -> Result<LakeProducer, String> {
-        let ptype: LakeProducerType = self.producer_type.parse()?;
-        match ptype {
-            LakeProducerType::RawFile => Ok(LakeProducer::RawFile {
-                raw_file_id: self.producer_id.unwrap_or_default(),
-            }),
-            LakeProducerType::Query => Ok(LakeProducer::QueryExport {
-                execution_id: self.producer_id.unwrap_or_default(),
-                source_table_name: self.source_relation.clone(),
-            }),
-            LakeProducerType::DbtModel => Ok(LakeProducer::DbtModel {
-                project_id: None,
-                model_id: self.producer_id,
-                revision_id: self.producer_revision_id,
-                materialization_run_id: self.materialization_run_id,
-                source_relation: self.source_relation.clone(),
-            }),
-            LakeProducerType::Dataset => Ok(LakeProducer::RawFile {
-                raw_file_id: self.producer_id.unwrap_or_default(),
-            }),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LakeImportJobRecord {
@@ -121,17 +26,17 @@ pub struct LakeImportJobRecord {
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait LakeRepository: Send + Sync {
-    async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTableRecord>, String>;
+    async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, String>;
     async fn find_lake_table(
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableRecord>, String>;
+    ) -> Result<Option<LakeTable>, String>;
     async fn find_lake_table_origin(
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
-    ) -> Result<Option<LakeTableOriginRecord>, String>;
+    ) -> Result<Option<LakeProducer>, String>;
     async fn lake_table_name_exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String>;
     async fn create_lake_table_from_query_parquet(
         &self,
@@ -145,7 +50,7 @@ pub trait LakeRepository: Send + Sync {
         source_table_name: Option<String>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String>;
+    ) -> Result<LakeTable, String>;
     async fn register_raw_file_table(
         &self,
         workspace_id: Uuid,
@@ -154,7 +59,7 @@ pub trait LakeRepository: Send + Sync {
         source_table_name: Option<&str>,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String>;
+    ) -> Result<LakeTable, String>;
     async fn cleanup_query_table(
         &self,
         workspace_id: Uuid,
@@ -186,7 +91,7 @@ pub trait LakeRepository: Send + Sync {
         source_relation: &str,
         row_count: i64,
         schema_json: serde_json::Value,
-    ) -> Result<LakeTableRecord, String>;
+    ) -> Result<LakeTable, String>;
 }
 
 #[async_trait::async_trait]
@@ -258,13 +163,13 @@ pub trait LakeCatalogManager: Send + Sync {
     async fn import_parquet_file(
         &self,
         workspace_id: Uuid,
-        raw_file: &crate::application::ports::raw::RawFileRecord,
+        raw_file: &crate::domain::raw_assets::RawFile,
         table_name: &LakeTableName,
     ) -> Result<ImportedLakeTable, String>;
     async fn import_file(
         &self,
         workspace_id: Uuid,
-        raw_file: &crate::application::ports::raw::RawFileRecord,
+        raw_file: &crate::domain::raw_assets::RawFile,
         requested_table_name: &LakeTableName,
     ) -> Result<Vec<ImportedLakeTable>, String>;
     async fn import_dbt_relation(

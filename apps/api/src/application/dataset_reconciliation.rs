@@ -248,17 +248,17 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::application::{
-        ports::{
+    use crate::{
+        application::ports::{
             dataset::{
-                DatasetReconciliationJobRecord, DatasetRecord, MockDatasetJobRepository,
+                DatasetReconciliationJobRecord, MockDatasetJobRepository,
                 MockDatasetRepository,
             },
             lake::MockLakeRepository,
             task::{TaskContext, UncancellableTask},
             workload_limiter::{WorkloadClass, WorkloadLimiter, WorkloadPermit},
         },
-        workload_limiter::LimitedWorkloadService,
+        domain::datasets::{Dataset, DatasetName},
     };
 
     use super::DatasetReconciliationService;
@@ -329,16 +329,17 @@ mod tests {
         let mut datasets = MockDatasetRepository::new();
         datasets
             .expect_create()
-            .returning(move |_, _, name, description, tables| {
+            .returning(move |id, ws, name, description, tables| {
                 Box::pin(async move {
-                    Ok(DatasetRecord {
-                        id: dataset_id,
-                        workspace_id,
-                        name,
+                    let dname = DatasetName::new(&name).unwrap();
+                    Ok(Dataset::new(
+                        id,
+                        ws,
+                        dname,
                         description,
-                        table_ids: tables,
-                        created_at: Utc::now(),
-                    })
+                        tables,
+                        Utc::now(),
+                    ))
                 })
             });
         let result = service(jobs, datasets, lake)
@@ -435,16 +436,17 @@ mod tests {
         let mut datasets = MockDatasetRepository::new();
         datasets
             .expect_update()
-            .returning(move |_, _, description, tables| {
+            .returning(move |ws, ds_id, description, tables| {
                 Box::pin(async move {
-                    Ok(DatasetRecord {
-                        id: dataset_id,
-                        workspace_id,
-                        name: "orders".into(),
+                    let dname = DatasetName::new("orders").unwrap();
+                    Ok(Dataset::new(
+                        ds_id,
+                        ws,
+                        dname,
                         description,
-                        table_ids: tables,
-                        created_at: Utc::now(),
-                    })
+                        tables,
+                        Utc::now(),
+                    ))
                 })
             });
         service(jobs, datasets, lake)
@@ -527,14 +529,15 @@ mod tests {
         let mut datasets = MockDatasetRepository::new();
         datasets.expect_create().returning(move |id, ws, name, desc, tables| {
             Box::pin(async move {
-                Ok(DatasetRecord {
+                let dname = DatasetName::new(&name).unwrap();
+                Ok(Dataset::new(
                     id,
-                    workspace_id: ws,
-                    name,
-                    description: desc,
-                    table_ids: tables,
-                    created_at: Utc::now(),
-                })
+                    ws,
+                    dname,
+                    desc,
+                    tables,
+                    Utc::now(),
+                ))
             })
         });
 

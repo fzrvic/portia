@@ -9,7 +9,7 @@ use crate::domain::raw_assets::{
 };
 
 /// RawAsset aggregate root.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RawAsset {
     pub id: Uuid,
     pub workspace_id: Uuid,
@@ -20,6 +20,25 @@ pub struct RawAsset {
     pub provider: ImportProvider,
     pub files: Vec<RawFile>,
     pub created_at: DateTime<Utc>,
+}
+
+impl Serialize for RawAsset {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("RawAsset", 8)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("workspace_id", &self.workspace_id)?;
+        state.serialize_field("name", self.original_file_name.as_str())?;
+        state.serialize_field("description", &None::<String>)?;
+        state.serialize_field("source_type", self.provider.provider_type_name())?;
+        state.serialize_field("original_path", &self.storage_path)?;
+        state.serialize_field("metadata", &self.provider.metadata())?;
+        state.serialize_field("created_at", &self.created_at)?;
+        state.end()
+    }
 }
 
 impl RawAsset {

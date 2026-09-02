@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::domain::raw_assets::format::RawAssetFormat;
 
 /// RawFile entity representing a stored data file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RawFile {
     pub id: Uuid,
     pub asset_id: Uuid,
@@ -16,6 +16,23 @@ pub struct RawFile {
     pub file_size_bytes: i64,
     pub row_count: Option<i64>,
     pub created_at: DateTime<Utc>,
+}
+
+impl Serialize for RawFile {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("RawFile", 6)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("raw_asset_id", &self.asset_id)?;
+        state.serialize_field("relative_path", &self.original_file_name)?;
+        state.serialize_field("format", &self.format().map_or("CSV".to_string(), |f| f.to_string()))?;
+        state.serialize_field("size_bytes", &self.file_size_bytes)?;
+        state.serialize_field("created_at", &self.created_at)?;
+        state.end()
+    }
 }
 
 impl RawFile {

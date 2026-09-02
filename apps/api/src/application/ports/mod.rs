@@ -22,17 +22,15 @@ pub mod workspace;
 pub mod workspace_lake_refresh;
 
 pub use dataset::{
-    DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRecord, DatasetRepository,
+    DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRepository,
 };
 pub use environment::{CreateEnvironmentInput, DataEnvironmentRecord, EnvironmentRepository};
 pub use google_drive_job::{GoogleDriveImportJobRecord, GoogleDriveJobRepository};
-pub use lake::{
-    LakeImportJobRecord, LakeJobRepository, LakeRepository, LakeTableOriginRecord, LakeTableRecord,
-};
+pub use lake::{LakeImportJobRecord, LakeJobRepository, LakeRepository};
 pub use lake_change_outbox::{LakeChangeOutboxEvent, LakeChangeOutboxRepository};
 pub use object_store::ObjectStore;
 pub use query_execution::{QueryExecutionRecord, QueryExecutionRepository};
-pub use raw::{RawAssetRecord, RawFileRecord, RawRepository};
+pub use raw::RawRepository;
 pub use raw_job::{DatasetImportJobRecord, RawJobRepository};
 pub use task_dispatch::{
     DispatchStatus, WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository,

@@ -37,6 +37,26 @@ impl ImportProvider {
             }
         }
     }
+
+    pub fn metadata(&self) -> serde_json::Value {
+        match self {
+            Self::DirectUpload { .. } => serde_json::json!({}),
+            Self::Kaggle { dataset_ref, source_metadata, .. } => {
+                let mut meta = source_metadata.clone();
+                if let serde_json::Value::Object(ref mut map) = meta {
+                    map.insert("dataset_ref".to_string(), serde_json::Value::String(dataset_ref.clone()));
+                }
+                meta
+            }
+            Self::GoogleDrive { file_id, source_metadata, .. } => {
+                let mut meta = source_metadata.clone();
+                if let serde_json::Value::Object(ref mut map) = meta {
+                    map.insert("file_id".to_string(), serde_json::Value::String(file_id.clone()));
+                }
+                meta
+            }
+        }
+    }
 }
 
 /// Backward compatibility alias.

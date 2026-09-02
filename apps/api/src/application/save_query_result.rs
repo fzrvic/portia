@@ -3,12 +3,13 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::application::ports::{
-    lake::{LakeCatalogManager, LakeRepository, LakeTableRecord},
-    raw::{RawFileRecord, RawStorageManager},
+    lake::{LakeCatalogManager, LakeRepository},
+    raw::RawStorageManager,
 };
 use crate::domain::{
-    lake::LakeTableName,
+    lake::{LakeTable, LakeTableName},
     query_execution::{ExecutionStatus, QueryPurpose},
+    raw_assets::RawFile,
 };
 
 #[derive(Clone)]
@@ -38,7 +39,7 @@ impl SaveQueryResultToLake {
         execution_id: Uuid,
         provider_type: String,
         db_path: String,
-    ) -> Result<LakeTableRecord, String> {
+    ) -> Result<LakeTable, String> {
         let table_name = LakeTableName::new(&raw_name)?;
         if self
             .lake_repo
@@ -92,14 +93,15 @@ impl SaveQueryResultToLake {
                 return Err(error.to_string());
             }
         };
-        let raw_file = RawFileRecord {
-            id: file_id,
-            raw_asset_id: asset_id,
-            relative_path: parquet_filename,
-            format: "PARQUET".to_string(),
-            size_bytes: file_size,
-            created_at: chrono::Utc::now(),
-        };
+        let raw_file = RawFile::new(
+            file_id,
+            asset_id,
+            &parquet_filename,
+            &parquet_filename,
+            file_size,
+            None,
+            chrono::Utc::now(),
+        )?;
         let imported = match self
             .catalog
             .import_parquet_file(workspace_id, &raw_file, &table_name)
