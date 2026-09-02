@@ -36,6 +36,7 @@ pub struct EnvironmentLakeRefreshState {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait WorkspaceLakeRefreshRepository: Send + Sync {
     async fn active_for_workspace(
         &self,
@@ -74,6 +75,7 @@ pub trait WorkspaceLakeRefreshStarter: Send + Sync {
 
 /// Application port for reconciling, staging, and swapping environment databases.
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait LakeEnvironmentReconciler: Send + Sync {
     async fn reconcile_and_swap_environment(
         &self,
@@ -119,7 +121,9 @@ pub trait WorkspaceLockGuard: Send + Sync {
     async fn release(self: Box<Self>) -> Result<(), String>;
 }
 
+/// Application port for acquiring advisory lock during workspace lake refresh.
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait WorkspaceLockManager: Send + Sync {
     async fn acquire_workspace_lock(
         &self,

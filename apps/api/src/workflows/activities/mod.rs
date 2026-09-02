@@ -8,7 +8,6 @@ use super::{
     dataset_reconciliation::DatasetReconciliationOutput,
     google_drive_import::GoogleDriveImportOutput, kaggle_import::KaggleImportOutput,
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
-    workspace_lake_refresh::WorkspaceLakeRefreshInput,
 };
 use crate::application::dbt_materialization::{DbtRunRequest, DbtRunResult};
 
@@ -63,6 +62,14 @@ pub(super) fn activity_error(error: impl ToString) -> ActivityError {
     ActivityError::from(std::io::Error::other(error.to_string()))
 }
 
+pub use dataset_reconciliation::DatasetReconciliationActivityInput;
+pub use dbt_materialization::DbtMaterializationPrepareActivityInput;
+pub use google_drive_import::GoogleDriveImportActivityInput;
+pub use kaggle_import::KaggleImportActivityInput;
+pub use lake_ingestion::LakeIngestionActivityInput;
+pub use query_execution::QueryExecutionActivityInput;
+pub use workspace_lake_refresh::WorkspaceLakeRefreshActivityInput;
+
 /// Temporal requires one activity registration host. Keep its public methods
 /// stable while each bounded context owns its executable implementation.
 #[activities]
@@ -71,54 +78,54 @@ impl JobActivities {
     pub async fn run_kaggle_import(
         self: Arc<Self>,
         ctx: ActivityContext,
-        job_id: Uuid,
+        input: KaggleImportActivityInput,
     ) -> Result<KaggleImportOutput, ActivityError> {
-        kaggle_import::run(self, ctx, job_id).await
+        kaggle_import::run(self, ctx, input).await
     }
 
     #[activity]
     pub async fn run_google_drive_import(
         self: Arc<Self>,
         ctx: ActivityContext,
-        job_id: Uuid,
+        input: GoogleDriveImportActivityInput,
     ) -> Result<GoogleDriveImportOutput, ActivityError> {
-        google_drive_import::run(self, ctx, job_id).await
+        google_drive_import::run(self, ctx, input).await
     }
 
     #[activity]
     pub async fn run_lake_import(
         self: Arc<Self>,
         ctx: ActivityContext,
-        job_id: Uuid,
+        input: LakeIngestionActivityInput,
     ) -> Result<LakeIngestionOutput, ActivityError> {
-        lake_ingestion::run(self, ctx, job_id).await
+        lake_ingestion::run(self, ctx, input).await
     }
 
     #[activity]
     pub async fn run_dataset_reconciliation(
         self: Arc<Self>,
         ctx: ActivityContext,
-        job_id: Uuid,
+        input: DatasetReconciliationActivityInput,
     ) -> Result<DatasetReconciliationOutput, ActivityError> {
-        dataset_reconciliation::run(self, ctx, job_id).await
+        dataset_reconciliation::run(self, ctx, input).await
     }
 
     #[activity]
     pub async fn run_query_execution(
         self: Arc<Self>,
         ctx: ActivityContext,
-        execution_id: Uuid,
+        input: QueryExecutionActivityInput,
     ) -> Result<QueryExecutionOutput, ActivityError> {
-        query_execution::run(self, ctx, execution_id).await
+        query_execution::run(self, ctx, input).await
     }
 
     #[activity]
     pub async fn prepare_dbt_materialization(
         self: Arc<Self>,
         ctx: ActivityContext,
-        run_id: Uuid,
+        input: DbtMaterializationPrepareActivityInput,
     ) -> Result<DbtRunRequest, ActivityError> {
-        dbt_materialization::prepare(self, ctx, run_id).await
+        dbt_materialization::prepare(self, ctx, input).await
     }
 
     #[activity]
@@ -143,7 +150,7 @@ impl JobActivities {
     pub async fn run_workspace_lake_refresh(
         self: Arc<Self>,
         ctx: ActivityContext,
-        input: WorkspaceLakeRefreshInput,
+        input: WorkspaceLakeRefreshActivityInput,
     ) -> Result<(), ActivityError> {
         workspace_lake_refresh::run(self, ctx, input).await
     }

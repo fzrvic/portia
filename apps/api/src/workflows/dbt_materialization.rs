@@ -1,7 +1,11 @@
 use super::{
-    activities::JobActivities, dbt_materialization_activity_options, dbt_runner_activity_options,
+    activities::{DbtMaterializationPrepareActivityInput, JobActivities},
+    dbt_materialization_activity_options, dbt_runner_activity_options,
 };
-use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
+use crate::application::{
+    dbt_materialization::DbtMaterializationCommand,
+    ports::dbt_runner::{DbtRunRequest, DbtRunResult},
+};
 
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{activity_definitions, workflow, workflow_methods};
@@ -11,11 +15,33 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DbtMaterializationInput {
     pub run_id: Uuid,
+    #[serde(default)]
+    pub workspace_id: Option<Uuid>,
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub model_id: Option<Uuid>,
+    #[serde(default)]
+    pub revision_id: Option<Uuid>,
 }
+
+impl DbtMaterializationInput {
+    pub fn legacy(run_id: Uuid) -> Self {
+        Self {
+            run_id,
+            workspace_id: None,
+            project_id: None,
+            model_id: None,
+            revision_id: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DbtMaterializationOutput {
     pub run_id: Uuid,
 }
+
 #[workflow]
 #[derive(Default)]
 pub struct DbtMaterializationWorkflow;
@@ -40,10 +66,29 @@ impl DbtMaterializationWorkflow {
         ctx: &mut WorkflowContext<Self>,
         input: DbtMaterializationInput,
     ) -> WorkflowResult<DbtMaterializationOutput> {
+        let prepare_input = match (
+            input.workspace_id,
+            input.project_id,
+            input.model_id,
+            input.revision_id,
+        ) {
+            (Some(workspace_id), Some(project_id), Some(model_id), Some(revision_id)) => {
+                let cmd = DbtMaterializationCommand {
+                    run_id: input.run_id,
+                    workspace_id,
+                    project_id,
+                    model_id,
+                    revision_id,
+                };
+                DbtMaterializationPrepareActivityInput::Command(cmd)
+            }
+            _ => DbtMaterializationPrepareActivityInput::Legacy(input.run_id),
+        };
+
         let request = ctx
             .start_activity(
                 JobActivities::prepare_dbt_materialization,
-                input.run_id,
+                prepare_input,
                 dbt_materialization_activity_options(),
             )
             .await?;

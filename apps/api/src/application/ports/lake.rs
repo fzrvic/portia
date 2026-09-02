@@ -117,6 +117,7 @@ pub trait LakeRepository: Send + Sync {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait LakeJobRepository: Send + Sync {
     async fn create_lake_import_job(
         &self,
@@ -167,6 +168,7 @@ impl LakePromotionReceipt {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait LakeCatalogManager: Send + Sync {
     async fn drop_table(
         &self,

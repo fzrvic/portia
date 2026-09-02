@@ -1,4 +1,8 @@
-use super::{activities::JobActivities, job_activity_options};
+use super::{
+    activities::{JobActivities, QueryExecutionActivityInput},
+    job_activity_options,
+};
+use crate::application::query_execution_runner::QueryExecutionCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};
@@ -36,10 +40,18 @@ impl QueryExecutionWorkflow {
         ctx: &mut WorkflowContext<Self>,
         input: QueryExecutionInput,
     ) -> WorkflowResult<QueryExecutionOutput> {
+        let command = QueryExecutionCommand {
+            execution_id: input.execution_id,
+            workspace_id: input.workspace_id,
+            environment_provider: input.environment_provider,
+            environment_db_path: input.environment_db_path,
+            sql_text: input.sql_text,
+            purpose: input.purpose,
+        };
         Ok(ctx
             .start_activity(
                 JobActivities::run_query_execution,
-                input.execution_id,
+                QueryExecutionActivityInput::Command(command),
                 job_activity_options(10, 2),
             )
             .await?)

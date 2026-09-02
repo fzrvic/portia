@@ -381,7 +381,7 @@ async fn start_materialization(
     if let Err(error) = state
         .temporal
         .start_dbt_materialization(
-            crate::workflows::dbt_materialization::DbtMaterializationInput { run_id },
+            crate::workflows::dbt_materialization::DbtMaterializationInput::legacy(run_id),
         )
         .await
     {

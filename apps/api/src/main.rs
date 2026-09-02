@@ -85,6 +85,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.clone(),
         ),
     );
+    let workflow_dispatch_outbox_repo = Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::new(
+            pool.clone(),
+        ),
+    );
     let workspace_lake_refresh_repo = Arc::new(
         learnsql_api::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
             pool.clone(),
@@ -176,6 +181,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         dbt_project_store,
         dbt_materialization_repo,
         lake_change_outbox_repo,
+        workflow_dispatch_outbox_repo,
         workspace_lake_refresh_repo,
         workspace_cleaner,
         lake_catalog_manager,

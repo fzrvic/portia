@@ -128,6 +128,8 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecutionRecord, String> {
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+
         let row = sqlx::query_as::<_, QueryExecutionRow>(
             "INSERT INTO query_executions (workspace_id, environment_id, environment_provider, environment_db_path, sql_text, purpose, status)
              VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED') RETURNING *",
@@ -138,9 +140,41 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         .bind(db_path)
         .bind(sql)
         .bind(purpose)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+
+        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
+            id: Uuid::new_v4(),
+            task_kind: crate::application::durable_tasks::DurableTaskKind::QueryExecution,
+            task_id: row.id,
+            workspace_id,
+            workflow_id: crate::application::durable_tasks::DurableTaskKind::QueryExecution.format_workflow_id(row.id),
+            schema_version: 1,
+            command_payload: serde_json::json!({
+                "execution_id": row.id,
+                "workspace_id": workspace_id,
+                "environment_provider": provider,
+                "environment_db_path": db_path,
+                "sql_text": sql,
+                "purpose": purpose,
+            }),
+            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
+            attempt: 0,
+            next_attempt_at: Utc::now(),
+            leased_until: None,
+            error_message: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+
+        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
+            &mut tx,
+            &dispatch_envelope,
+        )
+        .await?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(row.into())
     }

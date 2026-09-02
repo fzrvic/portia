@@ -173,10 +173,10 @@ impl WorkspaceLakeRefreshStarter for TemporalClient {
 impl crate::application::ports::dataset::DatasetWorkflowLauncher for TemporalClient {
     async fn start_reconciliation(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
         self.start_dataset_reconciliation(
-            crate::workflows::dataset_reconciliation::DatasetReconciliationInput {
+            crate::workflows::dataset_reconciliation::DatasetReconciliationInput::legacy(
                 job_id,
                 workspace_id,
-            },
+            ),
         )
         .await
         .map(|_| ())
@@ -186,12 +186,75 @@ impl crate::application::ports::dataset::DatasetWorkflowLauncher for TemporalCli
 #[async_trait::async_trait]
 impl crate::application::ports::lake::LakeWorkflowLauncher for TemporalClient {
     async fn start_ingestion(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
-        self.start_lake_ingestion(crate::workflows::lake_ingestion::LakeIngestionInput {
+        self.start_lake_ingestion(crate::workflows::lake_ingestion::LakeIngestionInput::legacy(
             job_id,
             workspace_id,
-        })
+        ))
         .await
         .map(|_| ())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::task_dispatch::WorkflowLauncher for TemporalClient {
+    async fn launch_workflow(
+        &self,
+        envelope: &crate::application::ports::task_dispatch::WorkflowDispatchEnvelope,
+    ) -> Result<String, crate::application::ports::task_dispatch::WorkflowLaunchError> {
+        use crate::application::durable_tasks::DurableTaskKind;
+        use crate::application::ports::task_dispatch::WorkflowLaunchError;
+
+        let res = match envelope.task_kind {
+            DurableTaskKind::QueryExecution => {
+                let input: QueryExecutionInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid query execution payload: {e}")))?;
+                self.start_query_execution(input).await
+            }
+            DurableTaskKind::DatasetReconciliation => {
+                let input: DatasetReconciliationInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid dataset reconciliation payload: {e}")))?;
+                self.start_dataset_reconciliation(input).await
+            }
+            DurableTaskKind::LakeIngestion => {
+                let input: LakeIngestionInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid lake ingestion payload: {e}")))?;
+                self.start_lake_ingestion(input).await
+            }
+            DurableTaskKind::WorkspaceLakeRefresh => {
+                let input: WorkspaceLakeRefreshInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid workspace lake refresh payload: {e}")))?;
+                self.start_workspace_lake_refresh(input).await
+            }
+            DurableTaskKind::KaggleRawImport => {
+                let input: KaggleImportInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid kaggle raw import payload: {e}")))?;
+                self.start_kaggle_import(input).await
+            }
+            DurableTaskKind::GoogleDriveRawImport => {
+                let input: GoogleDriveImportInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid google drive raw import payload: {e}")))?;
+                self.start_google_drive_import(input).await
+            }
+            DurableTaskKind::DbtMaterialization => {
+                let input: DbtMaterializationInput = serde_json::from_value(envelope.command_payload.clone())
+                    .map_err(|e| WorkflowLaunchError::Failed(format!("Invalid dbt materialization payload: {e}")))?;
+                self.start_dbt_materialization(input).await
+            }
+        };
+
+        match res {
+            Ok(wf_id) => Ok(wf_id),
+            Err(err) => {
+                if err.contains("WorkflowAlreadyStarted")
+                    || err.contains("AlreadyStarted")
+                    || err.contains("Workflow execution is already running")
+                {
+                    Err(WorkflowLaunchError::AlreadyStarted(err))
+                } else {
+                    Err(WorkflowLaunchError::Failed(err))
+                }
+            }
+        }
     }
 }
 
@@ -216,5 +279,70 @@ impl crate::application::ports::query_execution::QueryWorkflowLauncher for Tempo
         })
         .await
         .map(|_| ())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::workflow_execution::WorkflowCanceller for TemporalClient {
+    async fn cancel_workflow(&self, workflow_id: &str) -> Result<(), String> {
+        TemporalClient::cancel_workflow(self, workflow_id).await
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::application::ports::workflow_execution::WorkflowStatusDescriber for TemporalClient {
+    async fn describe_workflow(
+        &self,
+        workflow_id: &str,
+    ) -> Result<crate::application::ports::workflow_execution::WorkflowExecutionDesc, String> {
+        let handle = self.client.get_workflow_handle::<UntypedWorkflow>(workflow_id);
+        match handle.describe(temporalio_client::WorkflowDescribeOptions::default()).await {
+            Ok(desc) => {
+                use temporalio_common::protos::temporal::api::enums::v1::WorkflowExecutionStatus as ProtoStatus;
+                let status = match desc.status() {
+                    ProtoStatus::Running => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Running
+                    }
+                    ProtoStatus::Completed => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Completed
+                    }
+                    ProtoStatus::Failed => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Failed
+                    }
+                    ProtoStatus::Canceled => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Cancelled
+                    }
+                    ProtoStatus::Terminated => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Terminated
+                    }
+                    ProtoStatus::TimedOut => {
+                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::TimedOut
+                    }
+                    _ => crate::application::ports::workflow_execution::WorkflowExecutionStatus::Running,
+                };
+                Ok(
+                    crate::application::ports::workflow_execution::WorkflowExecutionDesc {
+                        workflow_id: workflow_id.to_string(),
+                        status,
+                        error_message: None,
+                    },
+                )
+            }
+            Err(err) => {
+                let err_str = err.to_string();
+                if err_str.contains("NotFound") || err_str.contains("not found") {
+                    Ok(
+                        crate::application::ports::workflow_execution::WorkflowExecutionDesc {
+                            workflow_id: workflow_id.to_string(),
+                            status:
+                                crate::application::ports::workflow_execution::WorkflowExecutionStatus::NotFound,
+                            error_message: Some(err_str),
+                        },
+                    )
+                } else {
+                    Err(err_str)
+                }
+            }
+        }
     }
 }

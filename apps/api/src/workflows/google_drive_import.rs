@@ -1,4 +1,8 @@
-use super::{activities::JobActivities, job_activity_options};
+use super::{
+    activities::{GoogleDriveImportActivityInput, JobActivities},
+    job_activity_options,
+};
+use crate::application::raw_import::google_drive::GoogleDriveRawImportCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};
@@ -34,10 +38,21 @@ impl GoogleDriveImportWorkflow {
         ctx: &mut WorkflowContext<Self>,
         input: GoogleDriveImportInput,
     ) -> WorkflowResult<GoogleDriveImportOutput> {
+        let command = GoogleDriveRawImportCommand {
+            job_id: input.job_id,
+            workspace_id: input.workspace_id,
+            file_id: input.file_id,
+            file_name: input.file_name,
+            display_name: input.display_name,
+            description: input.description,
+            source_metadata: input.source_metadata,
+            max_bytes: input.max_bytes,
+        };
+
         Ok(ctx
             .start_activity(
                 JobActivities::run_google_drive_import,
-                input.job_id,
+                GoogleDriveImportActivityInput::Command(command),
                 job_activity_options(15, 3),
             )
             .await?)

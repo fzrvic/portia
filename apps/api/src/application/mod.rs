@@ -4,6 +4,7 @@ pub mod dbt;
 pub mod dbt_lake_promotion;
 pub mod dbt_materialization;
 pub mod dbt_retention;
+pub mod durable_tasks;
 pub mod environment;
 pub mod environment_provisioning;
 pub mod lake;

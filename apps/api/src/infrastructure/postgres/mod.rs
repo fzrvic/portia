@@ -12,6 +12,7 @@ pub mod lake_job;
 pub mod query_execution;
 pub mod raw;
 pub mod raw_job;
+pub mod task_dispatch;
 pub mod workspace;
 pub mod workspace_lake_refresh;
 
@@ -27,6 +28,7 @@ pub use lake_job::PostgresLakeJobRepository;
 pub use query_execution::PostgresQueryExecutionRepository;
 pub use raw::PostgresRawRepository;
 pub use raw_job::PostgresRawJobRepository;
+pub use task_dispatch::PostgresWorkflowDispatchOutboxRepository;
 pub use workspace::PostgresWorkspaceRepository;
 pub use workspace_lake_refresh::{
     PostgresWorkspaceLakeRefreshRepository, PostgresWorkspaceLockGuard,

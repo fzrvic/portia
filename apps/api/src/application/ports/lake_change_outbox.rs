@@ -20,6 +20,7 @@ pub struct LakeChangeOutboxEvent {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait LakeChangeOutboxRepository: Send + Sync {
     async fn pending_workspaces(&self, limit: i64) -> Result<Vec<Uuid>, String>;
     async fn claim_workspace(

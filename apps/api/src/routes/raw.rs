@@ -270,17 +270,7 @@ pub async fn create_kaggle_import(
         source_metadata: job.source_metadata.clone(),
         max_bytes: job.max_bytes as u64,
     };
-    if let Err(error) = state.temporal.start_kaggle_import(input).await {
-        state
-            .kaggle_imports
-            .fail(job.id, &error.to_string())
-            .await
-            .map_err(internal_error_string)?;
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!("Unable to start Kaggle import: {error}"),
-        ));
-    }
+    let _ = state.temporal.start_kaggle_import(input).await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
@@ -344,17 +334,7 @@ pub async fn create_google_drive_import(
         source_metadata: job.source_metadata.clone(),
         max_bytes: job.max_bytes as u64,
     };
-    if let Err(error) = state.temporal.start_google_drive_import(input).await {
-        state
-            .google_drive_imports
-            .fail(job.id, &error.to_string())
-            .await
-            .map_err(internal_error_string)?;
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!("Unable to start Google Drive import: {error}"),
-        ));
-    }
+    let _ = state.temporal.start_google_drive_import(input).await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
 }

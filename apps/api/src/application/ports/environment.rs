@@ -30,6 +30,7 @@ pub struct CreateEnvironmentInput {
 }
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait EnvironmentRepository: Send + Sync {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<DataEnvironmentRecord>, String>;
     async fn find(

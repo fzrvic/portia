@@ -11,6 +11,48 @@ use crate::application::{
     },
 };
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DbtMaterializationCommand {
+    pub run_id: Uuid,
+    pub workspace_id: Uuid,
+    pub project_id: Uuid,
+    pub model_id: Uuid,
+    pub revision_id: Uuid,
+}
+
+impl DbtMaterializationCommand {
+    pub fn new(
+        run_id: Uuid,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        model_id: Uuid,
+        revision_id: Uuid,
+    ) -> Result<Self, String> {
+        if run_id.is_nil() {
+            return Err("Run ID cannot be nil".to_string());
+        }
+        if workspace_id.is_nil() {
+            return Err("Workspace ID cannot be nil".to_string());
+        }
+        if project_id.is_nil() {
+            return Err("Project ID cannot be nil".to_string());
+        }
+        if model_id.is_nil() {
+            return Err("Model ID cannot be nil".to_string());
+        }
+        if revision_id.is_nil() {
+            return Err("Revision ID cannot be nil".to_string());
+        }
+        Ok(Self {
+            run_id,
+            workspace_id,
+            project_id,
+            model_id,
+            revision_id,
+        })
+    }
+}
+
 pub use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 #[async_trait::async_trait]
@@ -95,6 +137,39 @@ impl DbtMaterializationService {
         })
     }
 
+    pub async fn prepare_command(
+        &self,
+        command: DbtMaterializationCommand,
+        context: &dyn TaskContext,
+    ) -> Result<DbtRunRequest, String> {
+        let run_id = command.run_id;
+        if let Ok(Some(existing)) = self.runs.find_by_id(run_id).await {
+            if existing.status == "COMPLETED" {
+                return Err("dbt materialization already completed".to_string());
+            }
+        }
+        let _ = self.runs.start(run_id).await;
+        if context.is_cancelled() {
+            return Err("dbt materialization cancelled".to_string());
+        }
+        context.heartbeat();
+        let model = self
+            .projects
+            .find_model(command.workspace_id, command.project_id, command.model_id)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "dbt model not found".to_string())?;
+        Ok(DbtRunRequest {
+            run_id,
+            workspace_id: command.workspace_id,
+            project_id: command.project_id,
+            model_id: command.model_id,
+            revision_id: command.revision_id,
+            model_name: model.name,
+            test_definitions: model.test_definitions,
+        })
+    }
+
     pub async fn promote(&self, run_id: Uuid, result: DbtRunResult) -> Result<(), String> {
         self.promotion.promote(run_id, result).await
     }
@@ -119,6 +194,7 @@ impl DbtMaterializationService {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use std::sync::Arc;
 
     use chrono::Utc;
@@ -262,5 +338,29 @@ mod tests {
             .fail(run_id, "ignored")
             .await
             .unwrap();
+    }
+
+    #[test]
+    fn dbt_materialization_command_validates_inputs() {
+        let run_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let proj_id = Uuid::new_v4();
+        let model_id = Uuid::new_v4();
+        let rev_id = Uuid::new_v4();
+
+        let valid = DbtMaterializationCommand::new(
+            run_id,
+            ws_id,
+            proj_id,
+            model_id,
+            rev_id,
+        );
+        assert!(valid.is_ok());
+
+        assert!(DbtMaterializationCommand::new(Uuid::nil(), ws_id, proj_id, model_id, rev_id).is_err());
+        assert!(DbtMaterializationCommand::new(run_id, Uuid::nil(), proj_id, model_id, rev_id).is_err());
+        assert!(DbtMaterializationCommand::new(run_id, ws_id, Uuid::nil(), model_id, rev_id).is_err());
+        assert!(DbtMaterializationCommand::new(run_id, ws_id, proj_id, Uuid::nil(), rev_id).is_err());
+        assert!(DbtMaterializationCommand::new(run_id, ws_id, proj_id, model_id, Uuid::nil()).is_err());
     }
 }

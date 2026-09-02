@@ -93,23 +93,57 @@ impl WorkspaceLakeRefreshRepository for PostgresWorkspaceLakeRefreshRepository {
         if let Some(job) = self.active_for_workspace(workspace_id).await? {
             return Ok(job);
         }
-        match sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>("INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) RETURNING *")
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+        let row = match sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>("INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) RETURNING *")
             .bind(job_id)
             .bind(workspace_id)
             .bind(workflow_id)
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await
         {
-            Ok(row) => Ok(row.into()),
+            Ok(row) => {
+                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
+                    id: Uuid::new_v4(),
+                    task_kind: crate::application::durable_tasks::DurableTaskKind::WorkspaceLakeRefresh,
+                    task_id: job_id,
+                    workspace_id,
+                    workflow_id: workflow_id.to_string(),
+                    schema_version: 1,
+                    command_payload: serde_json::json!({
+                        "job_id": job_id,
+                        "workspace_id": workspace_id,
+                        "event_ids": Vec::<Uuid>::new(),
+                        "scope": "FULL_WORKSPACE",
+                    }),
+                    status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
+                    attempt: 0,
+                    next_attempt_at: Utc::now(),
+                    leased_until: None,
+                    error_message: None,
+                    created_at: Utc::now(),
+                    updated_at: Utc::now(),
+                };
+                crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
+                    &mut tx,
+                    &dispatch_envelope,
+                )
+                .await?;
+                tx.commit().await.map_err(|e| e.to_string())?;
+                row
+            }
             Err(error)
                 if error
                     .as_database_error()
-                    .is_some_and(|database_error| database_error.is_unique_violation()) => self
-                .active_for_workspace(workspace_id)
-                .await?
-                .ok_or_else(|| error.to_string()),
-            Err(error) => Err(error.to_string()),
-        }
+                    .is_some_and(|database_error| database_error.is_unique_violation()) => {
+                let _ = tx.rollback().await;
+                return self
+                    .active_for_workspace(workspace_id)
+                    .await?
+                    .ok_or_else(|| error.to_string());
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        Ok(row.into())
     }
 
     async fn start(&self, job_id: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, String> {

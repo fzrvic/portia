@@ -73,30 +73,67 @@ impl DbtMaterializationRepository for PostgresDbtMaterializationRepository {
         model_id: Uuid,
         workflow_id: &str,
     ) -> Result<DbtMaterializationRun, DbtRepositoryError> {
-        match sqlx::query_as::<_, DbtMaterializationRunRow>("INSERT INTO dbt_materialization_runs (id,workspace_id,project_id,revision_id,model_id,workflow_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
+        let mut tx = self.pool.begin().await.map_err(|e| DbtRepositoryError::new(e.to_string()))?;
+
+        let row = match sqlx::query_as::<_, DbtMaterializationRunRow>("INSERT INTO dbt_materialization_runs (id,workspace_id,project_id,revision_id,model_id,workflow_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
             .bind(run_id)
             .bind(workspace_id)
             .bind(project_id)
             .bind(revision_id)
             .bind(model_id)
             .bind(workflow_id)
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await
         {
-            Ok(run) => Ok(run.into()),
+            Ok(row) => {
+                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
+                    id: Uuid::new_v4(),
+                    task_kind: crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
+                    task_id: run_id,
+                    workspace_id,
+                    workflow_id: workflow_id.to_string(),
+                    schema_version: 1,
+                    command_payload: serde_json::json!({
+                        "run_id": run_id,
+                        "workspace_id": workspace_id,
+                        "project_id": project_id,
+                        "model_id": model_id,
+                        "revision_id": revision_id,
+                    }),
+                    status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
+                    attempt: 0,
+                    next_attempt_at: Utc::now(),
+                    leased_until: None,
+                    error_message: None,
+                    created_at: Utc::now(),
+                    updated_at: Utc::now(),
+                };
+                crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
+                    &mut tx,
+                    &dispatch_envelope,
+                )
+                .await
+                .map_err(DbtRepositoryError::new)?;
+
+                tx.commit().await.map_err(|e| DbtRepositoryError::new(e.to_string()))?;
+                row
+            }
             Err(error)
                 if error
                     .as_database_error()
                     .is_some_and(|database_error| database_error.is_unique_violation()) => {
-                sqlx::query_as::<_, DbtMaterializationRunRow>("SELECT * FROM dbt_materialization_runs WHERE workspace_id=$1 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1")
+                let _ = tx.rollback().await;
+                return sqlx::query_as::<_, DbtMaterializationRunRow>("SELECT * FROM dbt_materialization_runs WHERE workspace_id=$1 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1")
                     .bind(workspace_id)
                     .fetch_one(&self.pool)
                     .await
                     .map(Into::into)
-                    .map_err(Into::into)
+                    .map_err(|e| DbtRepositoryError::new(e.to_string()));
             }
-            Err(error) => Err(error.into()),
-        }
+            Err(error) => return Err(DbtRepositoryError::new(error.to_string())),
+        };
+
+        Ok(row.into())
     }
 
     async fn find(

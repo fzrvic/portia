@@ -34,6 +34,8 @@ pub struct AppState {
     pub dbt_materialization_repo: Arc<dyn application::ports::dbt::DbtMaterializationRepository>,
     pub lake_change_outbox_repo:
         Arc<dyn application::ports::lake_change_outbox::LakeChangeOutboxRepository>,
+    pub workflow_dispatch_outbox_repo:
+        Arc<dyn application::ports::task_dispatch::WorkflowDispatchOutboxRepository>,
     pub workspace_lake_refresh_repo:
         Arc<dyn application::ports::workspace_lake_refresh::WorkspaceLakeRefreshRepository>,
     pub workspace_cleaner: Arc<dyn application::ports::workspace::WorkspaceStorageCleaner>,

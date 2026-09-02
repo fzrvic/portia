@@ -11,6 +11,55 @@ use crate::application::{
     workload_limiter::LimitedWorkloadService,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DatasetReconciliationCommand {
+    pub job_id: Uuid,
+    pub workspace_id: Uuid,
+    pub dataset_id: Uuid,
+    pub operation: String,
+    pub requested_name: Option<String>,
+    pub requested_description: Option<String>,
+    pub requested_table_ids: Vec<Uuid>,
+}
+
+impl DatasetReconciliationCommand {
+    pub fn new(
+        job_id: Uuid,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+        operation: impl Into<String>,
+        requested_name: Option<String>,
+        requested_description: Option<String>,
+        requested_table_ids: Vec<Uuid>,
+    ) -> Result<Self, String> {
+        let operation = operation.into();
+        if job_id.is_nil() {
+            return Err("Job ID cannot be nil".to_string());
+        }
+        if workspace_id.is_nil() {
+            return Err("Workspace ID cannot be nil".to_string());
+        }
+        if dataset_id.is_nil() {
+            return Err("Dataset ID cannot be nil".to_string());
+        }
+        if !matches!(operation.as_str(), "CREATE" | "UPDATE" | "DELETE") {
+            return Err(format!("Invalid reconciliation operation: '{operation}'"));
+        }
+        if operation == "CREATE" && requested_name.as_ref().map_or(true, |n| n.trim().is_empty()) {
+            return Err("Dataset name is required for CREATE".to_string());
+        }
+        Ok(Self {
+            job_id,
+            workspace_id,
+            dataset_id,
+            operation,
+            requested_name,
+            requested_description,
+            requested_table_ids,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DatasetReconciliationResult {
     pub job_id: Uuid,
@@ -52,6 +101,78 @@ impl DatasetReconciliationService {
                 Err(error)
             }
         }
+    }
+
+    pub async fn run_command(
+        &self,
+        command: DatasetReconciliationCommand,
+        context: &dyn TaskContext,
+    ) -> Result<DatasetReconciliationResult, String> {
+        let _permit = self.workload.acquire().await?;
+        match self.run_command_inner(command.clone(), context).await {
+            Ok(output) => Ok(output),
+            Err(error) => {
+                let _ = self.jobs.fail_reconciliation_job(command.job_id, &error).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn run_command_inner(
+        &self,
+        command: DatasetReconciliationCommand,
+        context: &dyn TaskContext,
+    ) -> Result<DatasetReconciliationResult, String> {
+        let job_id = command.job_id;
+        if let Ok(Some(job)) = self.jobs.find_reconciliation_job_by_id(job_id).await {
+            if job.status == "COMPLETED" {
+                return Ok(DatasetReconciliationResult { job_id });
+            }
+        }
+        let _ = self.jobs.start_reconciliation_job(job_id).await;
+        if context.is_cancelled() {
+            return Err("Dataset reconciliation cancelled".to_string());
+        }
+        context.heartbeat();
+        if command.operation != "DELETE"
+            && !self
+                .lake
+                .verify_lake_tables_exist(command.workspace_id, &command.requested_table_ids)
+                .await?
+        {
+            return Err("A selected lake table no longer exists".to_string());
+        }
+        match command.operation.as_str() {
+            "CREATE" => {
+                self.datasets
+                    .create(
+                        command.dataset_id,
+                        command.workspace_id,
+                        command.requested_name.ok_or("Dataset name is missing")?,
+                        command.requested_description,
+                        command.requested_table_ids,
+                    )
+                    .await?;
+            }
+            "UPDATE" => {
+                self.datasets
+                    .update(
+                        command.workspace_id,
+                        command.dataset_id,
+                        command.requested_description,
+                        command.requested_table_ids,
+                    )
+                    .await?;
+            }
+            "DELETE" => {
+                self.datasets
+                    .delete(command.workspace_id, command.dataset_id)
+                    .await?;
+            }
+            _ => return Err(format!("Unsupported operation: {}", command.operation)),
+        }
+        self.jobs.complete_reconciliation_job(job_id).await?;
+        Ok(DatasetReconciliationResult { job_id })
     }
 
     async fn run_inner(
@@ -120,6 +241,7 @@ impl DatasetReconciliationService {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use std::sync::Arc;
 
     use chrono::Utc;
@@ -350,6 +472,76 @@ mod tests {
         .run(job_id, &UncancellableTask)
         .await
         .unwrap();
+        assert_eq!(result.job_id, job_id);
+    }
+
+    #[test]
+    fn dataset_reconciliation_command_validates_inputs() {
+        let job_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let ds_id = Uuid::new_v4();
+
+        let valid = DatasetReconciliationCommand::new(
+            job_id,
+            ws_id,
+            ds_id,
+            "CREATE",
+            Some("my_dataset".into()),
+            None,
+            vec![Uuid::new_v4()],
+        );
+        assert!(valid.is_ok());
+
+        assert!(DatasetReconciliationCommand::new(Uuid::nil(), ws_id, ds_id, "CREATE", Some("ds".into()), None, vec![]).is_err());
+        assert!(DatasetReconciliationCommand::new(job_id, Uuid::nil(), ds_id, "CREATE", Some("ds".into()), None, vec![]).is_err());
+        assert!(DatasetReconciliationCommand::new(job_id, ws_id, Uuid::nil(), "CREATE", Some("ds".into()), None, vec![]).is_err());
+        assert!(DatasetReconciliationCommand::new(job_id, ws_id, ds_id, "INVALID", Some("ds".into()), None, vec![]).is_err());
+        assert!(DatasetReconciliationCommand::new(job_id, ws_id, ds_id, "CREATE", None, None, vec![]).is_err());
+    }
+
+    #[tokio::test]
+    async fn run_command_executes_reconciliation_successfully() {
+        let job_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let ds_id = Uuid::new_v4();
+        let table_id = Uuid::new_v4();
+
+        let cmd = DatasetReconciliationCommand::new(
+            job_id,
+            ws_id,
+            ds_id,
+            "CREATE",
+            Some("orders_ds".into()),
+            Some("description".into()),
+            vec![table_id],
+        ).unwrap();
+
+        let mut jobs = MockDatasetJobRepository::new();
+        jobs.expect_find_reconciliation_job_by_id().returning(|_| Box::pin(async { Ok(None) }));
+        jobs.expect_start_reconciliation_job().returning(|_| Box::pin(async { Ok(None) }));
+        jobs.expect_complete_reconciliation_job().returning(|_| Box::pin(async { Ok(()) }));
+
+        let mut lake = MockLakeRepository::new();
+        lake.expect_verify_lake_tables_exist().returning(|_, _| Box::pin(async { Ok(true) }));
+
+        let mut datasets = MockDatasetRepository::new();
+        datasets.expect_create().returning(move |id, ws, name, desc, tables| {
+            Box::pin(async move {
+                Ok(DatasetRecord {
+                    id,
+                    workspace_id: ws,
+                    name,
+                    description: desc,
+                    table_ids: tables,
+                    created_at: Utc::now(),
+                })
+            })
+        });
+
+        let result = service(jobs, datasets, lake)
+            .run_command(cmd, &UncancellableTask)
+            .await
+            .unwrap();
         assert_eq!(result.job_id, job_id);
     }
 }

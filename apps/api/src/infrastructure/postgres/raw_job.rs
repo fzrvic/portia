@@ -71,6 +71,8 @@ impl RawJobRepository for PostgresRawJobRepository {
         source_metadata: serde_json::Value,
         max_bytes: i64,
     ) -> Result<DatasetImportJobRecord, String> {
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+
         let row = sqlx::query_as::<_, DatasetImportJobRow>(
             "INSERT INTO dataset_import_jobs (id, workspace_id, status, dataset_ref, file_name, display_name, description, source_metadata, max_bytes, terms_acknowledged_at) VALUES ($1, $2, 'QUEUED', $3, $4, $5, $6, $7, $8, NOW()) RETURNING *"
         )
@@ -80,11 +82,45 @@ impl RawJobRepository for PostgresRawJobRepository {
         .bind(file_name)
         .bind(display_name)
         .bind(description)
-        .bind(source_metadata)
+        .bind(&source_metadata)
         .bind(max_bytes)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+
+        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
+            id: Uuid::new_v4(),
+            task_kind: crate::application::durable_tasks::DurableTaskKind::KaggleRawImport,
+            task_id: id,
+            workspace_id,
+            workflow_id: crate::application::durable_tasks::DurableTaskKind::KaggleRawImport.format_workflow_id(id),
+            schema_version: 1,
+            command_payload: serde_json::json!({
+                "job_id": id,
+                "workspace_id": workspace_id,
+                "dataset_ref": dataset_ref,
+                "file_name": file_name,
+                "display_name": display_name,
+                "description": description,
+                "source_metadata": source_metadata,
+                "max_bytes": max_bytes as u64,
+            }),
+            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
+            attempt: 0,
+            next_attempt_at: Utc::now(),
+            leased_until: None,
+            error_message: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+
+        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
+            &mut tx,
+            &dispatch_envelope,
+        )
+        .await?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(row.into())
     }

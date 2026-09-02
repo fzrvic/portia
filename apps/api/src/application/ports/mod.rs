@@ -14,6 +14,9 @@ pub mod query_execution;
 pub mod raw;
 pub mod raw_job;
 pub mod task;
+pub mod task_dispatch;
+pub mod task_projection;
+pub mod workflow_execution;
 pub mod workload_limiter;
 pub mod workspace;
 pub mod workspace_lake_refresh;
@@ -31,6 +34,15 @@ pub use object_store::ObjectStore;
 pub use query_execution::{QueryExecutionRecord, QueryExecutionRepository};
 pub use raw::{RawAssetRecord, RawFileRecord, RawRepository};
 pub use raw_job::{DatasetImportJobRecord, RawJobRepository};
+pub use task_dispatch::{
+    DispatchStatus, WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository,
+};
+pub use task_projection::{
+    TaskProjectionRecord, TaskProjectionRepository, TaskProjectionStatus,
+};
+pub use workflow_execution::{
+    WorkflowCanceller, WorkflowExecutionDesc, WorkflowExecutionStatus, WorkflowStatusDescriber,
+};
 pub use workspace::{
     QueryEngineRecord, StorageRecord, UserRecord, WorkspaceDetailsRecord, WorkspaceFilesRecord,
     WorkspaceRecord, WorkspaceRepository,

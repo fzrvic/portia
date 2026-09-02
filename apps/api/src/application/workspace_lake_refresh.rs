@@ -22,6 +22,59 @@ use crate::domain::{
     lake::{DatasetTableMembership, LakeTableName},
     lake_refresh_scope::LakeRefreshScope,
 };
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WorkspaceLakeRefreshCommand {
+    pub job_id: Uuid,
+    pub workspace_id: Uuid,
+    pub event_ids: Vec<Uuid>,
+    pub scope: LakeRefreshScope,
+}
+
+impl WorkspaceLakeRefreshCommand {
+    pub fn new(
+        job_id: Uuid,
+        workspace_id: Uuid,
+        event_ids: Vec<Uuid>,
+        scope: LakeRefreshScope,
+    ) -> Result<Self, String> {
+        if job_id.is_nil() {
+            return Err("Job ID cannot be nil".to_string());
+        }
+        if workspace_id.is_nil() {
+            return Err("Workspace ID cannot be nil".to_string());
+        }
+        Ok(Self {
+            job_id,
+            workspace_id,
+            event_ids,
+            scope,
+        })
+    }
+}
+
+impl From<WorkspaceLakeRefreshCommand> for WorkspaceLakeRefreshInput {
+    fn from(cmd: WorkspaceLakeRefreshCommand) -> Self {
+        Self {
+            job_id: cmd.job_id,
+            workspace_id: cmd.workspace_id,
+            event_ids: cmd.event_ids,
+            scope: cmd.scope,
+        }
+    }
+}
+
+impl From<WorkspaceLakeRefreshInput> for WorkspaceLakeRefreshCommand {
+    fn from(input: WorkspaceLakeRefreshInput) -> Self {
+        Self {
+            job_id: input.job_id,
+            workspace_id: input.workspace_id,
+            event_ids: input.event_ids,
+            scope: input.scope,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct WorkspaceLakeRefreshService {
@@ -188,5 +241,87 @@ impl WorkspaceLakeRefreshService {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+    use crate::application::ports::{
+        dataset::MockDatasetRepository,
+        environment::MockEnvironmentRepository,
+        lake::MockLakeRepository,
+        lake_change_outbox::MockLakeChangeOutboxRepository,
+        task::UncancellableTask,
+        workspace_lake_refresh::{
+            MockLakeEnvironmentReconciler, MockWorkspaceLakeRefreshRepository,
+            MockWorkspaceLockManager,
+        },
+    };
+
+    struct NoOpTelemetry;
+    impl TelemetryRecorder for NoOpTelemetry {
+        fn record_promotion(&self, _status: &str) {}
+        fn record_refresh(&self, _scope: &str, _status: &str) {}
+        fn record_refresh_duration(&self, _scope: &str, _status: &str, _duration_secs: f64) {}
+    }
+
+    #[tokio::test]
+    async fn returns_ok_if_job_already_started_or_completed() {
+        let mut jobs = MockWorkspaceLakeRefreshRepository::new();
+        let job_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        jobs.expect_start()
+            .with(mockall::predicate::eq(job_id))
+            .returning(|_| Box::pin(async { Ok(None) }));
+
+        let service = WorkspaceLakeRefreshService::new(
+            Arc::new(jobs),
+            Arc::new(MockDatasetRepository::new()),
+            Arc::new(MockLakeRepository::new()),
+            Arc::new(MockEnvironmentRepository::new()),
+            Arc::new(MockLakeChangeOutboxRepository::new()),
+            Arc::new(MockLakeEnvironmentReconciler::new()),
+            Arc::new(MockWorkspaceLockManager::new()),
+            Arc::new(NoOpTelemetry),
+        );
+
+        let input = WorkspaceLakeRefreshInput {
+            job_id,
+            workspace_id: ws_id,
+            event_ids: vec![],
+            scope: LakeRefreshScope::FullWorkspace,
+        };
+
+        let result = service.refresh(input, &UncancellableTask).await;
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn workspace_lake_refresh_command_validates_inputs() {
+        let job_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+
+        let valid = WorkspaceLakeRefreshCommand::new(
+            job_id,
+            ws_id,
+            vec![Uuid::new_v4()],
+            LakeRefreshScope::FullWorkspace,
+        );
+        assert!(valid.is_ok());
+
+        assert!(WorkspaceLakeRefreshCommand::new(
+            Uuid::nil(),
+            ws_id,
+            vec![],
+            LakeRefreshScope::FullWorkspace,
+        ).is_err());
+        assert!(WorkspaceLakeRefreshCommand::new(
+            job_id,
+            Uuid::nil(),
+            vec![],
+            LakeRefreshScope::FullWorkspace,
+        ).is_err());
     }
 }

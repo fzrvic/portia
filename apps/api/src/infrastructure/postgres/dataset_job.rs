@@ -65,6 +65,8 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         table_ids: Vec<Uuid>,
         workflow_id: String,
     ) -> Result<DatasetReconciliationJobRecord, String> {
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+
         let row = sqlx::query_as::<_, DatasetReconciliationJobRow>(
             "INSERT INTO dataset_reconciliation_jobs(id,workspace_id,dataset_id,operation,requested_name,requested_description,requested_table_ids,workflow_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *"
         )
@@ -72,13 +74,46 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         .bind(workspace_id)
         .bind(dataset_id)
         .bind(operation)
-        .bind(name)
-        .bind(description)
-        .bind(serde_json::to_value(table_ids).map_err(|e| e.to_string())?)
-        .bind(workflow_id)
-        .fetch_one(&self.pool)
+        .bind(&name)
+        .bind(&description)
+        .bind(serde_json::to_value(&table_ids).map_err(|e| e.to_string())?)
+        .bind(&workflow_id)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+
+        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
+            id: Uuid::new_v4(),
+            task_kind: crate::application::durable_tasks::DurableTaskKind::DatasetReconciliation,
+            task_id: id,
+            workspace_id,
+            workflow_id,
+            schema_version: 1,
+            command_payload: serde_json::json!({
+                "job_id": id,
+                "workspace_id": workspace_id,
+                "dataset_id": dataset_id,
+                "operation": operation,
+                "requested_name": name,
+                "requested_description": description,
+                "requested_table_ids": table_ids,
+            }),
+            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
+            attempt: 0,
+            next_attempt_at: Utc::now(),
+            leased_until: None,
+            error_message: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+
+        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
+            &mut tx,
+            &dispatch_envelope,
+        )
+        .await?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(row.into())
     }

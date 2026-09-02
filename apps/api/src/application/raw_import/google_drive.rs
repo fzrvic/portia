@@ -13,6 +13,85 @@ use crate::application::{
     workload_limiter::LimitedWorkloadService,
 };
 
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GoogleDriveRawImportCommand {
+    pub job_id: Uuid,
+    pub workspace_id: Uuid,
+    pub file_id: String,
+    pub file_name: String,
+    pub display_name: String,
+    pub description: Option<String>,
+    pub source_metadata: serde_json::Value,
+    pub max_bytes: u64,
+}
+
+impl std::fmt::Debug for GoogleDriveRawImportCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleDriveRawImportCommand")
+            .field("job_id", &self.job_id)
+            .field("workspace_id", &self.workspace_id)
+            .field("file_id", &self.file_id)
+            .field("file_name", &self.file_name)
+            .field("display_name", &self.display_name)
+            .field("description", &self.description)
+            .field("source_metadata", &"[REDACTED/SOURCE_METADATA]")
+            .field("max_bytes", &self.max_bytes)
+            .finish()
+    }
+}
+
+impl GoogleDriveRawImportCommand {
+    pub fn new(
+        job_id: Uuid,
+        workspace_id: Uuid,
+        file_id: impl Into<String>,
+        file_name: impl Into<String>,
+        display_name: impl Into<String>,
+        description: Option<String>,
+        source_metadata: serde_json::Value,
+        max_bytes: u64,
+    ) -> Result<Self, String> {
+        let file_id = file_id.into();
+        let file_name = file_name.into();
+        let display_name = display_name.into();
+
+        if job_id.is_nil() {
+            return Err("Job ID cannot be nil".to_string());
+        }
+        if workspace_id.is_nil() {
+            return Err("Workspace ID cannot be nil".to_string());
+        }
+        if file_id.trim().is_empty() {
+            return Err("File ID cannot be empty".to_string());
+        }
+        if file_name.trim().is_empty() {
+            return Err("File name cannot be empty".to_string());
+        }
+        if display_name.trim().is_empty() {
+            return Err("Display name cannot be empty".to_string());
+        }
+        if let Some(obj) = source_metadata.as_object() {
+            for key in obj.keys() {
+                let lower = key.to_ascii_lowercase();
+                if lower.contains("secret") || lower.contains("token") || lower.contains("password") {
+                    return Err(format!("Credential-bearing field '{key}' forbidden in command payload"));
+                }
+            }
+        }
+
+        Ok(Self {
+            job_id,
+            workspace_id,
+            file_id,
+            file_name,
+            display_name,
+            description,
+            source_metadata,
+            max_bytes,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoogleDriveRawImportResult {
     pub job_id: Uuid,
@@ -73,6 +152,103 @@ impl GoogleDriveRawImportService {
                 Err(error)
             }
         }
+    }
+
+    pub async fn run_command(
+        &self,
+        command: GoogleDriveRawImportCommand,
+        context: &dyn TaskContext,
+    ) -> Result<GoogleDriveRawImportResult, String> {
+        let _permit = self.workload.acquire().await?;
+        match self.run_command_inner(command.clone(), context).await {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let _ = self.jobs.fail_google_drive_import_job(command.job_id, &error).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn run_command_inner(
+        &self,
+        command: GoogleDriveRawImportCommand,
+        context: &dyn TaskContext,
+    ) -> Result<GoogleDriveRawImportResult, String> {
+        let job_id = command.job_id;
+        if context.is_cancelled() {
+            return Err("Google Drive import cancelled".to_string());
+        }
+        if let Ok(Some((raw_asset_id, files_imported))) = self.jobs.get_imported_file_count(job_id).await {
+            return Ok(GoogleDriveRawImportResult {
+                job_id,
+                raw_asset_id,
+                files_imported,
+            });
+        }
+        let _ = self.jobs.start_google_drive_import_job(job_id).await;
+        context.heartbeat();
+        let raw_asset_id = Uuid::new_v4();
+        let original = self.storage.original_path(raw_asset_id, &command.file_name)?;
+        let progress = GoogleDriveProgress {
+            jobs: self.jobs.clone(),
+            job_id,
+        };
+        self.importer
+            .download(&command.file_id, &original, command.max_bytes, &progress)
+            .await?;
+        if context.is_cancelled() {
+            let _ = self.storage.remove_asset_dir(raw_asset_id).await;
+            return Err("Google Drive import cancelled".to_string());
+        }
+        let result = async {
+            let archive = self.storage.is_archive(&original).await?;
+            self.storage.unpack_or_copy(raw_asset_id, &original).await?;
+            let files = self.storage.discover_files(raw_asset_id).await?;
+            if files.is_empty() {
+                return Err("No supported data files (CSV, Parquet, JSONL, SQLite) found in Google Drive asset".to_string());
+            }
+            let mut source_metadata = command.source_metadata.clone();
+            if archive {
+                source_metadata["archive"] = Value::Bool(true);
+            }
+            self.raw
+                .create_raw_asset(
+                    raw_asset_id,
+                    command.workspace_id,
+                    command.display_name.clone(),
+                    command.description.clone(),
+                    "GOOGLE_DRIVE",
+                    original.to_string_lossy().to_string(),
+                    source_metadata.clone(),
+                    files,
+                )
+                .await?;
+            self.storage.upload_asset(raw_asset_id).await?;
+            self.storage.remove_asset_dir(raw_asset_id).await?;
+            self.jobs
+                .complete_google_drive_import_job(job_id, raw_asset_id, source_metadata)
+                .await?;
+            let (_, files_imported) = self
+                .jobs
+                .get_imported_file_count(job_id)
+                .await?
+                .ok_or_else(|| "Google Drive import job not found".to_string())?;
+            Ok(GoogleDriveRawImportResult {
+                job_id,
+                raw_asset_id,
+                files_imported,
+            })
+        }
+        .await;
+        if result.is_err() {
+            let _ = self
+                .raw
+                .delete_raw_asset(command.workspace_id, raw_asset_id)
+                .await;
+            let _ = self.storage.delete_asset(raw_asset_id).await;
+            let _ = self.storage.remove_asset_dir(raw_asset_id).await;
+        }
+        result
     }
 
     async fn run_inner(
@@ -138,6 +314,7 @@ impl GoogleDriveRawImportService {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use std::{path::PathBuf, sync::Arc};
 
     use chrono::Utc;
@@ -334,5 +511,46 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error, "invalid download");
+    }
+
+    #[test]
+    fn google_drive_command_redacts_debug_and_rejects_credentials() {
+        let job_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+
+        let valid = GoogleDriveRawImportCommand::new(
+            job_id,
+            ws_id,
+            "drive-file-123",
+            "data.csv",
+            "Data",
+            None,
+            serde_json::json!({"provider": "google_drive"}),
+            1024,
+        );
+        assert!(valid.is_ok());
+        let cmd = valid.unwrap();
+        let debug_str = format!("{:?}", cmd);
+        assert!(debug_str.contains("[REDACTED/SOURCE_METADATA]"));
+
+        // Reject secrets
+        let secret_cmd = GoogleDriveRawImportCommand::new(
+            job_id,
+            ws_id,
+            "drive-file-123",
+            "data.csv",
+            "Data",
+            None,
+            serde_json::json!({"access_token": "secret123"}),
+            1024,
+        );
+        assert!(secret_cmd.is_err());
+
+        // Reject empty or nil fields
+        assert!(GoogleDriveRawImportCommand::new(Uuid::nil(), ws_id, "id", "file", "name", None, serde_json::json!({}), 1024).is_err());
+        assert!(GoogleDriveRawImportCommand::new(job_id, Uuid::nil(), "id", "file", "name", None, serde_json::json!({}), 1024).is_err());
+        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "", "file", "name", None, serde_json::json!({}), 1024).is_err());
+        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "id", "", "name", None, serde_json::json!({}), 1024).is_err());
+        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "id", "file", "", None, serde_json::json!({}), 1024).is_err());
     }
 }

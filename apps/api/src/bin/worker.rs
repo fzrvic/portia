@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pool.clone(),
             ),
         ),
-        Arc::new(dispatcher_client),
+        Arc::new(dispatcher_client.clone()),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -72,6 +72,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             interval.tick().await;
             if let Err(error) = dispatcher.dispatch_pending().await {
                 error!(%error, "lake change dispatch pass failed");
+            }
+        }
+    });
+    let outbox_dispatch_service =
+        learnsql_api::application::durable_tasks::DurableTaskDispatchService::new(
+            Arc::new(
+                learnsql_api::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::new(
+                    pool.clone(),
+                ),
+            ),
+            Arc::new(dispatcher_client),
+        );
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            if let Err(error) = outbox_dispatch_service.dispatch_batch(50, 60).await {
+                error!(%error, "workflow outbox dispatch pass failed");
             }
         }
     });
