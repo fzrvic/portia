@@ -1,9 +1,11 @@
-use serde::{Deserialize, Serialize};
+//! Lake table naming, normalization, and validation rules.
 
-use crate::domain::data_schema::RelationSchema;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::str::FromStr;
 
 /// Type-safe, validated Lake table identifier.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct LakeTableName(String);
 
 impl LakeTableName {
@@ -21,40 +23,39 @@ impl LakeTableName {
     }
 }
 
-impl std::fmt::Display for LakeTableName {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl AsRef<str> for LakeTableName {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for LakeTableName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportedLakeTable {
-    pub name: LakeTableName,
-    pub schema: RelationSchema,
-    pub source_relation: Option<String>,
+impl FromStr for LakeTableName {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::new(s)
+    }
 }
 
-impl ImportedLakeTable {
-    pub fn new(
-        name: LakeTableName,
-        row_count: i64,
-        columns: Vec<crate::domain::data_schema::RelationColumn>,
-        source_relation: Option<String>,
-    ) -> Result<Self, String> {
-        let schema = RelationSchema::new(name.as_str(), row_count, columns)?;
-        Ok(Self {
-            name,
-            schema,
-            source_relation,
-        })
-    }
+impl TryFrom<String> for LakeTableName {
+    type Error = String;
 
-    pub fn row_count(&self) -> i64 {
-        self.schema.row_count
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(&value)
     }
+}
 
-    pub fn schema_json(&self) -> serde_json::Value {
-        self.schema.lake_schema_json()
+impl TryFrom<&str> for LakeTableName {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::new(value)
     }
 }
 
@@ -106,21 +107,8 @@ mod tests {
     }
 
     #[test]
-    fn constructs_typed_imports_and_memberships() {
+    fn constructs_membership() {
         let name = LakeTableName::new("orders").unwrap();
-        let imported = ImportedLakeTable::new(
-            name.clone(),
-            4,
-            vec![crate::domain::data_schema::RelationColumn::new("id", "BIGINT").unwrap()],
-            Some("staging.orders".to_string()),
-        )
-        .unwrap();
-        assert_eq!(imported.row_count(), 4);
-        assert_eq!(
-            imported.schema_json(),
-            serde_json::json!([{"name":"id","type":"BIGINT"}])
-        );
-
         let membership = DatasetTableMembership::new("sales", name).unwrap();
         assert_eq!(membership.dataset_name, "sales");
         assert!(DatasetTableMembership::new(" ", LakeTableName::new("orders").unwrap()).is_err());

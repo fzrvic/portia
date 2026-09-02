@@ -61,6 +61,35 @@ impl RelationSchema {
         })
     }
 
+    /// Construct a RelationSchema by parsing Lake schema JSON array ([{"name": "...", "type": "..."}]).
+    pub fn from_lake_schema(
+        name: impl Into<String>,
+        row_count: i64,
+        value: &serde_json::Value,
+    ) -> Result<Self, String> {
+        let columns = match value {
+            serde_json::Value::Array(arr) => {
+                let mut cols = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let col_name = item
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| "Column name missing in schema JSON".to_string())?;
+                    let col_type = item
+                        .get("type")
+                        .or_else(|| item.get("data_type"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("TEXT");
+                    cols.push(RelationColumn::new(col_name, col_type)?);
+                }
+                cols
+            }
+            _ => Vec::new(),
+        };
+
+        Self::new(name, row_count, columns)
+    }
+
     /// Preserve the Lake repository's historical JSON array shape.
     pub fn lake_schema_json(&self) -> serde_json::Value {
         serde_json::Value::Array(

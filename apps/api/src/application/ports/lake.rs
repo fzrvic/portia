@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::domain::lake::{ImportedLakeTable, LakeTableName};
+use crate::domain::{
+    data_schema::RelationSchema,
+    lake::{ImportedLakeTable, LakeProducer, LakeProducerType, LakeTableName, LakeTableStatus, LakeTable},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LakeTableRecord {
@@ -19,6 +22,50 @@ pub struct LakeTableRecord {
     pub created_at: DateTime<Utc>,
 }
 
+impl LakeTableRecord {
+    /// Convert this record into a rich domain LakeTable aggregate root.
+    pub fn to_domain(&self, origin: LakeProducer) -> Result<LakeTable, String> {
+        let name = LakeTableName::new(&self.name)?;
+        let schema = RelationSchema::from_lake_schema(&self.name, self.row_count, &self.schema_json)?;
+        let status: LakeTableStatus = self.status.parse()?;
+        Ok(LakeTable::new(
+            self.id,
+            self.workspace_id,
+            name,
+            schema,
+            origin,
+            self.row_count,
+            status,
+            self.created_at,
+        ))
+    }
+}
+
+impl From<&LakeTable> for LakeTableRecord {
+    fn from(table: &LakeTable) -> Self {
+        Self {
+            id: table.id,
+            workspace_id: table.workspace_id,
+            raw_file_id: match &table.origin {
+                LakeProducer::RawFile { raw_file_id } => Some(*raw_file_id),
+                _ => None,
+            },
+            source_table_name: table.origin.source_relation().map(|s| s.to_string()),
+            name: table.name.as_str().to_string(),
+            row_count: table.row_count,
+            schema_json: table.schema_json(),
+            status: table.status.to_string(),
+            created_at: table.created_at,
+        }
+    }
+}
+
+impl From<LakeTable> for LakeTableRecord {
+    fn from(table: LakeTable) -> Self {
+        (&table).into()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LakeTableOriginRecord {
     pub lake_table_id: Uuid,
@@ -28,6 +75,32 @@ pub struct LakeTableOriginRecord {
     pub materialization_run_id: Option<Uuid>,
     pub source_relation: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+impl LakeTableOriginRecord {
+    /// Convert this origin record into a rich domain LakeProducer enum.
+    pub fn to_domain_producer(&self) -> Result<LakeProducer, String> {
+        let ptype: LakeProducerType = self.producer_type.parse()?;
+        match ptype {
+            LakeProducerType::RawFile => Ok(LakeProducer::RawFile {
+                raw_file_id: self.producer_id.unwrap_or_default(),
+            }),
+            LakeProducerType::Query => Ok(LakeProducer::QueryExport {
+                execution_id: self.producer_id.unwrap_or_default(),
+                source_table_name: self.source_relation.clone(),
+            }),
+            LakeProducerType::DbtModel => Ok(LakeProducer::DbtModel {
+                project_id: None,
+                model_id: self.producer_id,
+                revision_id: self.producer_revision_id,
+                materialization_run_id: self.materialization_run_id,
+                source_relation: self.source_relation.clone(),
+            }),
+            LakeProducerType::Dataset => Ok(LakeProducer::RawFile {
+                raw_file_id: self.producer_id.unwrap_or_default(),
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
