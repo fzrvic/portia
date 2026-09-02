@@ -1,10 +1,11 @@
 use chrono::{DateTime, Utc};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::application::ports::lake_change_outbox::{
     LakeChangeOutboxEvent, LakeChangeOutboxRepository,
 };
+use crate::domain::lake::LakeChangeEvent;
 
 #[derive(Debug, Clone, FromRow)]
 struct LakeChangeOutboxRow {
@@ -47,6 +48,26 @@ pub struct PostgresLakeChangeOutboxRepository {
 impl PostgresLakeChangeOutboxRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    pub async fn record_event_conn(
+        connection: &mut PgConnection,
+        event: &LakeChangeEvent,
+    ) -> Result<(), String> {
+        sqlx::query(
+            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id,producer_revision_id,materialization_run_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(event.workspace_id)
+        .bind(event.lake_table_id)
+        .bind(event.change_type.as_str())
+        .bind(event.producer_type.as_str())
+        .bind(event.producer_id)
+        .bind(event.producer_revision_id)
+        .bind(event.materialization_run_id)
+        .execute(connection)
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
 
@@ -122,7 +143,25 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{LakeChangeOutboxEvent, LakeChangeOutboxRow};
+    use super::{LakeChangeOutboxEvent, LakeChangeOutboxRow, PostgresLakeChangeOutboxRepository};
+    use crate::domain::lake::{
+        LakeChangeEvent as DomainLakeChangeEvent, LakeChangeType, LakeProducerType,
+    };
+
+    #[test]
+    fn record_event_connection_helper_accepts_a_typed_domain_event() {
+        let event = DomainLakeChangeEvent::new(
+            Uuid::new_v4(),
+            Some(Uuid::new_v4()),
+            LakeChangeType::Created,
+            LakeProducerType::Query,
+            Some(Uuid::new_v4()),
+            None,
+            None,
+        );
+        let _record = PostgresLakeChangeOutboxRepository::record_event_conn;
+        assert_eq!(event.change_type.as_str(), "CREATED");
+    }
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {

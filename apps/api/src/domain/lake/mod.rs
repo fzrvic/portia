@@ -1,10 +1,12 @@
 //! Lake bounded context domain models, entities, and validation invariants.
 
+pub mod change_event;
 pub mod name;
 pub mod origin;
 pub mod status;
 pub mod table;
 
+pub use change_event::{LakeChangeEvent, LakeChangeType};
 pub use name::{normalized_table_name, quoted_table_name, DatasetTableMembership, LakeTableName};
 pub use origin::{LakeProducer, LakeProducerType};
 pub use status::LakeTableStatus;

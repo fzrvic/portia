@@ -35,10 +35,13 @@ impl Serialize for LakeTable {
         let mut state = serializer.serialize_struct("LakeTable", 9)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("workspace_id", &self.workspace_id)?;
-        state.serialize_field("raw_file_id", &match &self.origin {
-            LakeProducer::RawFile { raw_file_id } => Some(*raw_file_id),
-            _ => None,
-        })?;
+        state.serialize_field(
+            "raw_file_id",
+            &match &self.origin {
+                LakeProducer::RawFile { raw_file_id } => Some(*raw_file_id),
+                _ => None,
+            },
+        )?;
         state.serialize_field("source_table_name", &self.origin.source_relation())?;
         state.serialize_field("name", &self.name)?;
         state.serialize_field("row_count", &self.row_count)?;

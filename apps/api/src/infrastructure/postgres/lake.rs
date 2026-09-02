@@ -6,8 +6,12 @@ use crate::{
     application::ports::lake::LakeRepository,
     domain::{
         data_schema::RelationSchema,
-        lake::{LakeProducer, LakeProducerType, LakeTable, LakeTableName, LakeTableStatus},
+        lake::{
+            LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable,
+            LakeTableName, LakeTableStatus,
+        },
     },
+    infrastructure::postgres::lake_change_outbox::PostgresLakeChangeOutboxRepository,
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -281,15 +285,19 @@ impl LakeRepository for PostgresLakeRepository {
         .execute(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
-        sqlx::query(
-            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,'CREATED','QUERY',$3)",
+        PostgresLakeChangeOutboxRepository::record_event_conn(
+            &mut transaction,
+            &LakeChangeEvent::new(
+                workspace_id,
+                Some(lake_table_row.id),
+                LakeChangeType::Created,
+                LakeProducerType::Query,
+                Some(asset_id),
+                None,
+                None,
+            ),
         )
-        .bind(workspace_id)
-        .bind(lake_table_row.id)
-        .bind(asset_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
 
         transaction.commit().await.map_err(|e| e.to_string())?;
         let origin = LakeProducer::QueryExport {
@@ -332,9 +340,9 @@ impl LakeRepository for PostgresLakeRepository {
         .await
         .map_err(|e| e.to_string())?
         {
-            "REPLACED"
+            LakeChangeType::Replaced
         } else {
-            "CREATED"
+            LakeChangeType::Created
         };
 
         sqlx::query(
@@ -346,16 +354,19 @@ impl LakeRepository for PostgresLakeRepository {
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-        sqlx::query(
-            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,$3,'RAW_FILE',$4)",
+        PostgresLakeChangeOutboxRepository::record_event_conn(
+            &mut tx,
+            &LakeChangeEvent::new(
+                workspace_id,
+                Some(table_row.id),
+                change_type,
+                LakeProducerType::RawFile,
+                Some(raw_file_id),
+                None,
+                None,
+            ),
         )
-        .bind(workspace_id)
-        .bind(table_row.id)
-        .bind(change_type)
-        .bind(raw_file_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
 
         tx.commit().await.map_err(|e| e.to_string())?;
         let origin = LakeProducer::RawFile { raw_file_id };
@@ -395,6 +406,19 @@ impl LakeRepository for PostgresLakeRepository {
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
+        PostgresLakeChangeOutboxRepository::record_event_conn(
+            &mut tx,
+            &LakeChangeEvent::new(
+                workspace_id,
+                Some(table_id),
+                LakeChangeType::Deleted,
+                LakeProducerType::Dataset,
+                None,
+                None,
+                None,
+            ),
+        )
+        .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(Ok(()))
     }
@@ -412,7 +436,6 @@ impl LakeRepository for PostgresLakeRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-
         Ok(row)
     }
 
@@ -449,8 +472,19 @@ impl LakeRepository for PostgresLakeRepository {
             .bind(workspace_id).bind(source_relation).bind(name).bind(row_count).bind(&schema_json).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
         sqlx::query("INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,producer_revision_id,materialization_run_id,source_relation) VALUES ($1,'DBT_MODEL',$2,$3,$4,$5) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='DBT_MODEL',producer_id=EXCLUDED.producer_id,producer_revision_id=EXCLUDED.producer_revision_id,materialization_run_id=EXCLUDED.materialization_run_id,source_relation=EXCLUDED.source_relation")
             .bind(table_row.id).bind(model_id).bind(revision_id).bind(run_id).bind(source_relation).execute(&mut *tx).await.map_err(|e| e.to_string())?;
-        sqlx::query("INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id,producer_revision_id,materialization_run_id) VALUES ($1,$2,'MATERIALIZED','DBT_MODEL',$3,$4,$5)")
-            .bind(workspace_id).bind(table_row.id).bind(model_id).bind(revision_id).bind(run_id).execute(&mut *tx).await.map_err(|e| e.to_string())?;
+        PostgresLakeChangeOutboxRepository::record_event_conn(
+            &mut tx,
+            &LakeChangeEvent::new(
+                workspace_id,
+                Some(table_row.id),
+                LakeChangeType::Materialized,
+                LakeProducerType::DbtModel,
+                Some(model_id),
+                Some(revision_id),
+                Some(run_id),
+            ),
+        )
+        .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         let origin = LakeProducer::DbtModel {
             project_id: None,
