@@ -115,7 +115,7 @@ impl McpServer {
                 p.workspace_id,
                 p.name,
                 p.execution_id,
-                environment.provider_type,
+                environment.provider_type.to_string(),
                 db_path,
             )
             .await

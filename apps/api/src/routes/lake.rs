@@ -238,7 +238,7 @@ pub async fn create_table_from_query(
             workspace_id,
             payload.name,
             payload.execution_id,
-            environment.provider_type,
+            environment.provider_type.to_string(),
             db_path,
         )
         .await

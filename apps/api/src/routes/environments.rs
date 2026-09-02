@@ -10,13 +10,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::{
-        ports::environment::{
-            CreateEnvironmentInput, DataEnvironmentRecord as DataEnvironment,
-            TableSchemaRecord as TableSchema,
-        },
-        EnvironmentApplicationService,
-    },
+    application::{ports::environment::CreateEnvironmentInput, EnvironmentApplicationService},
+    domain::environments::{DataEnvironment, TableSchema},
     AppState,
 };
 
@@ -154,7 +149,7 @@ pub async fn query(
         .submit_query(
             workspace_id,
             environment.id,
-            &environment.provider_type,
+            environment.provider_type.as_str(),
             db_path,
             &valid_sql,
             purpose.as_str(),

@@ -1,0 +1,117 @@
+//! Provider type enum and environment name validation.
+
+use std::{fmt, str::FromStr};
+use serde::{Deserialize, Serialize};
+
+/// Supported data environment engine/provider types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ProviderType {
+    DuckDb,
+    Sqlite,
+}
+
+impl ProviderType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::DuckDb => "DUCKDB",
+            Self::Sqlite => "SQLITE",
+        }
+    }
+
+    pub fn default_file_extension(&self) -> &'static str {
+        match self {
+            Self::DuckDb => ".duckdb",
+            Self::Sqlite => ".db",
+        }
+    }
+
+    pub fn default_engine_type(&self) -> &'static str {
+        match self {
+            Self::DuckDb => "DUCKDB_FILE",
+            Self::Sqlite => "SQLITE_FILE",
+        }
+    }
+
+    pub fn default_storage_type(&self) -> &'static str {
+        "BACKEND_FILE"
+    }
+
+    pub fn is_duckdb(&self) -> bool {
+        matches!(self, Self::DuckDb)
+    }
+
+    pub fn is_sqlite(&self) -> bool {
+        matches!(self, Self::Sqlite)
+    }
+}
+
+impl fmt::Display for ProviderType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+impl FromStr for ProviderType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_uppercase().as_str() {
+            "DUCKDB" => Ok(Self::DuckDb),
+            "SQLITE" => Ok(Self::Sqlite),
+            other => Err(format!("Unsupported provider type: '{other}'")),
+        }
+    }
+}
+
+/// Validate environment name.
+pub fn validate_environment_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Environment name cannot be empty".to_string());
+    }
+    if trimmed.len() > 100 {
+        return Err("Environment name must be 100 characters or shorter".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_type_parsing_and_properties() {
+        assert_eq!(
+            "DUCKDB".parse::<ProviderType>().unwrap(),
+            ProviderType::DuckDb
+        );
+        assert_eq!(
+            "sqlite".parse::<ProviderType>().unwrap(),
+            ProviderType::Sqlite
+        );
+        assert!("MYSQL".parse::<ProviderType>().is_err());
+
+        assert_eq!(ProviderType::DuckDb.as_str(), "DUCKDB");
+        assert_eq!(ProviderType::Sqlite.to_string(), "SQLITE");
+
+        assert_eq!(ProviderType::DuckDb.default_file_extension(), ".duckdb");
+        assert_eq!(ProviderType::Sqlite.default_file_extension(), ".db");
+
+        assert!(ProviderType::DuckDb.is_duckdb());
+        assert!(!ProviderType::DuckDb.is_sqlite());
+        assert!(ProviderType::Sqlite.is_sqlite());
+        assert!(!ProviderType::Sqlite.is_duckdb());
+    }
+
+    #[test]
+    fn validates_environment_name_invariants() {
+        assert!(validate_environment_name("").is_err());
+        assert!(validate_environment_name("   ").is_err());
+        assert!(validate_environment_name(&"a".repeat(101)).is_err());
+        assert_eq!(
+            validate_environment_name(" dev-duckdb ").unwrap(),
+            "dev-duckdb"
+        );
+    }
+}

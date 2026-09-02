@@ -71,7 +71,7 @@ impl EnvironmentApplicationService {
             .as_ref()
             .ok_or_else(|| "Schema inspector not configured".to_string())?;
         inspector
-            .inspect_schema(env.provider_type()?, db_path.to_string())
+            .inspect_schema(env.provider_type, db_path.to_string())
             .await
     }
 
@@ -180,16 +180,15 @@ mod tests {
             workspace_id: Uuid,
             input: CreateEnvironmentInput,
         ) -> Result<DataEnvironmentRecord, String> {
-            let env = DataEnvironmentRecord {
-                id: Uuid::new_v4(),
+            let provider = input.provider_type.parse()?;
+            let env = crate::domain::environments::DataEnvironment::new(
+                Uuid::new_v4(),
                 workspace_id,
-                name: input.name,
-                provider_type: input.provider_type,
-                engine_type: "DUCKDB_FILE".to_string(),
-                storage_type: "BACKEND_FILE".to_string(),
-                config: input.config.unwrap_or(serde_json::json!({})),
-                created_at: chrono::Utc::now(),
-            };
+                &input.name,
+                provider,
+                input.config,
+                chrono::Utc::now(),
+            )?;
             self.environments.lock().unwrap().push(env.clone());
             Ok(env)
         }

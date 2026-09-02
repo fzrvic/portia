@@ -174,7 +174,7 @@ impl WorkspaceLakeRefreshService {
                         .reconcile_and_swap_environment(
                             input.workspace_id,
                             environment.id,
-                            environment.provider_type()?,
+                            environment.provider_type,
                             memberships.clone(),
                             targeted_refresh,
                             input.job_id,

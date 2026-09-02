@@ -3,8 +3,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::application::ports::environment::{
-    CreateEnvironmentInput, DataEnvironmentRecord, EnvironmentRepository,
+    CreateEnvironmentInput, EnvironmentRepository,
 };
+use crate::domain::environments::{DataEnvironment, ProviderType};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct DataEnvironmentRow {
@@ -18,13 +19,14 @@ pub(crate) struct DataEnvironmentRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<DataEnvironmentRow> for DataEnvironmentRecord {
+impl From<DataEnvironmentRow> for DataEnvironment {
     fn from(row: DataEnvironmentRow) -> Self {
+        let provider_type = row.provider_type.parse().unwrap_or(ProviderType::DuckDb);
         Self {
             id: row.id,
             workspace_id: row.workspace_id,
             name: row.name,
-            provider_type: row.provider_type,
+            provider_type,
             engine_type: row.engine_type,
             storage_type: row.storage_type,
             config: row.config,
@@ -46,7 +48,7 @@ impl PostgresEnvironmentRepository {
 
 #[async_trait::async_trait]
 impl EnvironmentRepository for PostgresEnvironmentRepository {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<DataEnvironmentRecord>, String> {
+    async fn list(&self, workspace_id: Uuid) -> Result<Vec<DataEnvironment>, String> {
         let rows = sqlx::query_as::<_, DataEnvironmentRow>(
             "SELECT * FROM data_environments WHERE workspace_id = $1 ORDER BY created_at ASC",
         )
@@ -62,7 +64,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         &self,
         workspace_id: Uuid,
         environment_id: Uuid,
-    ) -> Result<Option<DataEnvironmentRecord>, String> {
+    ) -> Result<Option<DataEnvironment>, String> {
         let row = sqlx::query_as::<_, DataEnvironmentRow>(
             "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2",
         )
@@ -79,7 +81,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         &self,
         workspace_id: Uuid,
         input: CreateEnvironmentInput,
-    ) -> Result<DataEnvironmentRecord, String> {
+    ) -> Result<DataEnvironment, String> {
         let engine_type = match input.provider_type.as_str() {
             "DUCKDB" => "DUCKDB_FILE",
             "SQLITE" => "SQLITE_FILE",
@@ -108,7 +110,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         &self,
         environment_id: Uuid,
         config: serde_json::Value,
-    ) -> Result<DataEnvironmentRecord, String> {
+    ) -> Result<DataEnvironment, String> {
         sqlx::query_as::<_, DataEnvironmentRow>(
             "UPDATE data_environments SET config=$1 WHERE id=$2 RETURNING *",
         )
@@ -130,7 +132,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         Ok(())
     }
 
-    async fn list_all(&self) -> Result<Vec<DataEnvironmentRecord>, String> {
+    async fn list_all(&self) -> Result<Vec<DataEnvironment>, String> {
         let rows = sqlx::query_as::<_, DataEnvironmentRow>(
             "SELECT * FROM data_environments ORDER BY created_at",
         )
@@ -168,7 +170,8 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{DataEnvironmentRecord, DataEnvironmentRow};
+    use super::{DataEnvironment, DataEnvironmentRow};
+    use crate::domain::environments::ProviderType;
 
     #[test]
     fn row_mapping_maps_all_fields_with_nulls_and_timestamps() {
@@ -187,9 +190,9 @@ mod tests {
             created_at: now,
         };
 
-        let record: DataEnvironmentRecord = row.into();
+        let record: DataEnvironment = row.into();
         assert_eq!(record.id, id);
-        assert_eq!(record.provider_type, "DUCKDB");
+        assert_eq!(record.provider_type, ProviderType::DuckDb);
         assert_eq!(record.config["db_path"], "/tmp/duckdb");
     }
 }

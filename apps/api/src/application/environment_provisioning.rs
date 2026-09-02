@@ -57,16 +57,14 @@ mod tests {
             input: CreateEnvironmentInput,
         ) -> Result<DataEnvironmentRecord, String> {
             let provider = input.provider_type.parse::<ProviderType>()?;
-            let record = DataEnvironmentRecord {
-                id: Uuid::new_v4(),
+            let record = DataEnvironmentRecord::new(
+                Uuid::new_v4(),
                 workspace_id,
-                name: input.name,
-                provider_type: provider.to_string(),
-                engine_type: provider.default_engine_type().to_string(),
-                storage_type: provider.default_storage_type().to_string(),
-                config: input.config.unwrap_or_else(|| serde_json::json!({})),
-                created_at: Utc::now(),
-            };
+                &input.name,
+                provider,
+                input.config,
+                Utc::now(),
+            )?;
             self.records.lock().unwrap().push(record.clone());
             Ok(record)
         }
@@ -187,7 +185,7 @@ impl EnvironmentProvisioningService {
         ] {
             if !existing
                 .iter()
-                .any(|environment| environment.provider_type().ok() == Some(provider))
+                .any(|environment| environment.provider_type == provider)
             {
                 self.create(
                     workspace_id,
@@ -207,7 +205,7 @@ impl EnvironmentProvisioningService {
         for environment in self.repository.list_all().await? {
             let path = self
                 .provisioner
-                .provision(environment.id, environment.provider_type()?)
+                .provision(environment.id, environment.provider_type)
                 .await?;
             let mut config = environment.config;
             config["db_path"] = serde_json::json!(path);

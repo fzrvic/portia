@@ -109,7 +109,7 @@ impl JobManager {
         )
         .bind(workspace_id)
         .bind(environment.id)
-        .bind(&environment.provider_type)
+        .bind(environment.provider_type.as_str())
         .bind(db_path)
         .bind(sql_text)
         .bind(purpose)

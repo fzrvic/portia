@@ -60,7 +60,7 @@ pub(super) async fn submit(
         .submit_query(
             input.workspace_id,
             input.environment_id,
-            &environment.provider_type,
+            environment.provider_type.as_str(),
             db_path,
             &input.sql,
             "EDITOR",
