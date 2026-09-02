@@ -3,12 +3,14 @@
 pub mod asset;
 pub mod file;
 pub mod format;
+pub mod kaggle;
 pub mod name;
 pub mod provider;
 
 pub use asset::RawAsset;
 pub use file::RawFile;
 pub use format::{supported_format, RawAssetFormat};
+pub use kaggle::{KaggleRemoteFile, KaggleSearchResult};
 pub use name::{safe_file_name, RawAssetName};
 pub use provider::{ImportProvider, ImportSource};
 

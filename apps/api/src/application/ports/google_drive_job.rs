@@ -1,29 +1,11 @@
 //! Google Drive import job application port.
 
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::import_progress::ImportProgress;
+pub use crate::domain::jobs::{GoogleDriveImportJob, ImportProgress};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GoogleDriveImportJobRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub raw_asset_id: Option<Uuid>,
-    pub status: String,
-    pub file_id: String,
-    pub file_name: String,
-    pub display_name: String,
-    pub description: Option<String>,
-    pub source_metadata: serde_json::Value,
-    pub bytes_downloaded: i64,
-    pub max_bytes: i64,
-    pub error_message: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-}
+// Transitional type alias for backwards compatibility
+pub type GoogleDriveImportJobRecord = GoogleDriveImportJob;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -38,17 +20,17 @@ pub trait GoogleDriveJobRepository: Send + Sync {
         description: Option<&str>,
         source_metadata: serde_json::Value,
         max_bytes: i64,
-    ) -> Result<GoogleDriveImportJobRecord, String>;
+    ) -> Result<GoogleDriveImportJob, String>;
     async fn get_google_drive_import_job(
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<GoogleDriveImportJobRecord>, String>;
+    ) -> Result<Option<GoogleDriveImportJob>, String>;
     async fn fail_google_drive_import_job(&self, job_id: Uuid, error: &str) -> Result<(), String>;
     async fn start_google_drive_import_job(
         &self,
         job_id: Uuid,
-    ) -> Result<Option<GoogleDriveImportJobRecord>, String>;
+    ) -> Result<Option<GoogleDriveImportJob>, String>;
     async fn update_google_drive_import_progress(
         &self,
         job_id: Uuid,

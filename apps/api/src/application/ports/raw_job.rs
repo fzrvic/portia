@@ -1,30 +1,12 @@
 //! Raw Kaggle dataset import job application port.
 
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::import_progress::ImportProgress;
+pub use crate::domain::jobs::{ImportProgress, KaggleImportJob};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DatasetImportJobRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub raw_asset_id: Option<Uuid>,
-    pub status: String,
-    pub dataset_ref: String,
-    pub file_name: String,
-    pub display_name: String,
-    pub description: Option<String>,
-    pub source_metadata: serde_json::Value,
-    pub bytes_downloaded: i64,
-    pub max_bytes: i64,
-    pub terms_acknowledged_at: DateTime<Utc>,
-    pub error_message: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-}
+// Transitional type aliases for backwards compatibility
+pub type DatasetImportJobRecord = KaggleImportJob;
+pub type KaggleImportJobRecord = KaggleImportJob;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -39,17 +21,17 @@ pub trait RawJobRepository: Send + Sync {
         description: Option<&str>,
         source_metadata: serde_json::Value,
         max_bytes: i64,
-    ) -> Result<DatasetImportJobRecord, String>;
+    ) -> Result<KaggleImportJob, String>;
     async fn get_kaggle_import_job(
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<DatasetImportJobRecord>, String>;
+    ) -> Result<Option<KaggleImportJob>, String>;
     async fn fail_kaggle_import_job(&self, job_id: Uuid, error: &str) -> Result<(), String>;
     async fn start_kaggle_import_job(
         &self,
         job_id: Uuid,
-    ) -> Result<Option<DatasetImportJobRecord>, String>;
+    ) -> Result<Option<KaggleImportJob>, String>;
     async fn update_kaggle_import_progress(
         &self,
         job_id: Uuid,

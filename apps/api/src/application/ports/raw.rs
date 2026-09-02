@@ -1,28 +1,14 @@
 //! Raw assets application port.
 
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::raw_assets::{RawAsset, RawFile};
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct KaggleFileRecord {
-    pub name: String,
-    pub size_bytes: Option<u64>,
-}
+pub use crate::domain::raw_assets::{KaggleRemoteFile, KaggleSearchResult};
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct KaggleSearchResultRecord {
-    pub dataset_ref: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub url: String,
-    pub license_name: Option<String>,
-    pub version: Option<String>,
-    pub files: Vec<KaggleFileRecord>,
-}
+// Transitional type aliases for backwards compatibility
+pub type KaggleFileRecord = KaggleRemoteFile;
+pub type KaggleSearchResultRecord = KaggleSearchResult;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]

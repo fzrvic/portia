@@ -1,27 +1,15 @@
 //! Lake persistence and jobs application port.
 
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::lake::{
     ImportedLakeTable, LakeProducer, LakeTableName, LakeTable,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LakeImportJobRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub workflow_id: String,
-    pub raw_file_ids: serde_json::Value,
-    pub table_names: serde_json::Value,
-    pub created_table_ids: serde_json::Value,
-    pub status: String,
-    pub error_message: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-}
+pub use crate::domain::jobs::LakeImportJob;
+
+// Transitional type alias for backwards compatibility
+pub type LakeImportJobRecord = LakeImportJob;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]

@@ -1,66 +1,12 @@
 //! Dataset persistence and reconciliation jobs application port.
 
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::domain::datasets::{Dataset, DatasetName, DatasetOperation, DatasetOperationKind};
+use crate::domain::datasets::Dataset;
+pub use crate::domain::jobs::DatasetReconciliationJob;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DatasetReconciliationJobRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub dataset_id: Uuid,
-    pub operation: String,
-    pub requested_name: Option<String>,
-    pub requested_description: Option<String>,
-    pub requested_table_ids: serde_json::Value,
-    pub workflow_id: String,
-    pub status: String,
-    pub error_message: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-}
-
-impl DatasetReconciliationJobRecord {
-    pub fn operation_kind(&self) -> Result<DatasetOperationKind, String> {
-        self.operation.parse()
-    }
-
-    pub fn to_domain_operation(&self) -> Result<DatasetOperation, String> {
-        let kind: DatasetOperationKind = self.operation.parse()?;
-        let table_ids: Vec<Uuid> = serde_json::from_value(self.requested_table_ids.clone())
-            .unwrap_or_default();
-        match kind {
-            DatasetOperationKind::Create => {
-                let name_str = self
-                    .requested_name
-                    .as_deref()
-                    .ok_or_else(|| "Requested name is required for CREATE operation".to_string())?;
-                let name = DatasetName::new(name_str)?;
-                Ok(DatasetOperation::Create {
-                    name,
-                    description: self.requested_description.clone(),
-                    lake_table_ids: table_ids,
-                })
-            }
-            DatasetOperationKind::Update => {
-                let name = self
-                    .requested_name
-                    .as_deref()
-                    .map(DatasetName::new)
-                    .transpose()?;
-                Ok(DatasetOperation::Update {
-                    name,
-                    description: self.requested_description.clone(),
-                    lake_table_ids: table_ids,
-                })
-            }
-            DatasetOperationKind::Delete => Ok(DatasetOperation::Delete),
-        }
-    }
-}
+// Transitional type alias for backwards compatibility
+pub type DatasetReconciliationJobRecord = DatasetReconciliationJob;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -103,22 +49,22 @@ pub trait DatasetJobRepository: Send + Sync {
         description: Option<String>,
         table_ids: Vec<Uuid>,
         workflow_id: String,
-    ) -> Result<DatasetReconciliationJobRecord, String>;
+    ) -> Result<DatasetReconciliationJob, String>;
     async fn fail_reconciliation_job(&self, id: Uuid, error: &str) -> Result<(), String>;
     async fn get_dataset_reconciliation_job(
         &self,
         workspace_id: Uuid,
         job_id: Uuid,
-    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+    ) -> Result<Option<DatasetReconciliationJob>, String>;
     async fn start_reconciliation_job(
         &self,
         job_id: Uuid,
-    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+    ) -> Result<Option<DatasetReconciliationJob>, String>;
     async fn complete_reconciliation_job(&self, id: Uuid) -> Result<(), String>;
     async fn find_reconciliation_job_by_id(
         &self,
         job_id: Uuid,
-    ) -> Result<Option<DatasetReconciliationJobRecord>, String>;
+    ) -> Result<Option<DatasetReconciliationJob>, String>;
 }
 
 #[async_trait::async_trait]
