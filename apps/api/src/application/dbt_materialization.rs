@@ -106,7 +106,7 @@ impl DbtMaterializationService {
                     .await
                     .map_err(|error| error.to_string())?
                     .ok_or_else(|| "dbt materialization run not found".to_string())?;
-                if existing.status == "COMPLETED" {
+                if existing.status == crate::domain::dbt::MaterializationStatus::Completed {
                     return Err("dbt materialization already completed".to_string());
                 }
                 return Err(format!(
@@ -144,7 +144,7 @@ impl DbtMaterializationService {
     ) -> Result<DbtRunRequest, String> {
         let run_id = command.run_id;
         if let Ok(Some(existing)) = self.runs.find_by_id(run_id).await {
-            if existing.status == "COMPLETED" {
+            if existing.status == crate::domain::dbt::MaterializationStatus::Completed {
                 return Err("dbt materialization already completed".to_string());
             }
         }
@@ -180,7 +180,7 @@ impl DbtMaterializationService {
             .find_by_id(run_id)
             .await
             .map_err(|error| error.to_string())?
-            .is_some_and(|run| run.status != "CANCELLED")
+            .is_some_and(|run| run.status != crate::domain::dbt::MaterializationStatus::Cancelled)
         {
             self.runs
                 .fail(run_id, error_message)
@@ -228,25 +228,26 @@ mod tests {
     }
 
     fn run(run_id: Uuid) -> DbtMaterializationRun {
-        DbtMaterializationRun {
-            id: run_id,
-            workspace_id: Uuid::new_v4(),
-            project_id: Uuid::new_v4(),
-            revision_id: Uuid::new_v4(),
-            model_id: Uuid::new_v4(),
-            workflow_id: "workflow".into(),
-            status: "QUEUED".into(),
-            relation_name: None,
-            target_database_path: None,
-            manifest_key: None,
-            run_results_key: None,
-            logs_key: None,
-            error_message: None,
-            created_at: Utc::now(),
-            started_at: None,
-            completed_at: None,
-            artifacts_purged_at: None,
-        }
+        DbtMaterializationRun::new(
+            run_id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            "workflow",
+            crate::domain::dbt::MaterializationStatus::Queued,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Utc::now(),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
     }
 
     fn service(
@@ -309,7 +310,7 @@ mod tests {
 
         let mut completed_runs = MockDbtMaterializationRepository::new();
         let mut completed = run(run_id);
-        completed.status = "COMPLETED".into();
+        completed.status = crate::domain::dbt::MaterializationStatus::Completed;
         completed_runs
             .expect_start()
             .returning(|_| Box::pin(async { Ok(None) }));
@@ -328,7 +329,7 @@ mod tests {
     async fn does_not_fail_a_cancelled_run() {
         let run_id = Uuid::new_v4();
         let mut cancelled = run(run_id);
-        cancelled.status = "CANCELLED".into();
+        cancelled.status = crate::domain::dbt::MaterializationStatus::Cancelled;
         let mut runs = MockDbtMaterializationRepository::new();
         runs.expect_find_by_id().returning(move |_| {
             let cancelled = cancelled.clone();

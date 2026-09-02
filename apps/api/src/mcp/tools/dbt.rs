@@ -33,7 +33,7 @@ impl McpServer {
             .await
             .map_err(|error| mcp_error(error.to_string()))?
             .ok_or_else(|| invalid("dbt materialization run not found"))?;
-        if !matches!(run.status.as_str(), "QUEUED" | "RUNNING") {
+        if !run.status.is_active() {
             return Err(invalid("dbt materialization is not active"));
         }
         self.state
@@ -104,7 +104,7 @@ impl McpServer {
             .await
             .map_err(|error| mcp_error(error.to_string()))?
             .ok_or_else(|| invalid("dbt project not found"))?;
-        if !input.confirm || project.name != input.expected_name {
+        if !input.confirm || project.name.as_str() != input.expected_name {
             return Err(invalid(
                 "confirm must be true and expected_name must exactly match",
             ));

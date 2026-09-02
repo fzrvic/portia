@@ -335,25 +335,26 @@ mod tests {
             &self,
             _cutoff: chrono::DateTime<Utc>,
         ) -> Result<Vec<DbtMaterializationRun>, DbtRepositoryError> {
-            let run = DbtMaterializationRun {
-                id: Uuid::new_v4(),
-                workspace_id: Uuid::new_v4(),
-                project_id: Uuid::new_v4(),
-                revision_id: Uuid::new_v4(),
-                model_id: Uuid::new_v4(),
-                workflow_id: "test-workflow".to_string(),
-                status: "COMPLETED".to_string(),
-                relation_name: None,
-                target_database_path: None,
-                manifest_key: None,
-                run_results_key: None,
-                logs_key: None,
-                error_message: None,
-                created_at: Utc::now(),
-                started_at: None,
-                completed_at: None,
-                artifacts_purged_at: None,
-            };
+            let run = DbtMaterializationRun::new(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                "test-workflow",
+                crate::domain::dbt::MaterializationStatus::Completed,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Utc::now(),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
             Ok(vec![run])
         }
         async fn mark_artifacts_purged(&self, _run_id: Uuid) -> Result<(), DbtRepositoryError> {
@@ -547,16 +548,17 @@ mod tests {
             &self,
             _cutoff: chrono::DateTime<Utc>,
         ) -> Result<Vec<DbtProjectRevision>, DbtRepositoryError> {
-            let revision = DbtProjectRevision {
-                id: Uuid::new_v4(),
-                project_id: Uuid::new_v4(),
-                revision_number: 1,
-                storage_prefix: "dbt/projects/rev/1".to_string(),
-                status: "PUBLISHED".to_string(),
-                created_at: Utc::now(),
-                published_at: Some(Utc::now()),
-                storage_purged_at: None,
-            };
+            let revision = DbtProjectRevision::new(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                1,
+                "dbt/projects/rev/1",
+                crate::domain::dbt::RevisionStatus::Published,
+                Utc::now(),
+                Some(Utc::now()),
+                None,
+            )
+            .unwrap();
             Ok(vec![revision])
         }
         async fn mark_revision_storage_purged(

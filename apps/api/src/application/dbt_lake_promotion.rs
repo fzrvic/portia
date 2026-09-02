@@ -61,7 +61,7 @@ impl DbtLakePromotionService {
             .await
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "dbt materialization run not found".to_string())?;
-        if run.status == "CANCELLED" {
+        if run.status == crate::domain::dbt::MaterializationStatus::Cancelled {
             return Err("dbt materialization cancelled".to_string());
         }
         let model = self

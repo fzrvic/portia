@@ -57,7 +57,7 @@ impl From<DbtProject> for DbtProjectResponse {
         Self {
             id: project.id,
             workspace_id: project.workspace_id,
-            name: project.name,
+            name: project.name.to_string(),
             description: project.description,
             current_revision_id: project.current_revision_id,
             created_at: project.created_at,
@@ -127,7 +127,7 @@ impl From<DbtMaterializationRun> for DbtMaterializationRunResponse {
             revision_id: run.revision_id,
             model_id: run.model_id,
             workflow_id: run.workflow_id,
-            status: run.status,
+            status: run.status.to_string(),
             relation_name: run.relation_name,
             target_database_path: run.target_database_path,
             manifest_key: run.manifest_key,
@@ -467,15 +467,15 @@ mod tests {
         let workspace_id: Uuid = "22222222-2222-2222-2222-222222222222".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let response = DbtProjectResponse::from(DbtProject {
-            id: project_id,
+        let response = DbtProjectResponse::from(DbtProject::new(
+            project_id,
             workspace_id,
-            name: "analytics".to_string(),
-            description: None,
-            current_revision_id: None,
-            created_at: now,
-            updated_at: now,
-        });
+            crate::domain::dbt::DbtProjectName::new("analytics").unwrap(),
+            None,
+            None,
+            now,
+            now,
+        ));
 
         let json = serde_json::to_value(response).unwrap();
         let obj = json.as_object().unwrap();
@@ -491,18 +491,18 @@ mod tests {
         let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let response = DbtModelResponse::from(DbtModel {
-            id: model_id,
+        let response = DbtModelResponse::from(DbtModel::new(
+            model_id,
             project_id,
-            revision_id: None,
-            name: "orders".to_string(),
-            path: "models/orders.sql".to_string(),
-            lake_table_name: "orders".to_string(),
-            enabled: true,
-            test_definitions: serde_json::json!([]),
-            created_at: now,
-            updated_at: now,
-        });
+            None,
+            "orders",
+            "models/orders.sql",
+            "orders",
+            true,
+            serde_json::json!([]),
+            now,
+            now,
+        ).unwrap());
 
         let json = serde_json::to_value(response).unwrap();
         let obj = json.as_object().unwrap();
@@ -521,25 +521,25 @@ mod tests {
         let model_id: Uuid = "33333333-3333-3333-3333-333333333333".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let response = DbtMaterializationRunResponse::from(DbtMaterializationRun {
+        let response = DbtMaterializationRunResponse::from(DbtMaterializationRun::new(
             id,
             workspace_id,
             project_id,
             revision_id,
             model_id,
-            workflow_id: "dbt-materialization-1".to_string(),
-            status: "COMPLETED".to_string(),
-            relation_name: Some("orders".to_string()),
-            target_database_path: None,
-            manifest_key: None,
-            run_results_key: None,
-            logs_key: None,
-            error_message: None,
-            created_at: now,
-            started_at: None,
-            completed_at: None,
-            artifacts_purged_at: None,
-        });
+            "dbt-materialization-1",
+            crate::domain::dbt::MaterializationStatus::Completed,
+            Some("orders".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            now,
+            None,
+            None,
+            None,
+        ).unwrap());
 
         let json = serde_json::to_value(response).unwrap();
         let obj = json.as_object().unwrap();

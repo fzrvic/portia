@@ -3,8 +3,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::ports::dbt::{
-    DbtModel, DbtProject, DbtProjectRepository, DbtProjectRevision, DbtRepositoryError,
+use crate::application::ports::dbt::{DbtProjectRepository, DbtRepositoryError};
+use crate::domain::dbt::{
+    DbtModel, DbtProject, DbtProjectName, DbtProjectRevision, RevisionStatus,
 };
 
 #[derive(sqlx::FromRow)]
@@ -20,10 +21,13 @@ struct DbtProjectRow {
 
 impl From<DbtProjectRow> for DbtProject {
     fn from(row: DbtProjectRow) -> Self {
+        let name = DbtProjectName::new(&row.name).unwrap_or_else(|_| {
+            DbtProjectName::new("project").unwrap()
+        });
         Self {
             id: row.id,
             workspace_id: row.workspace_id,
-            name: row.name,
+            name,
             description: row.description,
             current_revision_id: row.current_revision_id,
             created_at: row.created_at,
@@ -46,12 +50,16 @@ struct DbtProjectRevisionRow {
 
 impl From<DbtProjectRevisionRow> for DbtProjectRevision {
     fn from(row: DbtProjectRevisionRow) -> Self {
+        let status = row
+            .status
+            .parse::<RevisionStatus>()
+            .unwrap_or(RevisionStatus::Draft);
         Self {
             id: row.id,
             project_id: row.project_id,
             revision_number: row.revision_number,
             storage_prefix: row.storage_prefix,
-            status: row.status,
+            status,
             created_at: row.created_at,
             published_at: row.published_at,
             storage_purged_at: row.storage_purged_at,
@@ -546,7 +554,7 @@ mod tests {
         let project: DbtProject = row_with_nulls.into();
         assert_eq!(project.id, id);
         assert_eq!(project.workspace_id, workspace_id);
-        assert_eq!(project.name, "analytics");
+        assert_eq!(project.name.as_str(), "analytics");
         assert!(project.description.is_none());
         assert!(project.current_revision_id.is_none());
         assert_eq!(project.created_at, created_at);
@@ -593,7 +601,7 @@ mod tests {
         assert_eq!(revision.project_id, project_id);
         assert_eq!(revision.revision_number, 1);
         assert_eq!(revision.storage_prefix, "dbt/rev1");
-        assert_eq!(revision.status, "DRAFT");
+        assert_eq!(revision.status, crate::domain::dbt::RevisionStatus::Draft);
         assert_eq!(revision.created_at, created_at);
         assert!(revision.published_at.is_none());
         assert!(revision.storage_purged_at.is_none());

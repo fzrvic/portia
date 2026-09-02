@@ -3,43 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
-
-#[derive(Debug, Clone)]
-pub struct DbtProject {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub name: String,
-    pub description: Option<String>,
-    pub current_revision_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone)]
-pub struct DbtProjectRevision {
-    pub id: Uuid,
-    pub project_id: Uuid,
-    pub revision_number: i32,
-    pub storage_prefix: String,
-    pub status: String,
-    pub created_at: DateTime<Utc>,
-    pub published_at: Option<DateTime<Utc>>,
-    pub storage_purged_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct DbtModel {
-    pub id: Uuid,
-    pub project_id: Uuid,
-    pub revision_id: Option<Uuid>,
-    pub name: String,
-    pub path: String,
-    pub lake_table_name: String,
-    pub enabled: bool,
-    pub test_definitions: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
+use crate::domain::dbt::{DbtModel, DbtProject, DbtProjectRevision};
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -196,7 +160,10 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{DbtModel, DbtProject, DbtProjectRepository, DbtProjectRevision};
+    use super::DbtProjectRepository;
+    use crate::domain::dbt::{
+        DbtModel, DbtProject, DbtProjectName, DbtProjectRevision, RevisionStatus,
+    };
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
@@ -213,43 +180,45 @@ mod tests {
         let model_id: Uuid = "44444444-4444-4444-4444-444444444444".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let project = DbtProject {
-            id: project_id,
+        let project = DbtProject::new(
+            project_id,
             workspace_id,
-            name: "analytics".to_string(),
-            description: None,
-            current_revision_id: Some(revision_id),
-            created_at: now,
-            updated_at: now,
-        };
+            DbtProjectName::new("analytics").unwrap(),
+            None,
+            Some(revision_id),
+            now,
+            now,
+        );
         assert_eq!(project.id, project_id);
-        assert_eq!(project.name, "analytics");
+        assert_eq!(project.name.as_str(), "analytics");
 
-        let revision = DbtProjectRevision {
-            id: revision_id,
+        let revision = DbtProjectRevision::new(
+            revision_id,
             project_id,
-            revision_number: 7,
-            storage_prefix: "dbt/projects/analytics/revisions/7".to_string(),
-            status: "PUBLISHED".to_string(),
-            created_at: now,
-            published_at: Some(now),
-            storage_purged_at: None,
-        };
+            7,
+            "dbt/projects/analytics/revisions/7",
+            RevisionStatus::Published,
+            now,
+            Some(now),
+            None,
+        )
+        .unwrap();
         assert_eq!(revision.revision_number, 7);
-        assert_eq!(revision.status, "PUBLISHED");
+        assert_eq!(revision.status, RevisionStatus::Published);
 
-        let model = DbtModel {
-            id: model_id,
+        let model = DbtModel::new(
+            model_id,
             project_id,
-            revision_id: Some(revision_id),
-            name: "orders".to_string(),
-            path: "models/orders.sql".to_string(),
-            lake_table_name: "orders".to_string(),
-            enabled: true,
-            test_definitions: serde_json::json!([]),
-            created_at: now,
-            updated_at: now,
-        };
+            Some(revision_id),
+            "orders",
+            "models/orders.sql",
+            "orders",
+            true,
+            serde_json::json!([]),
+            now,
+            now,
+        )
+        .unwrap();
         assert_eq!(model.name, "orders");
         assert_eq!(model.path, "models/orders.sql");
         assert!(model.enabled);

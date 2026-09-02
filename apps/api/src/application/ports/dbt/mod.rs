@@ -1,16 +1,13 @@
-//! Application-owned records and repository contracts for the dbt bounded
-//! context.
-//!
-//! SQLx error and row-mapping coupling is retained temporarily and removed in
-//! the semantic DDD cleanup stage.
+//! Application-owned repository contracts for the dbt bounded context.
 
 mod error;
 mod materialization;
 mod project;
 
+pub use crate::domain::dbt::{DbtMaterializationRun, DbtModel, DbtProject, DbtProjectRevision};
 pub use error::DbtRepositoryError;
-pub use materialization::{DbtMaterializationRepository, DbtMaterializationRun};
-pub use project::{DbtModel, DbtProject, DbtProjectRepository, DbtProjectRevision};
+pub use materialization::DbtMaterializationRepository;
+pub use project::DbtProjectRepository;
 
 #[cfg(test)]
 pub use materialization::MockDbtMaterializationRepository;

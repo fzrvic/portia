@@ -2,27 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
-
-#[derive(Debug, Clone)]
-pub struct DbtMaterializationRun {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub project_id: Uuid,
-    pub revision_id: Uuid,
-    pub model_id: Uuid,
-    pub workflow_id: String,
-    pub status: String,
-    pub relation_name: Option<String>,
-    pub target_database_path: Option<String>,
-    pub manifest_key: Option<String>,
-    pub run_results_key: Option<String>,
-    pub logs_key: Option<String>,
-    pub error_message: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
-    pub artifacts_purged_at: Option<DateTime<Utc>>,
-}
+use crate::domain::dbt::DbtMaterializationRun;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -76,7 +56,8 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{DbtMaterializationRepository, DbtMaterializationRun};
+    use super::DbtMaterializationRepository;
+    use crate::domain::dbt::{DbtMaterializationRun, MaterializationStatus};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
@@ -88,28 +69,29 @@ mod tests {
     #[test]
     fn materialization_run_record_preserves_its_fields() {
         let id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
-        let run = DbtMaterializationRun {
+        let run = DbtMaterializationRun::new(
             id,
-            workspace_id: "22222222-2222-2222-2222-222222222222".parse().unwrap(),
-            project_id: "33333333-3333-3333-3333-333333333333".parse().unwrap(),
-            revision_id: "44444444-4444-4444-4444-444444444444".parse().unwrap(),
-            model_id: "55555555-5555-5555-5555-555555555555".parse().unwrap(),
-            workflow_id: "dbt-materialization-1".to_string(),
-            status: "COMPLETED".to_string(),
-            relation_name: Some("orders".to_string()),
-            target_database_path: None,
-            manifest_key: None,
-            run_results_key: None,
-            logs_key: None,
-            error_message: None,
-            created_at: Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap(),
-            started_at: None,
-            completed_at: None,
-            artifacts_purged_at: None,
-        };
+            "22222222-2222-2222-2222-222222222222".parse().unwrap(),
+            "33333333-3333-3333-3333-333333333333".parse().unwrap(),
+            "44444444-4444-4444-4444-444444444444".parse().unwrap(),
+            "55555555-5555-5555-5555-555555555555".parse().unwrap(),
+            "dbt-materialization-1",
+            MaterializationStatus::Completed,
+            Some("orders".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
 
         assert_eq!(run.id, id);
-        assert_eq!(run.status, "COMPLETED");
+        assert_eq!(run.status, MaterializationStatus::Completed);
         assert_eq!(run.relation_name.as_deref(), Some("orders"));
     }
 }

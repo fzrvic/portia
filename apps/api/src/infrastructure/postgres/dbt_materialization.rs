@@ -2,9 +2,8 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::ports::dbt::{
-    DbtMaterializationRepository, DbtMaterializationRun, DbtRepositoryError,
-};
+use crate::application::ports::dbt::{DbtMaterializationRepository, DbtRepositoryError};
+use crate::domain::dbt::{DbtMaterializationRun, MaterializationStatus};
 
 #[derive(sqlx::FromRow)]
 struct DbtMaterializationRunRow {
@@ -29,6 +28,10 @@ struct DbtMaterializationRunRow {
 
 impl From<DbtMaterializationRunRow> for DbtMaterializationRun {
     fn from(row: DbtMaterializationRunRow) -> Self {
+        let status = row
+            .status
+            .parse::<MaterializationStatus>()
+            .unwrap_or(MaterializationStatus::Queued);
         Self {
             id: row.id,
             workspace_id: row.workspace_id,
@@ -36,7 +39,7 @@ impl From<DbtMaterializationRunRow> for DbtMaterializationRun {
             revision_id: row.revision_id,
             model_id: row.model_id,
             workflow_id: row.workflow_id,
-            status: row.status,
+            status,
             relation_name: row.relation_name,
             target_database_path: row.target_database_path,
             manifest_key: row.manifest_key,
@@ -286,7 +289,7 @@ mod tests {
         assert_eq!(run.revision_id, revision_id);
         assert_eq!(run.model_id, model_id);
         assert_eq!(run.workflow_id, "wf-1");
-        assert_eq!(run.status, "QUEUED");
+        assert_eq!(run.status, crate::domain::dbt::MaterializationStatus::Queued);
         assert!(run.relation_name.is_none());
         assert!(run.target_database_path.is_none());
         assert!(run.manifest_key.is_none());

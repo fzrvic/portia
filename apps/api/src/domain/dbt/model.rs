@@ -1,8 +1,64 @@
 use std::path::{Component, Path};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::execution_policy::validate_model_template;
+
+/// DbtModel entity representing a transformed relational model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DbtModel {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub revision_id: Option<Uuid>,
+    pub name: String,
+    pub path: String,
+    pub lake_table_name: String,
+    pub enabled: bool,
+    pub test_definitions: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl DbtModel {
+    pub fn new(
+        id: Uuid,
+        project_id: Uuid,
+        revision_id: Option<Uuid>,
+        name: impl Into<String>,
+        path: impl Into<String>,
+        lake_table_name: impl Into<String>,
+        enabled: bool,
+        test_definitions: serde_json::Value,
+        created_at: DateTime<Utc>,
+        updated_at: DateTime<Utc>,
+    ) -> Result<Self, String> {
+        let name = validate_identifier("Model name", name.into())?;
+        let lake_table_name = validate_identifier("Lake table name", lake_table_name.into())?;
+        let path = validate_model_path(path.into())?;
+        let tests: Vec<DbtTestDefinition> = serde_json::from_value(test_definitions.clone())
+            .map_err(|e| format!("Invalid test definitions: {e}"))?;
+        validate_tests(tests)?;
+
+        Ok(Self {
+            id,
+            project_id,
+            revision_id,
+            name,
+            path,
+            lake_table_name,
+            enabled,
+            test_definitions,
+            created_at,
+            updated_at,
+        })
+    }
+
+    pub fn tests(&self) -> Vec<DbtTestDefinition> {
+        serde_json::from_value(self.test_definitions.clone()).unwrap_or_default()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelDefinition {
