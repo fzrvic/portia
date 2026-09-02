@@ -13,6 +13,7 @@ impl McpServer {
     fn raw_service(&self) -> RawAssetApplicationService {
         RawAssetApplicationService::with_storage(
             self.state.raw_repo.clone(),
+            self.state.lake_repo.clone(),
             self.state.raw_storage.clone(),
         )
     }

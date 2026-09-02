@@ -44,6 +44,7 @@ pub struct CreateLakeImportReq {
 fn lake_service(state: &AppState) -> LakeApplicationService {
     LakeApplicationService::with_dependencies(
         state.lake_repo.clone(),
+        state.dataset_repo.clone(),
         state.lake_job_repo.clone(),
         state.lake_catalog_manager.clone(),
         Arc::new(state.temporal.clone()),
@@ -266,12 +267,7 @@ pub async fn create_table_from_query(
         );
         let table_ids = dataset.table_ids_vec();
         match dataset_service
-            .update_dataset(
-                workspace_id,
-                dataset.id,
-                dataset.description,
-                table_ids,
-            )
+            .update_dataset(workspace_id, dataset.id, dataset.description, table_ids)
             .await
         {
             Ok(job) => Some(job),

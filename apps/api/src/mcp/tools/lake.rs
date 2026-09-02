@@ -16,6 +16,7 @@ impl McpServer {
     fn lake_service(&self) -> LakeApplicationService {
         LakeApplicationService::with_dependencies(
             self.state.lake_repo.clone(),
+            self.state.dataset_repo.clone(),
             self.state.lake_job_repo.clone(),
             self.state.lake_catalog_manager.clone(),
             Arc::new(self.state.temporal.clone()),
@@ -131,12 +132,7 @@ impl McpServer {
             );
             let table_ids = dataset.table_ids_vec();
             match dataset_service
-                .update_dataset(
-                    p.workspace_id,
-                    dataset.id,
-                    dataset.description,
-                    table_ids,
-                )
+                .update_dataset(p.workspace_id, dataset.id, dataset.description, table_ids)
                 .await
             {
                 Ok(job) => Some(job),

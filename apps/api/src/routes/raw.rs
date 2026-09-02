@@ -34,7 +34,11 @@ pub struct CreateKaggleImportReq {
 }
 
 fn raw_service(state: &AppState) -> RawAssetApplicationService {
-    RawAssetApplicationService::with_storage(state.raw_repo.clone(), state.raw_storage.clone())
+    RawAssetApplicationService::with_storage(
+        state.raw_repo.clone(),
+        state.lake_repo.clone(),
+        state.raw_storage.clone(),
+    )
 }
 
 pub fn router() -> Router<Arc<AppState>> {

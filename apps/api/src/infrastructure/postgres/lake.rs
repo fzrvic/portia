@@ -6,7 +6,7 @@ use crate::{
     application::ports::lake::LakeRepository,
     domain::{
         data_schema::RelationSchema,
-        lake::{LakeProducer, LakeProducerType, LakeTableName, LakeTableStatus, LakeTable},
+        lake::{LakeProducer, LakeProducerType, LakeTable, LakeTableName, LakeTableStatus},
     },
 };
 
@@ -26,7 +26,8 @@ pub(crate) struct LakeTableRow {
 impl LakeTableRow {
     pub fn to_domain(self, origin: Option<LakeProducer>) -> Result<LakeTable, String> {
         let name = LakeTableName::new(&self.name)?;
-        let schema = RelationSchema::from_lake_schema(&self.name, self.row_count, &self.schema_json)?;
+        let schema =
+            RelationSchema::from_lake_schema(&self.name, self.row_count, &self.schema_json)?;
         let status: LakeTableStatus = self.status.parse()?;
         let origin = origin.unwrap_or_else(|| {
             if let Some(raw_file_id) = self.raw_file_id {
@@ -112,6 +113,21 @@ impl LakeRepository for PostgresLakeRepository {
         rows.into_iter().map(|r| r.to_domain(None)).collect()
     }
 
+    async fn is_raw_asset_referenced(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+    ) -> Result<bool, String> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM lake_tables lt JOIN raw_files rf ON rf.id = lt.raw_file_id WHERE lt.workspace_id = $1 AND rf.raw_asset_id = $2)",
+        )
+        .bind(workspace_id)
+        .bind(asset_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())
+    }
+
     async fn find_lake_table(
         &self,
         workspace_id: Uuid,
@@ -167,14 +183,13 @@ impl LakeRepository for PostgresLakeRepository {
     ) -> Result<(), String> {
         let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
 
-        let table_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM lake_tables WHERE workspace_id = $1 AND name = $2",
-        )
-        .bind(workspace_id)
-        .bind(table_name)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|e| e.to_string())?;
+        let table_id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM lake_tables WHERE workspace_id = $1 AND name = $2")
+                .bind(workspace_id)
+                .bind(table_name)
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(|e| e.to_string())?;
 
         if let Some(id) = table_id {
             sqlx::query("DELETE FROM lake_table_origins WHERE lake_table_id = $1")
@@ -363,27 +378,9 @@ impl LakeRepository for PostgresLakeRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        let table_row = match table_row {
-            Some(row) => row,
+        match table_row {
+            Some(_) => {}
             None => return Ok(Err("Lake table not found".to_string())),
-        };
-
-        let dataset_memberships: Vec<String> = sqlx::query_scalar(
-            "SELECT d.name FROM datasets d INNER JOIN dataset_tables dt ON dt.dataset_id = d.id WHERE dt.lake_table_id = $1 AND d.workspace_id = $2",
-        )
-        .bind(table_id)
-        .bind(workspace_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        if !dataset_memberships.is_empty() {
-            let msg = format!(
-                "Cannot delete lake table '{}' because it is referenced by dataset(s): {}",
-                table_row.name,
-                dataset_memberships.join(", ")
-            );
-            return Ok(Err(msg));
         }
 
         sqlx::query("DELETE FROM lake_table_origins WHERE lake_table_id = $1")
@@ -398,15 +395,6 @@ impl LakeRepository for PostgresLakeRepository {
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        sqlx::query(
-            "INSERT INTO lake_change_outbox (workspace_id,lake_table_id,change_type,producer_type,producer_id) VALUES ($1,$2,'DELETED','DATASET',NULL)",
-        )
-        .bind(workspace_id)
-        .bind(table_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(Ok(()))
     }

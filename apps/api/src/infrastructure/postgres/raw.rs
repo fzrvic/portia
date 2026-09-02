@@ -223,28 +223,28 @@ impl RawRepository for PostgresRawRepository {
 
     async fn delete_raw_asset(
         &self,
-        _workspace_id: Uuid,
+        workspace_id: Uuid,
         asset_id: Uuid,
     ) -> Result<Result<(), String>, String> {
-        let referenced_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM lake_tables lt JOIN raw_files rf ON rf.id = lt.raw_file_id WHERE rf.raw_asset_id = $1"
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+
+        sqlx::query(
+            "DELETE FROM raw_files WHERE raw_asset_id = $1 AND EXISTS(SELECT 1 FROM raw_assets WHERE id = $1 AND workspace_id = $2)",
         )
         .bind(asset_id)
-        .fetch_one(&self.pool)
+        .bind(workspace_id)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
-        if referenced_count > 0 {
-            return Ok(Err(
-                "Cannot delete asset because its files are still in the data lake".to_string(),
-            ));
-        }
-
-        sqlx::query("DELETE FROM raw_assets WHERE id = $1")
+        sqlx::query("DELETE FROM raw_assets WHERE id = $1 AND workspace_id = $2")
             .bind(asset_id)
-            .execute(&self.pool)
+            .bind(workspace_id)
+            .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(Ok(()))
     }

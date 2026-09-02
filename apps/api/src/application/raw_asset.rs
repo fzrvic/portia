@@ -2,30 +2,37 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::ports::raw::{RawRepository, RawStorageManager},
+    application::ports::{
+        lake::LakeRepository,
+        raw::{RawRepository, RawStorageManager},
+    },
     domain::raw_assets::{RawAsset, RawFile},
 };
 
 #[derive(Clone)]
 pub struct RawAssetApplicationService {
     raw_repo: Arc<dyn RawRepository>,
+    lake_repo: Arc<dyn LakeRepository>,
     raw_storage: Option<Arc<dyn RawStorageManager>>,
 }
 
 impl RawAssetApplicationService {
-    pub fn new(raw_repo: Arc<dyn RawRepository>) -> Self {
+    pub fn new(raw_repo: Arc<dyn RawRepository>, lake_repo: Arc<dyn LakeRepository>) -> Self {
         Self {
             raw_repo,
+            lake_repo,
             raw_storage: None,
         }
     }
 
     pub fn with_storage(
         raw_repo: Arc<dyn RawRepository>,
+        lake_repo: Arc<dyn LakeRepository>,
         raw_storage: Arc<dyn RawStorageManager>,
     ) -> Self {
         Self {
             raw_repo,
+            lake_repo,
             raw_storage: Some(raw_storage),
         }
     }
@@ -152,7 +159,18 @@ impl RawAssetApplicationService {
         workspace_id: Uuid,
         asset_id: Uuid,
     ) -> Result<Result<(), String>, String> {
-        let res = self.raw_repo.delete_raw_asset(workspace_id, asset_id).await?;
+        if self
+            .asset_is_referenced_by_lake(workspace_id, asset_id)
+            .await?
+        {
+            return Ok(Err(
+                "Cannot delete asset because its files are still in the data lake".to_string(),
+            ));
+        }
+        let res = self
+            .raw_repo
+            .delete_raw_asset(workspace_id, asset_id)
+            .await?;
         if res.is_ok() {
             if let Some(storage) = &self.raw_storage {
                 let _ = storage.delete_asset(asset_id).await;
@@ -167,6 +185,14 @@ impl RawAssetApplicationService {
         asset_id: Uuid,
     ) -> Result<Result<(), String>, String> {
         self.ensure_asset(workspace_id, asset_id).await?;
+        if self
+            .asset_is_referenced_by_lake(workspace_id, asset_id)
+            .await?
+        {
+            return Ok(Err(
+                "Cannot delete asset because its files are still in the data lake".to_string(),
+            ));
+        }
         let res = self
             .raw_repo
             .delete_raw_asset(workspace_id, asset_id)
@@ -178,6 +204,16 @@ impl RawAssetApplicationService {
             }
         }
         Ok(res)
+    }
+
+    async fn asset_is_referenced_by_lake(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+    ) -> Result<bool, String> {
+        self.lake_repo
+            .is_raw_asset_referenced(workspace_id, asset_id)
+            .await
     }
 
     pub async fn get_raw_files_by_ids(
@@ -198,7 +234,7 @@ mod tests {
 
     use super::RawAssetApplicationService;
     use crate::{
-        application::ports::raw::RawRepository,
+        application::ports::{lake::MockLakeRepository, raw::RawRepository},
         domain::raw_assets::{ImportProvider, RawAsset, RawAssetFormat, RawAssetName, RawFile},
     };
 
@@ -328,7 +364,10 @@ mod tests {
     #[tokio::test]
     async fn raw_asset_service_lists_and_ensures_assets() {
         let repo = Arc::new(MockRawRepository::default());
-        let service = RawAssetApplicationService::new(repo.clone());
+        let mut lake = MockLakeRepository::new();
+        lake.expect_is_raw_asset_referenced()
+            .returning(|_, _| Box::pin(async { Ok(false) }));
+        let service = RawAssetApplicationService::new(repo.clone(), Arc::new(lake));
         let workspace_id = Uuid::new_v4();
         let asset_id = Uuid::new_v4();
 
@@ -360,9 +399,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn raw_asset_service_blocks_deletion_when_referenced_by_the_lake() {
+        let repo = Arc::new(MockRawRepository::default());
+        let workspace_id = Uuid::new_v4();
+        let asset_id = Uuid::new_v4();
+        let _asset = repo
+            .create_raw_asset(
+                asset_id,
+                workspace_id,
+                "Sales Data".to_string(),
+                None,
+                "UPLOAD",
+                "/tmp/sales.csv".to_string(),
+                serde_json::json!({}),
+                vec![("sales.csv".to_string(), "CSV".to_string(), 1024)],
+            )
+            .await
+            .unwrap();
+        let mut lake = MockLakeRepository::new();
+        lake.expect_is_raw_asset_referenced()
+            .returning(|_, _| Box::pin(async { Ok(true) }));
+        let service = RawAssetApplicationService::new(repo.clone(), Arc::new(lake));
+
+        let deletion = service.delete_asset(workspace_id, asset_id).await.unwrap();
+
+        assert_eq!(
+            deletion.unwrap_err(),
+            "Cannot delete asset because its files are still in the data lake"
+        );
+        assert!(service
+            .find_asset(workspace_id, asset_id)
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
     async fn list_files_returns_error_for_nonexistent_asset() {
         let repo = Arc::new(MockRawRepository::default());
-        let service = RawAssetApplicationService::new(repo);
+        let service = RawAssetApplicationService::new(repo, Arc::new(MockLakeRepository::new()));
         let result = service.list_files(Uuid::new_v4(), Uuid::new_v4()).await;
         assert!(result.is_err());
         assert_eq!(result.unwrap_err(), "Raw asset not found");
@@ -435,7 +510,11 @@ mod tests {
         let storage = Arc::new(MockRawStorage {
             deleted: Mutex::new(Vec::new()),
         });
-        let service = RawAssetApplicationService::with_storage(repo.clone(), storage.clone());
+        let mut lake = MockLakeRepository::new();
+        lake.expect_is_raw_asset_referenced()
+            .returning(|_, _| Box::pin(async { Ok(false) }));
+        let service =
+            RawAssetApplicationService::with_storage(repo.clone(), Arc::new(lake), storage.clone());
         let workspace_id = Uuid::new_v4();
         let asset_id = Uuid::new_v4();
 

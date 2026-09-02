@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     application::ports::{
+        dataset::DatasetRepository,
         lake::{
             LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
             LakeWorkflowLauncher,
@@ -15,6 +16,7 @@ use crate::{
 #[derive(Clone)]
 pub struct LakeApplicationService {
     lake_repo: Arc<dyn LakeRepository>,
+    dataset_repo: Arc<dyn DatasetRepository>,
     lake_job_repo: Option<Arc<dyn LakeJobRepository>>,
     catalog_manager: Option<Arc<dyn LakeCatalogManager>>,
     workflow_launcher: Option<Arc<dyn LakeWorkflowLauncher>>,
@@ -23,9 +25,13 @@ pub struct LakeApplicationService {
 }
 
 impl LakeApplicationService {
-    pub fn new(lake_repo: Arc<dyn LakeRepository>) -> Self {
+    pub fn new(
+        lake_repo: Arc<dyn LakeRepository>,
+        dataset_repo: Arc<dyn DatasetRepository>,
+    ) -> Self {
         Self {
             lake_repo,
+            dataset_repo,
             lake_job_repo: None,
             catalog_manager: None,
             workflow_launcher: None,
@@ -36,6 +42,7 @@ impl LakeApplicationService {
 
     pub fn with_dependencies(
         lake_repo: Arc<dyn LakeRepository>,
+        dataset_repo: Arc<dyn DatasetRepository>,
         lake_job_repo: Arc<dyn LakeJobRepository>,
         catalog_manager: Arc<dyn LakeCatalogManager>,
         workflow_launcher: Arc<dyn LakeWorkflowLauncher>,
@@ -44,6 +51,7 @@ impl LakeApplicationService {
     ) -> Self {
         Self {
             lake_repo,
+            dataset_repo,
             lake_job_repo: Some(lake_job_repo),
             catalog_manager: Some(catalog_manager),
             workflow_launcher: Some(workflow_launcher),
@@ -96,8 +104,12 @@ impl LakeApplicationService {
         workspace_id: Uuid,
         table_id: Uuid,
     ) -> Result<Result<(), String>, String> {
+        let table = match self.deletion_guard(workspace_id, table_id).await? {
+            Ok(table) => table,
+            Err(error) => return Ok(Err(error)),
+        };
         self.lake_repo
-            .delete_lake_table(workspace_id, table_id)
+            .delete_lake_table(workspace_id, table.id)
             .await
     }
 
@@ -106,29 +118,60 @@ impl LakeApplicationService {
         workspace_id: Uuid,
         table_id: Uuid,
     ) -> Result<Result<(), String>, String> {
-        let table = match self
+        let table = self
             .lake_repo
             .find_lake_table(workspace_id, table_id)
             .await?
-        {
-            Some(table) => table,
-            None => return Err("Lake table not found".to_string()),
-        };
+            .ok_or_else(|| "Lake table not found".to_string())?;
+        let dataset_names = self
+            .dataset_repo
+            .find_referencing_dataset_names(workspace_id, table_id)
+            .await?;
+        if !dataset_names.is_empty() {
+            return Ok(Err(format!(
+                "Cannot delete lake table '{}' because it is referenced by dataset(s): {}",
+                table.name,
+                dataset_names.join(", ")
+            )));
+        }
         let delete_res = self
             .lake_repo
             .delete_lake_table(workspace_id, table_id)
             .await?;
         if delete_res.is_ok() {
             if let Some(catalog) = &self.catalog_manager {
-                catalog
-                    .drop_table(
-                        workspace_id,
-                        &table.name,
-                    )
-                    .await?;
+                catalog.drop_table(workspace_id, &table.name).await?;
             }
         }
         Ok(delete_res)
+    }
+
+    async fn deletion_guard(
+        &self,
+        workspace_id: Uuid,
+        table_id: Uuid,
+    ) -> Result<Result<LakeTable, String>, String> {
+        let table = match self
+            .lake_repo
+            .find_lake_table(workspace_id, table_id)
+            .await?
+        {
+            Some(table) => table,
+            None => return Ok(Err("Lake table not found".to_string())),
+        };
+        let dataset_names = self
+            .dataset_repo
+            .find_referencing_dataset_names(workspace_id, table_id)
+            .await?;
+        if dataset_names.is_empty() {
+            Ok(Ok(table))
+        } else {
+            Ok(Err(format!(
+                "Cannot delete lake table '{}' because it is referenced by dataset(s): {}",
+                table.name,
+                dataset_names.join(", ")
+            )))
+        }
     }
 
     pub async fn start_lake_import(
@@ -296,10 +339,10 @@ mod tests {
 
     use super::LakeApplicationService;
     use crate::{
-        application::ports::lake::LakeRepository,
+        application::ports::{dataset::MockDatasetRepository, lake::LakeRepository},
         domain::{
             data_schema::RelationSchema,
-            lake::{LakeProducer, LakeTableName, LakeTableStatus, LakeTable},
+            lake::{LakeProducer, LakeTable, LakeTableName, LakeTableStatus},
         },
     };
 
@@ -310,10 +353,15 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LakeRepository for MockLakeRepository {
-        async fn list_lake_tables(
+        async fn is_raw_asset_referenced(
             &self,
-            workspace_id: Uuid,
-        ) -> Result<Vec<LakeTable>, String> {
+            _workspace_id: Uuid,
+            _asset_id: Uuid,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+
+        async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, String> {
             Ok(self
                 .tables
                 .lock()
@@ -473,7 +521,11 @@ mod tests {
     #[tokio::test]
     async fn lake_service_lists_finds_and_creates_tables() {
         let repo = Arc::new(MockLakeRepository::default());
-        let service = LakeApplicationService::new(repo);
+        let mut datasets = MockDatasetRepository::new();
+        datasets
+            .expect_find_referencing_dataset_names()
+            .returning(|_, _| Box::pin(async { Ok(vec![]) }));
+        let service = LakeApplicationService::new(repo, Arc::new(datasets));
         let workspace_id = Uuid::new_v4();
 
         let table = service
@@ -506,6 +558,40 @@ mod tests {
         assert!(deleted.is_ok());
         let after_delete = service.list_tables(workspace_id).await.unwrap();
         assert!(after_delete.is_empty());
+    }
+
+    #[tokio::test]
+    async fn lake_service_blocks_deletion_when_a_dataset_references_the_table() {
+        let repo = Arc::new(MockLakeRepository::default());
+        let workspace_id = Uuid::new_v4();
+        let table = repo
+            .register_raw_file_table(
+                workspace_id,
+                Uuid::new_v4(),
+                "orders_lake",
+                None,
+                10,
+                serde_json::json!([]),
+            )
+            .await
+            .unwrap();
+        let mut datasets = MockDatasetRepository::new();
+        datasets
+            .expect_find_referencing_dataset_names()
+            .returning(|_, _| Box::pin(async { Ok(vec!["monthly_orders".to_string()]) }));
+        let service = LakeApplicationService::new(repo.clone(), Arc::new(datasets));
+
+        let deletion = service.delete_table(workspace_id, table.id).await.unwrap();
+
+        assert_eq!(
+            deletion.unwrap_err(),
+            "Cannot delete lake table 'orders_lake' because it is referenced by dataset(s): monthly_orders"
+        );
+        assert!(service
+            .find_table(workspace_id, table.id)
+            .await
+            .unwrap()
+            .is_some());
     }
 
     struct MockCatalogManager {
@@ -618,8 +704,13 @@ mod tests {
             .await
             .unwrap();
 
+        let mut datasets = MockDatasetRepository::new();
+        datasets
+            .expect_find_referencing_dataset_names()
+            .returning(|_, _| Box::pin(async { Ok(vec![]) }));
         let service = LakeApplicationService {
             lake_repo: repo.clone(),
+            dataset_repo: Arc::new(datasets),
             lake_job_repo: None,
             catalog_manager: Some(catalog.clone()),
             workflow_launcher: None,

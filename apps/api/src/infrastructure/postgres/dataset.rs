@@ -66,11 +66,22 @@ impl DatasetRepository for PostgresDatasetRepository {
         rows.into_iter().map(|r| r.to_domain()).collect()
     }
 
-    async fn find(
+    async fn find_referencing_dataset_names(
         &self,
         workspace_id: Uuid,
-        dataset_id: Uuid,
-    ) -> Result<Option<Dataset>, String> {
+        lake_table_id: Uuid,
+    ) -> Result<Vec<String>, String> {
+        sqlx::query_scalar(
+            "SELECT d.name FROM datasets d INNER JOIN dataset_tables dt ON dt.dataset_id = d.id WHERE dt.lake_table_id = $1 AND d.workspace_id = $2 ORDER BY d.name",
+        )
+        .bind(lake_table_id)
+        .bind(workspace_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| e.to_string())
+    }
+
+    async fn find(&self, workspace_id: Uuid, dataset_id: Uuid) -> Result<Option<Dataset>, String> {
         let row = sqlx::query_as::<_, DatasetRow>(
             "SELECT d.id,d.workspace_id,d.name,d.description,COALESCE(array_agg(dt.lake_table_id) FILTER (WHERE dt.lake_table_id IS NOT NULL),ARRAY[]::uuid[]) table_ids,d.created_at FROM datasets d LEFT JOIN dataset_tables dt ON dt.dataset_id=d.id WHERE d.id=$1 AND d.workspace_id=$2 GROUP BY d.id"
         )

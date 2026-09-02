@@ -263,6 +263,14 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DatasetRepository for MockDatasetRepository {
+        async fn find_referencing_dataset_names(
+            &self,
+            _workspace_id: Uuid,
+            _lake_table_id: Uuid,
+        ) -> Result<Vec<String>, String> {
+            Ok(vec![])
+        }
+
         async fn list(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String> {
             Ok(self
                 .datasets
@@ -351,6 +359,14 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LakeRepository for MockLakeRepository {
+        async fn is_raw_asset_referenced(
+            &self,
+            _workspace_id: Uuid,
+            _asset_id: Uuid,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+
         async fn list_lake_tables(
             &self,
             _workspace_id: Uuid,

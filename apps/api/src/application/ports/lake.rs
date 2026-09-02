@@ -2,9 +2,7 @@
 
 use uuid::Uuid;
 
-use crate::domain::lake::{
-    ImportedLakeTable, LakeProducer, LakeTableName, LakeTable,
-};
+use crate::domain::lake::{ImportedLakeTable, LakeProducer, LakeTable, LakeTableName};
 
 pub use crate::domain::jobs::LakeImportJob;
 
@@ -15,6 +13,11 @@ pub type LakeImportJobRecord = LakeImportJob;
 #[cfg_attr(test, mockall::automock)]
 pub trait LakeRepository: Send + Sync {
     async fn list_lake_tables(&self, workspace_id: Uuid) -> Result<Vec<LakeTable>, String>;
+    async fn is_raw_asset_referenced(
+        &self,
+        workspace_id: Uuid,
+        asset_id: Uuid,
+    ) -> Result<bool, String>;
     async fn find_lake_table(
         &self,
         workspace_id: Uuid,
