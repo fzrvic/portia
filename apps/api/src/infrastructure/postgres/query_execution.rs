@@ -3,7 +3,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::application::ports::query_execution::QueryExecutionRepository;
-use crate::domain::query_execution::{QueryExecution, QueryExecutionTask};
+use crate::domain::query_execution::{
+    CancellationOutcome, QueryExecution, QueryExecutionTask,
+};
 
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct QueryExecutionRow {
@@ -120,17 +122,22 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
             return Ok(None);
         };
 
-        let updated = match current.status.as_str() {
-            "QUEUED" => {
+        let mut execution: QueryExecution = current.clone().into();
+        let outcome = execution.request_cancellation(Utc::now());
+
+        let updated = match outcome {
+            CancellationOutcome::CancelledImmediate => {
                 sqlx::query_as::<_, QueryExecutionRow>(
-                    "UPDATE query_executions SET status = 'CANCELLED', cancel_requested = true, error_message = 'Query cancelled before execution', completed_at = NOW() WHERE id = $1 RETURNING *",
+                    "UPDATE query_executions SET status = 'CANCELLED', cancel_requested = true, error_message = $2, completed_at = $3 WHERE id = $1 RETURNING *",
                 )
                 .bind(job_id)
+                .bind(&execution.error_message)
+                .bind(execution.completed_at)
                 .fetch_one(&mut *transaction)
                 .await
                 .map_err(|e| e.to_string())?
             }
-            "RUNNING" => {
+            CancellationOutcome::CancelRequested => {
                 sqlx::query_as::<_, QueryExecutionRow>(
                     "UPDATE query_executions SET cancel_requested = true WHERE id = $1 RETURNING *",
                 )
@@ -139,7 +146,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
                 .await
                 .map_err(|e| e.to_string())?
             }
-            _ => current,
+            CancellationOutcome::AlreadyTerminal => current,
         };
 
         transaction.commit().await.map_err(|e| e.to_string())?;

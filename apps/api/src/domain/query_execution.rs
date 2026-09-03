@@ -5,7 +5,7 @@ pub mod purpose;
 pub mod status;
 pub mod task;
 
-pub use aggregate::{validate_sql, QueryExecution};
+pub use aggregate::{validate_sql, CancellationOutcome, QueryExecution};
 pub use purpose::QueryPurpose;
 pub use status::ExecutionStatus;
 pub use task::QueryExecutionTask;

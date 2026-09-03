@@ -328,6 +328,36 @@ mod tests {
         assert_eq!(cancelled.unwrap().status, "CANCELLED");
     }
 
+    #[tokio::test]
+    async fn query_execution_service_cancels_running_query() {
+        let repo = Arc::new(MockQueryExecutionRepository::default());
+        let service = QueryExecutionApplicationService::new(repo.clone());
+        let workspace_id = Uuid::new_v4();
+        let env_id = Uuid::new_v4();
+
+        let job = repo
+            .submit(
+                workspace_id,
+                env_id,
+                "DUCKDB",
+                "/tmp/duck.db",
+                "SELECT 42",
+                "EDITOR",
+            )
+            .await
+            .unwrap();
+
+        repo.start_execution(job.id).await.unwrap();
+
+        let cancelled = service
+            .cancel_execution(workspace_id, job.id)
+            .await
+            .unwrap();
+        assert!(cancelled.is_some());
+        let cancelled = cancelled.unwrap();
+        assert!(cancelled.cancel_requested);
+    }
+
     #[derive(Default)]
     struct MockQueryLauncher {
         launched: Mutex<Vec<Uuid>>,
