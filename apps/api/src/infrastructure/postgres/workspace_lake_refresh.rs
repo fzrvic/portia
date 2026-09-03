@@ -102,27 +102,21 @@ impl WorkspaceLakeRefreshRepository for PostgresWorkspaceLakeRefreshRepository {
             .await
         {
             Ok(row) => {
-                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
-                    id: Uuid::new_v4(),
-                    task_kind: crate::application::durable_tasks::DurableTaskKind::WorkspaceLakeRefresh,
-                    task_id: job_id,
+                let command = crate::domain::tasks::WorkspaceLakeRefreshCommand::new(
+                    job_id,
                     workspace_id,
-                    workflow_id: workflow_id.to_string(),
-                    schema_version: 1,
-                    command_payload: serde_json::json!({
-                        "job_id": job_id,
-                        "workspace_id": workspace_id,
-                        "event_ids": Vec::<Uuid>::new(),
-                        "scope": "FULL_WORKSPACE",
-                    }),
-                    status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
-                    attempt: 0,
-                    next_attempt_at: Utc::now(),
-                    leased_until: None,
-                    error_message: None,
-                    created_at: Utc::now(),
-                    updated_at: Utc::now(),
-                };
+                    Vec::<Uuid>::new(),
+                    crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace,
+                )?;
+
+                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::application::durable_tasks::DurableTaskKind::WorkspaceLakeRefresh,
+                    job_id,
+                    workspace_id,
+                    workflow_id.to_string(),
+                    &command,
+                )?;
+
                 crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
                     &mut tx,
                     &dispatch_envelope,

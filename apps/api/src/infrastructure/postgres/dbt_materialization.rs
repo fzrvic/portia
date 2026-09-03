@@ -89,28 +89,24 @@ impl DbtMaterializationRepository for PostgresDbtMaterializationRepository {
             .await
         {
             Ok(row) => {
-                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
-                    id: Uuid::new_v4(),
-                    task_kind: crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
-                    task_id: run_id,
+                let command = crate::domain::tasks::DbtMaterializationCommand::new(
+                    run_id,
                     workspace_id,
-                    workflow_id: workflow_id.to_string(),
-                    schema_version: 1,
-                    command_payload: serde_json::json!({
-                        "run_id": run_id,
-                        "workspace_id": workspace_id,
-                        "project_id": project_id,
-                        "model_id": model_id,
-                        "revision_id": revision_id,
-                    }),
-                    status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
-                    attempt: 0,
-                    next_attempt_at: Utc::now(),
-                    leased_until: None,
-                    error_message: None,
-                    created_at: Utc::now(),
-                    updated_at: Utc::now(),
-                };
+                    project_id,
+                    model_id,
+                    revision_id,
+                )
+                .map_err(DbtRepositoryError::new)?;
+
+                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
+                    run_id,
+                    workspace_id,
+                    workflow_id.to_string(),
+                    &command,
+                )
+                .map_err(DbtRepositoryError::new)?;
+
                 crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
                     &mut tx,
                     &dispatch_envelope,

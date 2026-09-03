@@ -88,31 +88,25 @@ impl RawJobRepository for PostgresRawJobRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
-            id: Uuid::new_v4(),
-            task_kind: crate::application::durable_tasks::DurableTaskKind::KaggleRawImport,
-            task_id: id,
+        let command = crate::domain::tasks::KaggleRawImportCommand::new(
+            id,
             workspace_id,
-            workflow_id: crate::application::durable_tasks::DurableTaskKind::KaggleRawImport.format_workflow_id(id),
-            schema_version: 1,
-            command_payload: serde_json::json!({
-                "job_id": id,
-                "workspace_id": workspace_id,
-                "dataset_ref": dataset_ref,
-                "file_name": file_name,
-                "display_name": display_name,
-                "description": description,
-                "source_metadata": source_metadata,
-                "max_bytes": max_bytes as u64,
-            }),
-            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
-            attempt: 0,
-            next_attempt_at: Utc::now(),
-            leased_until: None,
-            error_message: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
+            dataset_ref,
+            file_name,
+            display_name,
+            description.map(|s| s.to_string()),
+            source_metadata,
+            max_bytes as u64,
+        )?;
+
+        let workflow_id = crate::application::durable_tasks::DurableTaskKind::KaggleRawImport.format_workflow_id(id);
+        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+            crate::application::durable_tasks::DurableTaskKind::KaggleRawImport,
+            id,
+            workspace_id,
+            workflow_id,
+            &command,
+        )?;
 
         crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
             &mut tx,

@@ -82,30 +82,23 @@ impl DatasetJobRepository for PostgresDatasetJobRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope {
-            id: Uuid::new_v4(),
-            task_kind: crate::application::durable_tasks::DurableTaskKind::DatasetReconciliation,
-            task_id: id,
+        let command = crate::domain::tasks::DatasetReconciliationCommand::new(
+            id,
+            workspace_id,
+            dataset_id,
+            operation,
+            name,
+            description,
+            table_ids,
+        )?;
+
+        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+            crate::application::durable_tasks::DurableTaskKind::DatasetReconciliation,
+            id,
             workspace_id,
             workflow_id,
-            schema_version: 1,
-            command_payload: serde_json::json!({
-                "job_id": id,
-                "workspace_id": workspace_id,
-                "dataset_id": dataset_id,
-                "operation": operation,
-                "requested_name": name,
-                "requested_description": description,
-                "requested_table_ids": table_ids,
-            }),
-            status: crate::application::ports::task_dispatch::DispatchStatus::Pending,
-            attempt: 0,
-            next_attempt_at: Utc::now(),
-            leased_until: None,
-            error_message: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
+            &command,
+        )?;
 
         crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
             &mut tx,

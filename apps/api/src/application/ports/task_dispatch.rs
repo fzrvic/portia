@@ -24,6 +24,35 @@ pub struct WorkflowDispatchEnvelope {
     pub updated_at: DateTime<Utc>,
 }
 
+impl WorkflowDispatchEnvelope {
+    pub fn from_command<C: Serialize>(
+        task_kind: DurableTaskKind,
+        task_id: Uuid,
+        workspace_id: Uuid,
+        workflow_id: impl Into<String>,
+        command: &C,
+    ) -> Result<Self, String> {
+        let command_payload = serde_json::to_value(command).map_err(|e| e.to_string())?;
+        let now = Utc::now();
+        Ok(Self {
+            id: Uuid::new_v4(),
+            task_kind,
+            task_id,
+            workspace_id,
+            workflow_id: workflow_id.into(),
+            schema_version: 1,
+            command_payload,
+            status: DispatchStatus::Pending,
+            attempt: 0,
+            next_attempt_at: now,
+            leased_until: None,
+            error_message: None,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+}
+
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait WorkflowDispatchOutboxRepository: Send + Sync {
@@ -104,5 +133,40 @@ mod tests {
         let deserialized: WorkflowDispatchEnvelope = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.id, envelope.id);
         assert_eq!(deserialized.task_kind, envelope.task_kind);
+    }
+
+    #[test]
+    fn test_workflow_dispatch_envelope_from_command() {
+        let task_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let cmd = crate::domain::tasks::DatasetReconciliationCommand::new(
+            task_id,
+            ws_id,
+            Uuid::new_v4(),
+            "CREATE",
+            Some("analytics".into()),
+            None,
+            vec![],
+        )
+        .unwrap();
+
+        let envelope = WorkflowDispatchEnvelope::from_command(
+            DurableTaskKind::DatasetReconciliation,
+            task_id,
+            ws_id,
+            "dataset-reconciliation-123",
+            &cmd,
+        )
+        .unwrap();
+
+        assert!(!envelope.id.is_nil());
+        assert_eq!(envelope.task_kind, DurableTaskKind::DatasetReconciliation);
+        assert_eq!(envelope.task_id, task_id);
+        assert_eq!(envelope.workspace_id, ws_id);
+        assert_eq!(envelope.workflow_id, "dataset-reconciliation-123");
+        assert_eq!(envelope.schema_version, 1);
+        assert_eq!(envelope.status, DispatchStatus::Pending);
+        assert_eq!(envelope.attempt, 0);
+        assert_eq!(envelope.command_payload["requested_name"], "analytics");
     }
 }
