@@ -133,6 +133,43 @@ impl DbtProjectRevision {
         })
     }
 
+    pub fn initial(
+        id: Uuid,
+        project_id: Uuid,
+        storage_prefix: impl Into<String>,
+        created_at: DateTime<Utc>,
+    ) -> Result<Self, String> {
+        Self::new(
+            id,
+            project_id,
+            1,
+            storage_prefix,
+            RevisionStatus::Published,
+            created_at,
+            Some(created_at),
+            None,
+        )
+    }
+
+    pub fn draft(
+        id: Uuid,
+        project_id: Uuid,
+        revision_number: i32,
+        storage_prefix: impl Into<String>,
+        created_at: DateTime<Utc>,
+    ) -> Result<Self, String> {
+        Self::new(
+            id,
+            project_id,
+            revision_number,
+            storage_prefix,
+            RevisionStatus::Draft,
+            created_at,
+            None,
+            None,
+        )
+    }
+
     pub fn publish(&mut self, published_at: DateTime<Utc>) -> Result<(), String> {
         if !self.status.can_publish() {
             return Err(format!("Cannot publish revision in status {}", self.status));

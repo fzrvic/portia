@@ -5,7 +5,9 @@ use uuid::Uuid;
 use crate::{
     application::ports::dbt::{DbtModel, DbtProject, DbtProjectRepository},
     application::ports::dbt_project_store::DbtProjectStore,
-    domain::dbt::{validate_project_name, ModelDefinition},
+    domain::dbt::{
+        validate_project_name, DbtModelMutation, DbtModelMutationResult, ModelDefinition,
+    },
     infrastructure::storage::dbt_project_store::{project_prefix, revision_prefix},
 };
 
@@ -82,17 +84,25 @@ impl DbtProjectApplicationService {
             self.store
                 .put_model_sql(&draft_prefix, &definition.path, &definition.sql)
                 .await?;
+            let mutation = DbtModelMutation::Create {
+                name: definition.name,
+                path: definition.path,
+                lake_table_name: definition.lake_table_name,
+                test_definitions,
+            };
             self.repo
-                .create_and_publish_model(
+                .apply_model_mutation_and_publish_revision(
+                    workspace_id,
                     project_id,
                     draft_id,
-                    &definition.name,
-                    &definition.path,
-                    &definition.lake_table_name,
-                    &test_definitions,
+                    mutation,
                 )
                 .await
                 .map_err(|error| error.to_string())
+                .and_then(|res| match res {
+                    DbtModelMutationResult::Created(model) => Ok(model),
+                    _ => Err("failed to create model".to_string()),
+                })
         }
         .await;
         self.cleanup_failed_draft(project_id, draft_id, &draft_prefix, result.is_err())
@@ -195,18 +205,26 @@ impl DbtProjectApplicationService {
                         .await?;
                 }
             }
+            let mutation = DbtModelMutation::Update {
+                model_id,
+                name: definition.name,
+                path: definition.path,
+                lake_table_name: definition.lake_table_name,
+                test_definitions,
+            };
             self.repo
-                .update_and_publish_model(
+                .apply_model_mutation_and_publish_revision(
+                    workspace_id,
                     project_id,
-                    model_id,
                     draft_id,
-                    &definition.name,
-                    &definition.path,
-                    &definition.lake_table_name,
-                    &test_definitions,
+                    mutation,
                 )
                 .await
                 .map_err(|error| error.to_string())
+                .and_then(|res| match res {
+                    DbtModelMutationResult::Updated(opt) => Ok(opt),
+                    _ => Err("failed to update model".to_string()),
+                })
         }
         .await;
         // A concurrent deletion returns None. Its unused draft is also discarded.
@@ -271,10 +289,20 @@ impl DbtProjectApplicationService {
                     .put_model_sql(&draft_prefix, &model.path, &sql)
                     .await?;
             }
+            let mutation = DbtModelMutation::Delete { model_id };
             self.repo
-                .delete_and_publish_model(workspace_id, project_id, model_id, draft_id)
+                .apply_model_mutation_and_publish_revision(
+                    workspace_id,
+                    project_id,
+                    draft_id,
+                    mutation,
+                )
                 .await
                 .map_err(|error| error.to_string())
+                .and_then(|res| match res {
+                    DbtModelMutationResult::Deleted(deleted) => Ok(deleted),
+                    _ => Err("failed to delete model".to_string()),
+                })
         }
         .await;
         self.cleanup_failed_draft(
@@ -308,5 +336,194 @@ impl DbtProjectApplicationService {
         {
             tracing::warn!(%project_id, %revision_id, %error, "failed to discard unsuccessful dbt draft revision");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::ports::dbt::MockDbtProjectRepository;
+    use crate::application::ports::dbt_project_store::MockDbtProjectStore;
+    use crate::domain::dbt::{
+        DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectName,
+        DbtProjectRevision, ModelDefinition, RevisionStatus,
+    };
+
+    #[tokio::test]
+    async fn create_model_orchestrates_storage_and_mutation_publishing() {
+        let mut repo = MockDbtProjectRepository::new();
+        let mut store = MockDbtProjectStore::new();
+
+        let ws_id = Uuid::new_v4();
+        let proj_id = Uuid::new_v4();
+        let rev_id = Uuid::new_v4();
+        let now = Utc::now();
+
+        let project = DbtProject::new(
+            proj_id,
+            ws_id,
+            DbtProjectName::new("analytics").unwrap(),
+            None,
+            Some(rev_id),
+            now,
+            now,
+        );
+        let revision = DbtProjectRevision::new(
+            rev_id,
+            proj_id,
+            1,
+            "prefix/1",
+            RevisionStatus::Published,
+            now,
+            Some(now),
+            None,
+        )
+        .unwrap();
+
+        repo.expect_find_project()
+            .with(mockall::predicate::eq(ws_id), mockall::predicate::eq(proj_id))
+            .returning(move |_, _| {
+                let project = project.clone();
+                Box::pin(async move { Ok(Some(project)) })
+            });
+
+        repo.expect_current_revision()
+            .with(mockall::predicate::eq(proj_id))
+            .returning(move |_| {
+                let revision = revision.clone();
+                Box::pin(async move { Ok(Some(revision)) })
+            });
+
+        repo.expect_list_models()
+            .with(mockall::predicate::eq(ws_id), mockall::predicate::eq(proj_id))
+            .returning(|_, _| Box::pin(async move { Ok(vec![]) }));
+
+        repo.expect_create_draft_revision()
+            .returning(|id, proj, prefix| {
+                let prefix = prefix.to_string();
+                Box::pin(async move {
+                    Ok(DbtProjectRevision::draft(id, proj, 2, prefix, Utc::now()).unwrap())
+                })
+            });
+
+        store
+            .expect_put_model_sql()
+            .returning(|_, _, _| Box::pin(async move { Ok(()) }));
+
+        let created_model = DbtModel::new(
+            Uuid::new_v4(),
+            proj_id,
+            Some(rev_id),
+            "orders",
+            "models/orders.sql",
+            "orders",
+            true,
+            serde_json::json!([]),
+            now,
+            now,
+        )
+        .unwrap();
+
+        let created_clone = created_model.clone();
+        repo.expect_apply_model_mutation_and_publish_revision()
+            .returning(move |_, _, _, mutation| {
+                let created_clone = created_clone.clone();
+                Box::pin(async move {
+                    match mutation {
+                        DbtModelMutation::Create { name, .. } => {
+                            assert_eq!(name, "orders");
+                            Ok(DbtModelMutationResult::Created(created_clone))
+                        }
+                        _ => panic!("unexpected mutation"),
+                    }
+                })
+            });
+
+        let service = DbtProjectApplicationService::new(Arc::new(repo), Arc::new(store));
+        let def = ModelDefinition::validate(
+            "orders",
+            "models/orders.sql",
+            "orders",
+            "SELECT 1 as id",
+        )
+        .unwrap();
+
+        let result = service.create_model(ws_id, proj_id, def).await;
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap().name, "orders");
+    }
+
+    #[tokio::test]
+    async fn delete_model_handles_blocked_active_materialization() {
+        let mut repo = MockDbtProjectRepository::new();
+        let store = MockDbtProjectStore::new();
+
+        let ws_id = Uuid::new_v4();
+        let proj_id = Uuid::new_v4();
+        let rev_id = Uuid::new_v4();
+        let model_id = Uuid::new_v4();
+        let now = Utc::now();
+
+        let project = DbtProject::new(
+            proj_id,
+            ws_id,
+            DbtProjectName::new("analytics").unwrap(),
+            None,
+            Some(rev_id),
+            now,
+            now,
+        );
+        let revision = DbtProjectRevision::new(
+            rev_id,
+            proj_id,
+            1,
+            "prefix/1",
+            RevisionStatus::Published,
+            now,
+            Some(now),
+            None,
+        )
+        .unwrap();
+
+        let existing_model = DbtModel::new(
+            model_id,
+            proj_id,
+            Some(rev_id),
+            "orders",
+            "models/orders.sql",
+            "orders",
+            true,
+            serde_json::json!([]),
+            now,
+            now,
+        )
+        .unwrap();
+
+        repo.expect_find_project()
+            .returning(move |_, _| {
+                let project = project.clone();
+                Box::pin(async move { Ok(Some(project)) })
+            });
+        repo.expect_current_revision()
+            .returning(move |_| {
+                let revision = revision.clone();
+                Box::pin(async move { Ok(Some(revision)) })
+            });
+        repo.expect_list_models()
+            .returning(move |_, _| {
+                let existing_model = existing_model.clone();
+                Box::pin(async move { Ok(vec![existing_model]) })
+            });
+        repo.expect_has_active_materialization()
+            .returning(|_, _, _| Box::pin(async move { Ok(true) }));
+
+        let service = DbtProjectApplicationService::new(Arc::new(repo), Arc::new(store));
+        let result = service.delete_model(ws_id, proj_id, model_id).await;
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("cannot delete a dbt model while its materialization is active"));
     }
 }

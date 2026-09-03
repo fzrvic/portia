@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use crate::application::ports::dbt::{DbtProjectRepository, DbtRepositoryError};
 use crate::domain::dbt::{
-    DbtModel, DbtProject, DbtProjectName, DbtProjectRevision, RevisionStatus,
+    DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectName,
+    DbtProjectRevision, RevisionStatus,
 };
 
 #[derive(sqlx::FromRow)]
@@ -394,60 +395,78 @@ impl DbtProjectRepository for PostgresDbtProjectRepository {
         Ok(())
     }
 
-    async fn create_and_publish_model(
-        &self,
-        project_id: Uuid,
-        revision_id: Uuid,
-        name: &str,
-        path: &str,
-        lake_table_name: &str,
-        test_definitions: &Value,
-    ) -> Result<DbtModel, DbtRepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let model: DbtModelRow = sqlx::query_as("INSERT INTO dbt_models (project_id,revision_id,name,path,lake_table_name,test_definitions) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
-            .bind(project_id).bind(revision_id).bind(name).bind(path).bind(lake_table_name).bind(test_definitions)
-            .fetch_one(&mut *tx).await?;
-        publish_model_revision(&mut tx, project_id, revision_id).await?;
-        tx.commit().await?;
-        Ok(model.into())
-    }
-
-    async fn update_and_publish_model(
-        &self,
-        project_id: Uuid,
-        model_id: Uuid,
-        revision_id: Uuid,
-        name: &str,
-        path: &str,
-        lake_table_name: &str,
-        test_definitions: &Value,
-    ) -> Result<Option<DbtModel>, DbtRepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let model: Option<DbtModelRow> = sqlx::query_as("UPDATE dbt_models SET revision_id=$3,name=$4,path=$5,lake_table_name=$6,test_definitions=$7,updated_at=NOW() WHERE project_id=$1 AND id=$2 RETURNING *")
-            .bind(project_id).bind(model_id).bind(revision_id).bind(name).bind(path).bind(lake_table_name).bind(test_definitions)
-            .fetch_optional(&mut *tx).await?;
-        if model.is_some() {
-            publish_model_revision(&mut tx, project_id, revision_id).await?;
-        }
-        tx.commit().await?;
-        Ok(model.map(Into::into))
-    }
-
-    async fn delete_and_publish_model(
+    async fn apply_model_mutation_and_publish_revision(
         &self,
         workspace_id: Uuid,
         project_id: Uuid,
-        model_id: Uuid,
-        revision_id: Uuid,
-    ) -> Result<bool, DbtRepositoryError> {
+        draft_revision_id: Uuid,
+        mutation: DbtModelMutation,
+    ) -> Result<DbtModelMutationResult, DbtRepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let deleted = sqlx::query("DELETE FROM dbt_models m USING dbt_projects p WHERE m.project_id=p.id AND p.workspace_id=$1 AND m.project_id=$2 AND m.id=$3")
-            .bind(workspace_id).bind(project_id).bind(model_id).execute(&mut *tx).await?.rows_affected() == 1;
-        if deleted {
-            publish_model_revision(&mut tx, project_id, revision_id).await?;
-        }
+        let result = match mutation {
+            DbtModelMutation::Create {
+                name,
+                path,
+                lake_table_name,
+                test_definitions,
+            } => {
+                let row: DbtModelRow = sqlx::query_as(
+                    "INSERT INTO dbt_models (project_id,revision_id,name,path,lake_table_name,test_definitions) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *"
+                )
+                .bind(project_id)
+                .bind(draft_revision_id)
+                .bind(name)
+                .bind(path)
+                .bind(lake_table_name)
+                .bind(test_definitions)
+                .fetch_one(&mut *tx)
+                .await?;
+                publish_model_revision(&mut tx, project_id, draft_revision_id).await?;
+                DbtModelMutationResult::Created(row.into())
+            }
+            DbtModelMutation::Update {
+                model_id,
+                name,
+                path,
+                lake_table_name,
+                test_definitions,
+            } => {
+                let row: Option<DbtModelRow> = sqlx::query_as(
+                    "UPDATE dbt_models SET revision_id=$3,name=$4,path=$5,lake_table_name=$6,test_definitions=$7,updated_at=NOW() WHERE project_id=$1 AND id=$2 RETURNING *"
+                )
+                .bind(project_id)
+                .bind(model_id)
+                .bind(draft_revision_id)
+                .bind(name)
+                .bind(path)
+                .bind(lake_table_name)
+                .bind(test_definitions)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if row.is_some() {
+                    publish_model_revision(&mut tx, project_id, draft_revision_id).await?;
+                }
+                DbtModelMutationResult::Updated(row.map(Into::into))
+            }
+            DbtModelMutation::Delete { model_id } => {
+                let deleted = sqlx::query(
+                    "DELETE FROM dbt_models m USING dbt_projects p WHERE m.project_id=p.id AND p.workspace_id=$1 AND m.project_id=$2 AND m.id=$3"
+                )
+                .bind(workspace_id)
+                .bind(project_id)
+                .bind(model_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected() == 1;
+
+                if deleted {
+                    publish_model_revision(&mut tx, project_id, draft_revision_id).await?;
+                }
+                DbtModelMutationResult::Deleted(deleted)
+            }
+        };
         tx.commit().await?;
-        Ok(deleted)
+        Ok(result)
     }
 
     async fn discard_draft_revision(

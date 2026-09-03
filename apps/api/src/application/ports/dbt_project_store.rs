@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 
 #[async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait DbtProjectStore: Send + Sync {
     async fn put_model_sql(
         &self,

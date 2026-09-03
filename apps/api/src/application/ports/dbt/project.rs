@@ -3,7 +3,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
-use crate::domain::dbt::{DbtModel, DbtProject, DbtProjectRevision};
+use crate::domain::dbt::{
+    DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectRevision,
+};
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -112,32 +114,13 @@ pub trait DbtProjectRepository: Send + Sync {
     /// Applies a model mutation and makes its already-written draft revision current in
     /// one database transaction. This prevents the database from observing a partial
     /// publication when a later query fails.
-    async fn create_and_publish_model(
-        &self,
-        project_id: Uuid,
-        revision_id: Uuid,
-        name: &str,
-        path: &str,
-        lake_table_name: &str,
-        test_definitions: &Value,
-    ) -> Result<DbtModel, DbtRepositoryError>;
-    async fn update_and_publish_model(
-        &self,
-        project_id: Uuid,
-        model_id: Uuid,
-        revision_id: Uuid,
-        name: &str,
-        path: &str,
-        lake_table_name: &str,
-        test_definitions: &Value,
-    ) -> Result<Option<DbtModel>, DbtRepositoryError>;
-    async fn delete_and_publish_model(
+    async fn apply_model_mutation_and_publish_revision(
         &self,
         workspace_id: Uuid,
         project_id: Uuid,
-        model_id: Uuid,
-        revision_id: Uuid,
-    ) -> Result<bool, DbtRepositoryError>;
+        draft_revision_id: Uuid,
+        mutation: DbtModelMutation,
+    ) -> Result<DbtModelMutationResult, DbtRepositoryError>;
     /// Deletes an unreferenced draft revision after its storage copy failed or its
     /// transactional publication was rolled back.
     async fn discard_draft_revision(

@@ -505,37 +505,14 @@ mod tests {
         ) -> Result<(), DbtRepositoryError> {
             Ok(())
         }
-        async fn create_and_publish_model(
-            &self,
-            _project_id: Uuid,
-            _revision_id: Uuid,
-            _name: &str,
-            _path: &str,
-            _lake_table_name: &str,
-            _test_definitions: &serde_json::Value,
-        ) -> Result<crate::application::ports::dbt::DbtModel, DbtRepositoryError> {
-            unimplemented!()
-        }
-        async fn update_and_publish_model(
-            &self,
-            _project_id: Uuid,
-            _model_id: Uuid,
-            _revision_id: Uuid,
-            _name: &str,
-            _path: &str,
-            _lake_table_name: &str,
-            _test_definitions: &serde_json::Value,
-        ) -> Result<Option<crate::application::ports::dbt::DbtModel>, DbtRepositoryError> {
-            Ok(None)
-        }
-        async fn delete_and_publish_model(
+        async fn apply_model_mutation_and_publish_revision(
             &self,
             _workspace_id: Uuid,
             _project_id: Uuid,
-            _model_id: Uuid,
-            _revision_id: Uuid,
-        ) -> Result<bool, DbtRepositoryError> {
-            Ok(true)
+            _draft_revision_id: Uuid,
+            _mutation: crate::domain::dbt::DbtModelMutation,
+        ) -> Result<crate::domain::dbt::DbtModelMutationResult, DbtRepositoryError> {
+            Ok(crate::domain::dbt::DbtModelMutationResult::Deleted(true))
         }
         async fn discard_draft_revision(
             &self,

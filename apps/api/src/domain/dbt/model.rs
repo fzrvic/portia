@@ -80,6 +80,35 @@ pub struct DbtTestDefinition {
     pub values: Option<Vec<String>>,
 }
 
+/// Model mutation requested within a project draft revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DbtModelMutation {
+    Create {
+        name: String,
+        path: String,
+        lake_table_name: String,
+        test_definitions: serde_json::Value,
+    },
+    Update {
+        model_id: Uuid,
+        name: String,
+        path: String,
+        lake_table_name: String,
+        test_definitions: serde_json::Value,
+    },
+    Delete {
+        model_id: Uuid,
+    },
+}
+
+/// Result of applying a model mutation and publishing a revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DbtModelMutationResult {
+    Created(DbtModel),
+    Updated(Option<DbtModel>),
+    Deleted(bool),
+}
+
 impl ModelDefinition {
     pub fn validate(
         name: impl Into<String>,
