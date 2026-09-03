@@ -3,6 +3,8 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::domain::lake::LakeChangeEvent;
+
 #[derive(Debug, Clone)]
 pub struct LakeChangeOutboxEvent {
     pub id: Uuid,
@@ -22,6 +24,7 @@ pub struct LakeChangeOutboxEvent {
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait LakeChangeOutboxRepository: Send + Sync {
+    async fn record_event(&self, event: &LakeChangeEvent) -> Result<(), String>;
     async fn pending_workspaces(&self, limit: i64) -> Result<Vec<Uuid>, String>;
     async fn claim_workspace(
         &self,

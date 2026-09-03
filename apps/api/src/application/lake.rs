@@ -9,10 +9,11 @@ use crate::{
             LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
             LakeWorkflowLauncher,
         },
+        lake_change_outbox::LakeChangeOutboxRepository,
         query_execution::QueryExecutionRepository,
         raw::{RawRepository, RawStorageManager},
     },
-    domain::lake::{LakeProducer, LakeTable},
+    domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable},
 };
 
 #[derive(Clone)]
@@ -26,6 +27,7 @@ pub struct LakeApplicationService {
     raw_storage: Option<Arc<dyn RawStorageManager>>,
     query_repo: Option<Arc<dyn QueryExecutionRepository>>,
     environment_repo: Option<Arc<dyn EnvironmentRepository>>,
+    lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
 }
 
 impl LakeApplicationService {
@@ -43,7 +45,13 @@ impl LakeApplicationService {
             raw_storage: None,
             query_repo: None,
             environment_repo: None,
+            lake_change_outbox: None,
         }
+    }
+
+    pub fn with_outbox(mut self, outbox: Arc<dyn LakeChangeOutboxRepository>) -> Self {
+        self.lake_change_outbox = Some(outbox);
+        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -57,6 +65,7 @@ impl LakeApplicationService {
         raw_storage: Arc<dyn RawStorageManager>,
         query_repo: Arc<dyn QueryExecutionRepository>,
         environment_repo: Arc<dyn EnvironmentRepository>,
+        lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
     ) -> Self {
         Self {
             lake_repo,
@@ -68,6 +77,7 @@ impl LakeApplicationService {
             raw_storage: Some(raw_storage),
             query_repo: Some(query_repo),
             environment_repo: Some(environment_repo),
+            lake_change_outbox,
         }
     }
 
@@ -119,9 +129,26 @@ impl LakeApplicationService {
             Ok(table) => table,
             Err(error) => return Ok(Err(error)),
         };
-        self.lake_repo
+        let res = self
+            .lake_repo
             .delete_lake_table(workspace_id, table.id)
-            .await
+            .await?;
+        if res.is_ok() {
+            if let Some(outbox) = &self.lake_change_outbox {
+                let _ = outbox
+                    .record_event(&LakeChangeEvent::new(
+                        workspace_id,
+                        Some(table.id),
+                        LakeChangeType::Deleted,
+                        LakeProducerType::Dataset,
+                        None,
+                        None,
+                        None,
+                    ))
+                    .await;
+            }
+        }
+        Ok(res)
     }
 
     pub async fn delete_table_and_drop_catalog(
@@ -150,6 +177,19 @@ impl LakeApplicationService {
             .delete_lake_table(workspace_id, table_id)
             .await?;
         if delete_res.is_ok() {
+            if let Some(outbox) = &self.lake_change_outbox {
+                let _ = outbox
+                    .record_event(&LakeChangeEvent::new(
+                        workspace_id,
+                        Some(table_id),
+                        LakeChangeType::Deleted,
+                        LakeProducerType::Dataset,
+                        None,
+                        None,
+                        None,
+                    ))
+                    .await;
+            }
             if let Some(catalog) = &self.catalog_manager {
                 catalog.drop_table(workspace_id, &table.name).await?;
             }
@@ -271,16 +311,18 @@ impl LakeApplicationService {
             .environment_repo
             .as_ref()
             .ok_or_else(|| "Environment repository not configured".to_string())?;
-        crate::application::save_query_result::SaveQueryResultToLake::new(
+        let mut save_service = crate::application::save_query_result::SaveQueryResultToLake::new(
             self.lake_repo.clone(),
             raw_repo.clone(),
             catalog.clone(),
             storage.clone(),
             query_repo.clone(),
             environment_repo.clone(),
-        )
-        .save(workspace_id, raw_name, execution_id)
-        .await
+        );
+        if let Some(outbox) = &self.lake_change_outbox {
+            save_service = save_service.with_outbox(outbox.clone());
+        }
+        save_service.save(workspace_id, raw_name, execution_id).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -294,7 +336,8 @@ impl LakeApplicationService {
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String> {
-        self.lake_repo
+        let table = self
+            .lake_repo
             .create_lake_table(
                 workspace_id,
                 name,
@@ -304,7 +347,21 @@ impl LakeApplicationService {
                 row_count,
                 schema_json,
             )
-            .await
+            .await?;
+        if let Some(outbox) = &self.lake_change_outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    workspace_id,
+                    Some(table.id),
+                    LakeChangeType::Created,
+                    LakeProducerType::Query,
+                    None,
+                    None,
+                    None,
+                ))
+                .await;
+        }
+        Ok(table)
     }
 
     pub async fn register_raw_file_table(
@@ -316,7 +373,8 @@ impl LakeApplicationService {
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String> {
-        self.lake_repo
+        let table = self
+            .lake_repo
             .register_raw_file_table(
                 workspace_id,
                 raw_file_id,
@@ -325,7 +383,21 @@ impl LakeApplicationService {
                 row_count,
                 schema_json,
             )
-            .await
+            .await?;
+        if let Some(outbox) = &self.lake_change_outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    workspace_id,
+                    Some(table.id),
+                    LakeChangeType::Created,
+                    LakeProducerType::RawFile,
+                    Some(raw_file_id),
+                    None,
+                    None,
+                ))
+                .await;
+        }
+        Ok(table)
     }
 }
 
@@ -692,6 +764,7 @@ mod tests {
             raw_storage: None,
             query_repo: None,
             environment_repo: None,
+            lake_change_outbox: None,
         };
 
         let del_res = service

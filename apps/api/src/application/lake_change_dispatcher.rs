@@ -117,6 +117,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LakeChangeOutboxRepository for EmptyOutbox {
+        async fn record_event(&self, _: &crate::domain::lake::LakeChangeEvent) -> Result<(), String> {
+            Ok(())
+        }
+
         async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, String> {
             Ok(Vec::new())
         }
@@ -215,6 +219,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LakeChangeOutboxRepository for PendingWorkspaceOutbox {
+        async fn record_event(&self, _: &crate::domain::lake::LakeChangeEvent) -> Result<(), String> {
+            Ok(())
+        }
+
         async fn pending_workspaces(&self, _: i64) -> Result<Vec<Uuid>, String> {
             Ok(vec![self.workspace_id])
         }

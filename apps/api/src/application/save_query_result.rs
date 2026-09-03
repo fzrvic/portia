@@ -5,11 +5,12 @@ use uuid::Uuid;
 use crate::application::ports::{
     environment::EnvironmentRepository,
     lake::{LakeCatalogManager, LakeRepository},
+    lake_change_outbox::LakeChangeOutboxRepository,
     query_execution::QueryExecutionRepository,
     raw::{RawRepository, RawStorageManager},
 };
 use crate::domain::{
-    lake::{LakeProducer, LakeTable, LakeTableName},
+    lake::{LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable, LakeTableName},
     query_execution::{ExecutionStatus, QueryPurpose},
     raw_assets::RawFile,
 };
@@ -22,6 +23,7 @@ pub struct SaveQueryResultToLake {
     raw_storage: Arc<dyn RawStorageManager>,
     query_repo: Arc<dyn QueryExecutionRepository>,
     environment_repo: Arc<dyn EnvironmentRepository>,
+    lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
 }
 
 impl SaveQueryResultToLake {
@@ -40,7 +42,13 @@ impl SaveQueryResultToLake {
             raw_storage,
             query_repo,
             environment_repo,
+            lake_change_outbox: None,
         }
+    }
+
+    pub fn with_outbox(mut self, outbox: Arc<dyn LakeChangeOutboxRepository>) -> Self {
+        self.lake_change_outbox = Some(outbox);
+        self
     }
 
     pub async fn save(
@@ -195,6 +203,19 @@ impl SaveQueryResultToLake {
         }
 
         self.remove_staging(asset_id).await;
+        if let Some(outbox) = &self.lake_change_outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    workspace_id,
+                    Some(table.id),
+                    LakeChangeType::Created,
+                    LakeProducerType::Query,
+                    Some(execution_id),
+                    None,
+                    None,
+                ))
+                .await;
+        }
         Ok(table)
     }
 

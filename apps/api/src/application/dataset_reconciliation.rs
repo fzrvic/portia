@@ -6,10 +6,12 @@ use crate::application::{
     ports::{
         dataset::{DatasetJobRepository, DatasetRepository},
         lake::LakeRepository,
+        lake_change_outbox::LakeChangeOutboxRepository,
         task::TaskContext,
     },
     workload_limiter::LimitedWorkloadService,
 };
+use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType};
 
 pub use crate::domain::tasks::DatasetReconciliationCommand;
 
@@ -24,6 +26,7 @@ pub struct DatasetReconciliationService {
     datasets: Arc<dyn DatasetRepository>,
     lake: Arc<dyn LakeRepository>,
     workload: LimitedWorkloadService,
+    outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
 }
 
 impl DatasetReconciliationService {
@@ -38,6 +41,23 @@ impl DatasetReconciliationService {
             datasets,
             lake,
             workload,
+            outbox: None,
+        }
+    }
+
+    pub fn with_outbox(
+        jobs: Arc<dyn DatasetJobRepository>,
+        datasets: Arc<dyn DatasetRepository>,
+        lake: Arc<dyn LakeRepository>,
+        workload: LimitedWorkloadService,
+        outbox: Arc<dyn LakeChangeOutboxRepository>,
+    ) -> Self {
+        Self {
+            jobs,
+            datasets,
+            lake,
+            workload,
+            outbox: Some(outbox),
         }
     }
 
@@ -124,6 +144,19 @@ impl DatasetReconciliationService {
             }
             _ => return Err(format!("Unsupported operation: {}", command.operation)),
         }
+        if let Some(outbox) = &self.outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    command.workspace_id,
+                    None,
+                    LakeChangeType::DatasetMembershipChanged,
+                    LakeProducerType::Dataset,
+                    Some(command.dataset_id),
+                    None,
+                    None,
+                ))
+                .await;
+        }
         self.jobs.complete_reconciliation_job(job_id).await?;
         Ok(DatasetReconciliationResult { job_id })
     }
@@ -186,6 +219,19 @@ impl DatasetReconciliationService {
                     .await?;
             }
             _ => return Err("Invalid reconciliation operation".to_string()),
+        }
+        if let Some(outbox) = &self.outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    job.workspace_id,
+                    None,
+                    LakeChangeType::DatasetMembershipChanged,
+                    LakeProducerType::Dataset,
+                    Some(job.dataset_id),
+                    None,
+                    None,
+                ))
+                .await;
         }
         self.jobs.complete_reconciliation_job(job_id).await?;
         Ok(DatasetReconciliationResult { job_id })

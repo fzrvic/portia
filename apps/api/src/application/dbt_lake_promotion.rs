@@ -6,10 +6,11 @@ use crate::application::ports::{
     dbt::{DbtMaterializationRepository, DbtProjectRepository},
     dbt_runner::DbtRunResult,
     lake::{LakeCatalogManager, LakeRepository},
+    lake_change_outbox::LakeChangeOutboxRepository,
     object_store::ObjectStore,
     observability::TelemetryRecorder,
 };
-use crate::domain::lake::LakeTableName;
+use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeTableName};
 
 #[derive(Clone)]
 pub struct DbtLakePromotionService {
@@ -19,6 +20,7 @@ pub struct DbtLakePromotionService {
     catalog: Arc<dyn LakeCatalogManager>,
     object_store: Arc<dyn ObjectStore>,
     telemetry: Arc<dyn TelemetryRecorder>,
+    lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
 }
 
 impl DbtLakePromotionService {
@@ -29,6 +31,7 @@ impl DbtLakePromotionService {
         catalog: Arc<dyn LakeCatalogManager>,
         object_store: Arc<dyn ObjectStore>,
         telemetry: Arc<dyn TelemetryRecorder>,
+        lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
     ) -> Self {
         Self {
             runs,
@@ -37,6 +40,7 @@ impl DbtLakePromotionService {
             catalog,
             object_store,
             telemetry,
+            lake_change_outbox,
         }
     }
 
@@ -92,7 +96,7 @@ impl DbtLakePromotionService {
         let _ = tokio::fs::remove_file(&path).await;
         let receipt = promotion_result?;
 
-        if let Err(error) = self
+        let table = match self
             .lake_repo
             .register_dbt_materialization(
                 run.workspace_id,
@@ -106,15 +110,32 @@ impl DbtLakePromotionService {
             )
             .await
         {
-            let rollback = self
-                .catalog
-                .rollback_dbt_promotion(run.workspace_id, &lake_name, receipt.rollback_token())
-                .await
-                .err();
-            return Err(rollback.map_or_else(
-                || error.clone(),
-                |rollback| format!("{error}; restoring prior Lake table failed: {rollback}"),
-            ));
+            Ok(table) => table,
+            Err(error) => {
+                let rollback = self
+                    .catalog
+                    .rollback_dbt_promotion(run.workspace_id, &lake_name, receipt.rollback_token())
+                    .await
+                    .err();
+                return Err(rollback.map_or_else(
+                    || error.clone(),
+                    |rollback| format!("{error}; restoring prior Lake table failed: {rollback}"),
+                ));
+            }
+        };
+
+        if let Some(outbox) = &self.lake_change_outbox {
+            let _ = outbox
+                .record_event(&LakeChangeEvent::new(
+                    run.workspace_id,
+                    Some(table.id),
+                    LakeChangeType::Materialized,
+                    LakeProducerType::DbtModel,
+                    Some(run.model_id),
+                    Some(run.revision_id),
+                    Some(run_id),
+                ))
+                .await;
         }
 
         if let Err(error) = self

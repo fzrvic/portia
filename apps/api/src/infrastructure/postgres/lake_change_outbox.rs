@@ -73,6 +73,11 @@ impl PostgresLakeChangeOutboxRepository {
 
 #[async_trait::async_trait]
 impl LakeChangeOutboxRepository for PostgresLakeChangeOutboxRepository {
+    async fn record_event(&self, event: &LakeChangeEvent) -> Result<(), String> {
+        let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
+        Self::record_event_conn(&mut conn, event).await
+    }
+
     async fn pending_workspaces(&self, limit: i64) -> Result<Vec<Uuid>, String> {
         sqlx::query_scalar("SELECT workspace_id FROM lake_change_outbox WHERE dispatched_at IS NULL AND (claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '10 minutes') GROUP BY workspace_id ORDER BY MIN(created_at) LIMIT $1")
             .bind(limit)

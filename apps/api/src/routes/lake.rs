@@ -52,6 +52,7 @@ fn lake_service(state: &AppState) -> LakeApplicationService {
         state.raw_storage.clone(),
         state.query_execution_repo.clone(),
         state.environment_repo.clone(),
+        Some(state.lake_change_outbox_repo.clone()),
     )
 }
 

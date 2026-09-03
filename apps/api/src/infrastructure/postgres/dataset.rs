@@ -4,11 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     application::ports::dataset::DatasetRepository,
-    domain::{
-        datasets::{Dataset, DatasetName},
-        lake::{LakeChangeEvent, LakeChangeType, LakeProducerType},
-    },
-    infrastructure::postgres::lake_change_outbox::PostgresLakeChangeOutboxRepository,
+    domain::datasets::{Dataset, DatasetName},
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -137,19 +133,6 @@ impl DatasetRepository for PostgresDatasetRepository {
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                None,
-                LakeChangeType::DatasetMembershipChanged,
-                LakeProducerType::Dataset,
-                Some(id),
-                None,
-                None,
-            ),
-        )
-        .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
 
         let dataset_name = DatasetName::new(&name)?;
@@ -195,19 +178,6 @@ impl DatasetRepository for PostgresDatasetRepository {
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                None,
-                LakeChangeType::DatasetMembershipChanged,
-                LakeProducerType::Dataset,
-                Some(dataset_id),
-                None,
-                None,
-            ),
-        )
-        .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
 
         let dataset_name = DatasetName::new(&dataset.name)?;
@@ -234,19 +204,6 @@ impl DatasetRepository for PostgresDatasetRepository {
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                None,
-                LakeChangeType::DatasetMembershipChanged,
-                LakeProducerType::Dataset,
-                Some(dataset_id),
-                None,
-                None,
-            ),
-        )
-        .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(())
     }

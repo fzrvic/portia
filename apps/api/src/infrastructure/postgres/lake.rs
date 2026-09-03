@@ -6,12 +6,8 @@ use crate::{
     application::ports::lake::LakeRepository,
     domain::{
         data_schema::RelationSchema,
-        lake::{
-            LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable,
-            LakeTableName, LakeTableStatus,
-        },
+        lake::{LakeProducer, LakeProducerType, LakeTable, LakeTableName, LakeTableStatus},
     },
-    infrastructure::postgres::lake_change_outbox::PostgresLakeChangeOutboxRepository,
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -211,10 +207,6 @@ impl LakeRepository for PostgresLakeRepository {
             producer_revision_id,
             materialization_run_id,
             source_relation,
-            outbox_producer_type,
-            outbox_producer_id,
-            outbox_revision_id,
-            outbox_run_id,
         ) = match &origin {
             LakeProducer::RawFile { raw_file_id } => (
                 "RAW_FILE",
@@ -222,10 +214,6 @@ impl LakeRepository for PostgresLakeRepository {
                 None,
                 None,
                 source_table_name.map(|s| s.to_string()),
-                LakeProducerType::RawFile,
-                Some(*raw_file_id),
-                None,
-                None,
             ),
             LakeProducer::QueryExport {
                 execution_id,
@@ -237,10 +225,6 @@ impl LakeRepository for PostgresLakeRepository {
                 None,
                 src.clone()
                     .or_else(|| source_table_name.map(|s| s.to_string())),
-                LakeProducerType::Query,
-                Some(*execution_id),
-                None,
-                None,
             ),
             LakeProducer::DbtModel {
                 project_id: _,
@@ -255,10 +239,6 @@ impl LakeRepository for PostgresLakeRepository {
                 *materialization_run_id,
                 src.clone()
                     .or_else(|| source_table_name.map(|s| s.to_string())),
-                LakeProducerType::DbtModel,
-                *model_id,
-                *revision_id,
-                *materialization_run_id,
             ),
         };
 
@@ -274,20 +254,6 @@ impl LakeRepository for PostgresLakeRepository {
         .execute(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
-
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut transaction,
-            &LakeChangeEvent::new(
-                workspace_id,
-                Some(lake_table_row.id),
-                LakeChangeType::Created,
-                outbox_producer_type,
-                outbox_producer_id,
-                outbox_revision_id,
-                outbox_run_id,
-            ),
-        )
-        .await?;
 
         transaction.commit().await.map_err(|e| e.to_string())?;
         lake_table_row.to_domain(Some(origin))
@@ -318,19 +284,6 @@ impl LakeRepository for PostgresLakeRepository {
 
         let table_row = table_row.ok_or_else(|| "Lake table name already exists".to_string())?;
 
-        let change_type = if sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM lake_table_origins WHERE lake_table_id=$1)",
-        )
-        .bind(table_row.id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?
-        {
-            LakeChangeType::Replaced
-        } else {
-            LakeChangeType::Created
-        };
-
         sqlx::query(
             "INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,source_relation) VALUES ($1,'RAW_FILE',$2,$3) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='RAW_FILE',producer_id=EXCLUDED.producer_id,producer_revision_id=NULL,materialization_run_id=NULL,source_relation=EXCLUDED.source_relation",
         )
@@ -340,19 +293,6 @@ impl LakeRepository for PostgresLakeRepository {
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                Some(table_row.id),
-                change_type,
-                LakeProducerType::RawFile,
-                Some(raw_file_id),
-                None,
-                None,
-            ),
-        )
-        .await?;
 
         tx.commit().await.map_err(|e| e.to_string())?;
         let origin = LakeProducer::RawFile { raw_file_id };
@@ -392,19 +332,7 @@ impl LakeRepository for PostgresLakeRepository {
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                Some(table_id),
-                LakeChangeType::Deleted,
-                LakeProducerType::Dataset,
-                None,
-                None,
-                None,
-            ),
-        )
-        .await?;
+
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(Ok(()))
     }
@@ -442,19 +370,7 @@ impl LakeRepository for PostgresLakeRepository {
             .bind(workspace_id).bind(source_relation).bind(name).bind(row_count).bind(&schema_json).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
         sqlx::query("INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,producer_revision_id,materialization_run_id,source_relation) VALUES ($1,'DBT_MODEL',$2,$3,$4,$5) ON CONFLICT (lake_table_id) DO UPDATE SET producer_type='DBT_MODEL',producer_id=EXCLUDED.producer_id,producer_revision_id=EXCLUDED.producer_revision_id,materialization_run_id=EXCLUDED.materialization_run_id,source_relation=EXCLUDED.source_relation")
             .bind(table_row.id).bind(model_id).bind(revision_id).bind(run_id).bind(source_relation).execute(&mut *tx).await.map_err(|e| e.to_string())?;
-        PostgresLakeChangeOutboxRepository::record_event_conn(
-            &mut tx,
-            &LakeChangeEvent::new(
-                workspace_id,
-                Some(table_row.id),
-                LakeChangeType::Materialized,
-                LakeProducerType::DbtModel,
-                Some(model_id),
-                Some(revision_id),
-                Some(run_id),
-            ),
-        )
-        .await?;
+
         tx.commit().await.map_err(|e| e.to_string())?;
         let origin = LakeProducer::DbtModel {
             project_id: None,

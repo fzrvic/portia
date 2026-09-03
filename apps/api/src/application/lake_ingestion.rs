@@ -4,11 +4,12 @@ use uuid::Uuid;
 
 use crate::application::ports::{
     lake::{LakeCatalogManager, LakeJobRepository, LakeRepository},
+    lake_change_outbox::LakeChangeOutboxRepository,
     raw::{RawRepository, RawStorageManager},
     task::TaskContext,
 };
 use crate::application::workload_limiter::LimitedWorkloadService;
-use crate::domain::lake::LakeTableName;
+use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeTableName};
 
 pub use crate::domain::tasks::LakeIngestionCommand;
 
@@ -27,6 +28,7 @@ pub struct LakeIngestionService {
     catalog: Arc<dyn LakeCatalogManager>,
     lake_repo: Arc<dyn LakeRepository>,
     workload: LimitedWorkloadService,
+    lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
 }
 
 impl LakeIngestionService {
@@ -45,6 +47,27 @@ impl LakeIngestionService {
             catalog,
             lake_repo,
             workload,
+            lake_change_outbox: None,
+        }
+    }
+
+    pub fn with_outbox(
+        job_repo: Arc<dyn LakeJobRepository>,
+        raw_repo: Arc<dyn RawRepository>,
+        raw_storage: Arc<dyn RawStorageManager>,
+        catalog: Arc<dyn LakeCatalogManager>,
+        lake_repo: Arc<dyn LakeRepository>,
+        workload: LimitedWorkloadService,
+        lake_change_outbox: Arc<dyn LakeChangeOutboxRepository>,
+    ) -> Self {
+        Self {
+            job_repo,
+            raw_repo,
+            raw_storage,
+            catalog,
+            lake_repo,
+            workload,
+            lake_change_outbox: Some(lake_change_outbox),
         }
     }
 
@@ -149,7 +172,22 @@ impl LakeIngestionService {
                     )
                     .await
                 {
-                    Ok(record) => created.push((record.id, imported.name)),
+                    Ok(record) => {
+                        if let Some(outbox) = &self.lake_change_outbox {
+                            let _ = outbox
+                                .record_event(&LakeChangeEvent::new(
+                                    workspace_id,
+                                    Some(record.id),
+                                    LakeChangeType::Created,
+                                    LakeProducerType::RawFile,
+                                    Some(file.id),
+                                    None,
+                                    None,
+                                ))
+                                .await;
+                        }
+                        created.push((record.id, imported.name));
+                    }
                     Err(error) => {
                         let _ = self
                             .catalog
@@ -251,7 +289,22 @@ impl LakeIngestionService {
                     )
                     .await
                 {
-                    Ok(record) => created.push((record.id, imported.name)),
+                    Ok(record) => {
+                        if let Some(outbox) = &self.lake_change_outbox {
+                            let _ = outbox
+                                .record_event(&LakeChangeEvent::new(
+                                    job.workspace_id,
+                                    Some(record.id),
+                                    LakeChangeType::Created,
+                                    LakeProducerType::RawFile,
+                                    Some(file.id),
+                                    None,
+                                    None,
+                                ))
+                                .await;
+                        }
+                        created.push((record.id, imported.name));
+                    }
                     Err(error) => {
                         let _ = self
                             .catalog

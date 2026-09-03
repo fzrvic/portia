@@ -260,7 +260,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             dataset_repo.clone(),
             lake_repo.clone(),
             environment_repo,
-            lake_change_outbox_repo,
+            lake_change_outbox_repo.clone(),
             lake_environment_reconciler,
             workspace_lock_manager,
             telemetry_recorder.clone(),
@@ -273,6 +273,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lake_catalog_manager.clone(),
             object_store,
             telemetry_recorder,
+            Some(lake_change_outbox_repo.clone()),
         );
     let dbt_materialization_service =
         learnsql_api::application::dbt_materialization::DbtMaterializationService::new(
@@ -281,20 +282,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(dbt_lake_promotion_service),
         );
     let lake_ingestion_service =
-        learnsql_api::application::lake_ingestion::LakeIngestionService::new(
+        learnsql_api::application::lake_ingestion::LakeIngestionService::with_outbox(
             lake_job_repo,
             raw_repo.clone(),
             raw_storage.clone(),
             lake_catalog_manager,
             lake_repo.clone(),
             repository_workload(),
+            lake_change_outbox_repo.clone(),
         );
     let dataset_reconciliation_service =
-        learnsql_api::application::dataset_reconciliation::DatasetReconciliationService::new(
+        learnsql_api::application::dataset_reconciliation::DatasetReconciliationService::with_outbox(
             dataset_job_repo,
             dataset_repo,
             lake_repo,
             repository_workload(),
+            lake_change_outbox_repo.clone(),
         );
     let query_execution_runner_service =
         learnsql_api::application::query_execution_runner::QueryExecutionRunnerService::new(

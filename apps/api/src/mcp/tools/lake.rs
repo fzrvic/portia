@@ -24,6 +24,7 @@ impl McpServer {
             self.state.raw_storage.clone(),
             self.state.query_execution_repo.clone(),
             self.state.environment_repo.clone(),
+            Some(self.state.lake_change_outbox_repo.clone()),
         )
     }
 
