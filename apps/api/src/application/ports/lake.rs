@@ -29,16 +29,14 @@ pub trait LakeRepository: Send + Sync {
         table_id: Uuid,
     ) -> Result<Option<LakeProducer>, String>;
     async fn lake_table_name_exists(&self, workspace_id: Uuid, name: &str) -> Result<bool, String>;
-    async fn create_lake_table_from_query_parquet(
+    #[allow(clippy::too_many_arguments)]
+    async fn create_lake_table(
         &self,
         workspace_id: Uuid,
-        asset_id: Uuid,
-        file_id: Uuid,
-        table_name: String,
-        parquet_path_str: String,
-        execution_id: Uuid,
-        file_size: i64,
-        source_table_name: Option<String>,
+        name: &str,
+        source_table_name: Option<&str>,
+        raw_file_id: Option<Uuid>,
+        origin: LakeProducer,
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String>;
@@ -51,22 +49,11 @@ pub trait LakeRepository: Send + Sync {
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String>;
-    async fn cleanup_query_table(
-        &self,
-        workspace_id: Uuid,
-        asset_id: Uuid,
-        table_name: &str,
-    ) -> Result<(), String>;
     async fn delete_lake_table(
         &self,
         workspace_id: Uuid,
         table_id: Uuid,
     ) -> Result<Result<(), String>, String>;
-    async fn get_completed_query_execution_info(
-        &self,
-        workspace_id: Uuid,
-        execution_id: Uuid,
-    ) -> Result<Option<(String, String, String, Option<Uuid>)>, String>;
     async fn verify_lake_tables_exist(
         &self,
         workspace_id: Uuid,

@@ -179,131 +179,117 @@ impl LakeRepository for PostgresLakeRepository {
         Ok(count > 0)
     }
 
-    async fn cleanup_query_table(
+    #[allow(clippy::too_many_arguments)]
+    async fn create_lake_table(
         &self,
         workspace_id: Uuid,
-        asset_id: Uuid,
-        table_name: &str,
-    ) -> Result<(), String> {
-        let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
-
-        let table_id: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM lake_tables WHERE workspace_id = $1 AND name = $2")
-                .bind(workspace_id)
-                .bind(table_name)
-                .fetch_optional(&mut *transaction)
-                .await
-                .map_err(|e| e.to_string())?;
-
-        if let Some(id) = table_id {
-            sqlx::query("DELETE FROM lake_table_origins WHERE lake_table_id = $1")
-                .bind(id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|e| e.to_string())?;
-
-            sqlx::query("DELETE FROM lake_tables WHERE id = $1")
-                .bind(id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-
-        sqlx::query("DELETE FROM raw_files WHERE raw_asset_id = $1")
-            .bind(asset_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        sqlx::query("DELETE FROM raw_assets WHERE id = $1")
-            .bind(asset_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        transaction.commit().await.map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    async fn create_lake_table_from_query_parquet(
-        &self,
-        workspace_id: Uuid,
-        asset_id: Uuid,
-        file_id: Uuid,
-        table_name: String,
-        parquet_path_str: String,
-        execution_id: Uuid,
-        file_size: i64,
-        source_table_name: Option<String>,
+        name: &str,
+        source_table_name: Option<&str>,
+        raw_file_id: Option<Uuid>,
+        origin: LakeProducer,
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String> {
         let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
-        sqlx::query(
-            "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, 'QUERY', $5, $6)"
-        )
-        .bind(asset_id)
-        .bind(workspace_id)
-        .bind(&table_name)
-        .bind(Some("Created from a completed SQL query"))
-        .bind(&parquet_path_str)
-        .bind(serde_json::json!({"execution_id": execution_id}))
-        .execute(&mut *transaction)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        sqlx::query(
-            "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, 'PARQUET', $4)"
-        )
-        .bind(file_id)
-        .bind(asset_id)
-        .bind(format!("{table_name}.parquet"))
-        .bind(file_size)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|e| e.to_string())?;
 
         let lake_table_row = sqlx::query_as::<_, LakeTableRow>(
-            "INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *"
+            "INSERT INTO lake_tables (workspace_id, raw_file_id, source_table_name, name, row_count, schema_json) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
         )
         .bind(workspace_id)
-        .bind(file_id)
+        .bind(raw_file_id)
         .bind(source_table_name)
-        .bind(&table_name)
+        .bind(name)
         .bind(row_count)
         .bind(&schema_json)
         .fetch_one(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
 
+        let (
+            producer_type,
+            producer_id,
+            producer_revision_id,
+            materialization_run_id,
+            source_relation,
+            outbox_producer_type,
+            outbox_producer_id,
+            outbox_revision_id,
+            outbox_run_id,
+        ) = match &origin {
+            LakeProducer::RawFile { raw_file_id } => (
+                "RAW_FILE",
+                Some(*raw_file_id),
+                None,
+                None,
+                source_table_name.map(|s| s.to_string()),
+                LakeProducerType::RawFile,
+                Some(*raw_file_id),
+                None,
+                None,
+            ),
+            LakeProducer::QueryExport {
+                execution_id,
+                source_table_name: src,
+            } => (
+                "QUERY",
+                Some(*execution_id),
+                None,
+                None,
+                src.clone()
+                    .or_else(|| source_table_name.map(|s| s.to_string())),
+                LakeProducerType::Query,
+                Some(*execution_id),
+                None,
+                None,
+            ),
+            LakeProducer::DbtModel {
+                project_id: _,
+                model_id,
+                revision_id,
+                materialization_run_id,
+                source_relation: src,
+            } => (
+                "DBT_MODEL",
+                *model_id,
+                *revision_id,
+                *materialization_run_id,
+                src.clone()
+                    .or_else(|| source_table_name.map(|s| s.to_string())),
+                LakeProducerType::DbtModel,
+                *model_id,
+                *revision_id,
+                *materialization_run_id,
+            ),
+        };
+
         sqlx::query(
-            "INSERT INTO lake_table_origins (lake_table_id,producer_type,producer_id,source_relation) VALUES ($1,'QUERY',$2,$3)",
+            "INSERT INTO lake_table_origins (lake_table_id, producer_type, producer_id, producer_revision_id, materialization_run_id, source_relation) VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(lake_table_row.id)
-        .bind(asset_id)
-        .bind(lake_table_row.source_table_name.as_deref())
+        .bind(producer_type)
+        .bind(producer_id)
+        .bind(producer_revision_id)
+        .bind(materialization_run_id)
+        .bind(&source_relation)
         .execute(&mut *transaction)
         .await
         .map_err(|e| e.to_string())?;
+
         PostgresLakeChangeOutboxRepository::record_event_conn(
             &mut transaction,
             &LakeChangeEvent::new(
                 workspace_id,
                 Some(lake_table_row.id),
                 LakeChangeType::Created,
-                LakeProducerType::Query,
-                Some(asset_id),
-                None,
-                None,
+                outbox_producer_type,
+                outbox_producer_id,
+                outbox_revision_id,
+                outbox_run_id,
             ),
         )
         .await?;
 
         transaction.commit().await.map_err(|e| e.to_string())?;
-        let origin = LakeProducer::QueryExport {
-            execution_id,
-            source_table_name: lake_table_row.source_table_name.clone(),
-        };
         lake_table_row.to_domain(Some(origin))
     }
 
@@ -421,22 +407,6 @@ impl LakeRepository for PostgresLakeRepository {
         .await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(Ok(()))
-    }
-
-    async fn get_completed_query_execution_info(
-        &self,
-        workspace_id: Uuid,
-        execution_id: Uuid,
-    ) -> Result<Option<(String, String, String, Option<Uuid>)>, String> {
-        let row: Option<(String, String, String, Option<Uuid>)> = sqlx::query_as(
-            "SELECT status, export_path, source_table_name, target_table_id FROM query_executions WHERE id = $1 AND workspace_id = $2",
-        )
-        .bind(execution_id)
-        .bind(workspace_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-        Ok(row)
     }
 
     async fn verify_lake_tables_exist(

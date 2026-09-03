@@ -4,10 +4,12 @@ use uuid::Uuid;
 use crate::{
     application::ports::{
         dataset::DatasetRepository,
+        environment::EnvironmentRepository,
         lake::{
             LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
             LakeWorkflowLauncher,
         },
+        query_execution::QueryExecutionRepository,
         raw::{RawRepository, RawStorageManager},
     },
     domain::lake::{LakeProducer, LakeTable},
@@ -22,6 +24,8 @@ pub struct LakeApplicationService {
     workflow_launcher: Option<Arc<dyn LakeWorkflowLauncher>>,
     raw_repo: Option<Arc<dyn RawRepository>>,
     raw_storage: Option<Arc<dyn RawStorageManager>>,
+    query_repo: Option<Arc<dyn QueryExecutionRepository>>,
+    environment_repo: Option<Arc<dyn EnvironmentRepository>>,
 }
 
 impl LakeApplicationService {
@@ -37,9 +41,12 @@ impl LakeApplicationService {
             workflow_launcher: None,
             raw_repo: None,
             raw_storage: None,
+            query_repo: None,
+            environment_repo: None,
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn with_dependencies(
         lake_repo: Arc<dyn LakeRepository>,
         dataset_repo: Arc<dyn DatasetRepository>,
@@ -48,6 +55,8 @@ impl LakeApplicationService {
         workflow_launcher: Arc<dyn LakeWorkflowLauncher>,
         raw_repo: Arc<dyn RawRepository>,
         raw_storage: Arc<dyn RawStorageManager>,
+        query_repo: Arc<dyn QueryExecutionRepository>,
+        environment_repo: Arc<dyn EnvironmentRepository>,
     ) -> Self {
         Self {
             lake_repo,
@@ -57,6 +66,8 @@ impl LakeApplicationService {
             workflow_launcher: Some(workflow_launcher),
             raw_repo: Some(raw_repo),
             raw_storage: Some(raw_storage),
+            query_repo: Some(query_repo),
+            environment_repo: Some(environment_repo),
         }
     }
 
@@ -239,8 +250,6 @@ impl LakeApplicationService {
         workspace_id: Uuid,
         raw_name: String,
         execution_id: Uuid,
-        provider_type: String,
-        db_path: String,
     ) -> Result<LakeTable, String> {
         let catalog = self
             .catalog_manager
@@ -250,60 +259,48 @@ impl LakeApplicationService {
             .raw_storage
             .as_ref()
             .ok_or_else(|| "Raw storage not configured".to_string())?;
+        let raw_repo = self
+            .raw_repo
+            .as_ref()
+            .ok_or_else(|| "Raw repository not configured".to_string())?;
+        let query_repo = self
+            .query_repo
+            .as_ref()
+            .ok_or_else(|| "Query repository not configured".to_string())?;
+        let environment_repo = self
+            .environment_repo
+            .as_ref()
+            .ok_or_else(|| "Environment repository not configured".to_string())?;
         crate::application::save_query_result::SaveQueryResultToLake::new(
             self.lake_repo.clone(),
+            raw_repo.clone(),
             catalog.clone(),
             storage.clone(),
+            query_repo.clone(),
+            environment_repo.clone(),
         )
-        .save(workspace_id, raw_name, execution_id, provider_type, db_path)
+        .save(workspace_id, raw_name, execution_id)
         .await
     }
 
-    pub async fn cleanup_query_table(
-        &self,
-        workspace_id: Uuid,
-        asset_id: Uuid,
-        table_name: &str,
-    ) -> Result<(), String> {
-        self.lake_repo
-            .cleanup_query_table(workspace_id, asset_id, table_name)
-            .await
-    }
-
-    pub async fn get_completed_query_info(
-        &self,
-        workspace_id: Uuid,
-        execution_id: Uuid,
-    ) -> Result<Option<(String, String, String, Option<Uuid>)>, String> {
-        self.lake_repo
-            .get_completed_query_execution_info(workspace_id, execution_id)
-            .await
-    }
-
     #[allow(clippy::too_many_arguments)]
-    pub async fn create_table_from_query_parquet(
+    pub async fn create_lake_table(
         &self,
         workspace_id: Uuid,
-        asset_id: Uuid,
-        file_id: Uuid,
-        table_name: String,
-        parquet_path_str: String,
-        execution_id: Uuid,
-        file_size: i64,
-        source_table_name: Option<String>,
+        name: &str,
+        source_table_name: Option<&str>,
+        raw_file_id: Option<Uuid>,
+        origin: LakeProducer,
         row_count: i64,
         schema_json: serde_json::Value,
     ) -> Result<LakeTable, String> {
         self.lake_repo
-            .create_lake_table_from_query_parquet(
+            .create_lake_table(
                 workspace_id,
-                asset_id,
-                file_id,
-                table_name,
-                parquet_path_str,
-                execution_id,
-                file_size,
+                name,
                 source_table_name,
+                raw_file_id,
+                origin,
                 row_count,
                 schema_json,
             )
@@ -407,29 +404,22 @@ mod tests {
                 .any(|t| t.workspace_id == workspace_id && t.name.as_str() == name))
         }
 
-        async fn create_lake_table_from_query_parquet(
+        async fn create_lake_table(
             &self,
             workspace_id: Uuid,
-            _asset_id: Uuid,
-            _file_id: Uuid,
-            table_name: String,
-            _parquet_path_str: String,
-            execution_id: Uuid,
-            _file_size: i64,
-            source_table_name: Option<String>,
+            name: &str,
+            _source_table_name: Option<&str>,
+            _raw_file_id: Option<Uuid>,
+            origin: LakeProducer,
             row_count: i64,
             schema_json: serde_json::Value,
         ) -> Result<LakeTable, String> {
-            let name = LakeTableName::new(&table_name)?;
-            let schema = RelationSchema::from_lake_schema(&table_name, row_count, &schema_json)?;
-            let origin = LakeProducer::QueryExport {
-                execution_id,
-                source_table_name,
-            };
+            let tname = LakeTableName::new(name)?;
+            let schema = RelationSchema::from_lake_schema(name, row_count, &schema_json)?;
             let table = LakeTable::new(
                 Uuid::new_v4(),
                 workspace_id,
-                name,
+                tname,
                 schema,
                 origin,
                 row_count,
@@ -466,15 +456,6 @@ mod tests {
             Ok(table)
         }
 
-        async fn cleanup_query_table(
-            &self,
-            _workspace_id: Uuid,
-            _asset_id: Uuid,
-            _table_name: &str,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
         async fn delete_lake_table(
             &self,
             workspace_id: Uuid,
@@ -485,14 +466,6 @@ mod tests {
                 .unwrap()
                 .retain(|t| !(t.workspace_id == workspace_id && t.id == table_id));
             Ok(Ok(()))
-        }
-
-        async fn get_completed_query_execution_info(
-            &self,
-            _workspace_id: Uuid,
-            _execution_id: Uuid,
-        ) -> Result<Option<(String, String, String, Option<Uuid>)>, String> {
-            Ok(None)
         }
 
         async fn verify_lake_tables_exist(
@@ -528,16 +501,17 @@ mod tests {
         let service = LakeApplicationService::new(repo, Arc::new(datasets));
         let workspace_id = Uuid::new_v4();
 
+        let origin = LakeProducer::QueryExport {
+            execution_id: Uuid::new_v4(),
+            source_table_name: Some("revenue".to_string()),
+        };
         let table = service
-            .create_table_from_query_parquet(
+            .create_lake_table(
                 workspace_id,
-                Uuid::new_v4(),
-                Uuid::new_v4(),
-                "monthly_revenue".to_string(),
-                "/tmp/rev.parquet".to_string(),
-                Uuid::new_v4(),
-                2048,
-                Some("revenue".to_string()),
+                "monthly_revenue",
+                Some("revenue"),
+                None,
+                origin,
                 100,
                 serde_json::json!([]),
             )
@@ -716,6 +690,8 @@ mod tests {
             workflow_launcher: None,
             raw_repo: None,
             raw_storage: None,
+            query_repo: None,
+            environment_repo: None,
         };
 
         let del_res = service

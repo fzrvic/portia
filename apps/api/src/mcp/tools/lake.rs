@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::Arc;
 
 use crate::application::LakeApplicationService;
@@ -22,6 +22,8 @@ impl McpServer {
             Arc::new(self.state.temporal.clone()),
             self.state.raw_repo.clone(),
             self.state.raw_storage.clone(),
+            self.state.query_execution_repo.clone(),
+            self.state.environment_repo.clone(),
         )
     }
 
@@ -68,35 +70,6 @@ impl McpServer {
         &self,
         Parameters(p): Parameters<SaveQueryInput>,
     ) -> Result<CallToolResult, McpError> {
-        let execution = self
-            .state
-            .lake_repo
-            .get_completed_query_execution_info(p.workspace_id, p.execution_id)
-            .await
-            .map_err(mcp_error)?;
-        let (_sql, status, purpose, environment_id) =
-            execution.ok_or_else(|| invalid("Completed query execution not found"))?;
-        if status != "COMPLETED" || purpose != "EDITOR" {
-            return Err(invalid(
-                "Only a completed editor query can be saved as a table",
-            ));
-        }
-        let environment_id =
-            environment_id.ok_or_else(|| invalid("The completed query has no data environment"))?;
-        let environment = self
-            .state
-            .environment_repo
-            .find(p.workspace_id, environment_id)
-            .await
-            .map_err(mcp_error)?
-            .ok_or_else(|| invalid("The query data environment no longer exists"))?;
-        let db_path = environment
-            .config
-            .get("db_path")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("Environment database path is not configured"))?
-            .to_string();
-
         let target_dataset = if let Some(dataset_id) = p.dataset_id {
             Some(
                 self.state
@@ -116,8 +89,6 @@ impl McpServer {
                 p.workspace_id,
                 p.name,
                 p.execution_id,
-                environment.provider_type.to_string(),
-                db_path,
             )
             .await
             .map_err(invalid)?;

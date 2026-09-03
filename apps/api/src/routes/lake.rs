@@ -50,6 +50,8 @@ fn lake_service(state: &AppState) -> LakeApplicationService {
         Arc::new(state.temporal.clone()),
         state.raw_repo.clone(),
         state.raw_storage.clone(),
+        state.query_execution_repo.clone(),
+        state.environment_repo.clone(),
     )
 }
 
@@ -182,45 +184,6 @@ pub async fn create_table_from_query(
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateLakeTableFromQueryReq>,
 ) -> ApiResult<Json<CreateLakeTableFromQueryRes>> {
-    let execution = state
-        .lake_repo
-        .get_completed_query_execution_info(workspace_id, payload.execution_id)
-        .await
-        .map_err(internal_error_string)?;
-
-    let (_sql_query, status, purpose, environment_id) = execution.ok_or((
-        StatusCode::NOT_FOUND,
-        "Completed query execution not found".to_string(),
-    ))?;
-    if status != "COMPLETED" || purpose != "EDITOR" {
-        return Err((
-            StatusCode::CONFLICT,
-            "Only a completed editor query can be saved as a table".to_string(),
-        ));
-    }
-    let environment_id = environment_id.ok_or((
-        StatusCode::CONFLICT,
-        "The completed query has no data environment".to_string(),
-    ))?;
-    let environment = state
-        .environment_repo
-        .find(workspace_id, environment_id)
-        .await
-        .map_err(internal_error_string)?
-        .ok_or((
-            StatusCode::NOT_FOUND,
-            "The query data environment no longer exists".to_string(),
-        ))?;
-    let db_path = environment
-        .config
-        .get("db_path")
-        .and_then(|value| value.as_str())
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Environment database path is not configured".to_string(),
-        ))?
-        .to_string();
-
     let target_dataset = if let Some(dataset_id) = payload.dataset_id {
         Some(
             state
@@ -239,8 +202,6 @@ pub async fn create_table_from_query(
             workspace_id,
             payload.name,
             payload.execution_id,
-            environment.provider_type.to_string(),
-            db_path,
         )
         .await
         .map_err(|err| {

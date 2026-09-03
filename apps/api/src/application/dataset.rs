@@ -394,16 +394,13 @@ mod tests {
         ) -> Result<bool, String> {
             Ok(false)
         }
-        async fn create_lake_table_from_query_parquet(
+        async fn create_lake_table(
             &self,
             _workspace_id: Uuid,
-            _asset_id: Uuid,
-            _file_id: Uuid,
-            _table_name: String,
-            _parquet_path_str: String,
-            _execution_id: Uuid,
-            _file_size: i64,
-            _source_table_name: Option<String>,
+            _name: &str,
+            _source_table_name: Option<&str>,
+            _raw_file_id: Option<Uuid>,
+            _origin: LakeProducer,
             _row_count: i64,
             _schema_json: serde_json::Value,
         ) -> Result<LakeTable, String> {
@@ -420,27 +417,12 @@ mod tests {
         ) -> Result<LakeTable, String> {
             Err("not implemented in mock".to_string())
         }
-        async fn cleanup_query_table(
-            &self,
-            _workspace_id: Uuid,
-            _asset_id: Uuid,
-            _table_name: &str,
-        ) -> Result<(), String> {
-            Ok(())
-        }
         async fn delete_lake_table(
             &self,
             _workspace_id: Uuid,
             _table_id: Uuid,
         ) -> Result<Result<(), String>, String> {
             Ok(Ok(()))
-        }
-        async fn get_completed_query_execution_info(
-            &self,
-            _workspace_id: Uuid,
-            _execution_id: Uuid,
-        ) -> Result<Option<(String, String, String, Option<Uuid>)>, String> {
-            Ok(None)
         }
         async fn verify_lake_tables_exist(
             &self,
