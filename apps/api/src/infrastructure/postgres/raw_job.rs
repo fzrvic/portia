@@ -71,8 +71,6 @@ impl RawJobRepository for PostgresRawJobRepository {
         source_metadata: serde_json::Value,
         max_bytes: i64,
     ) -> Result<DatasetImportJobRecord, String> {
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-
         let row = sqlx::query_as::<_, DatasetImportJobRow>(
             "INSERT INTO dataset_import_jobs (id, workspace_id, status, dataset_ref, file_name, display_name, description, source_metadata, max_bytes, terms_acknowledged_at) VALUES ($1, $2, 'QUEUED', $3, $4, $5, $6, $7, $8, NOW()) RETURNING *"
         )
@@ -84,37 +82,9 @@ impl RawJobRepository for PostgresRawJobRepository {
         .bind(description)
         .bind(&source_metadata)
         .bind(max_bytes)
-        .fetch_one(&mut *tx)
+        .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-
-        let command = crate::domain::tasks::KaggleRawImportCommand::new(
-            id,
-            workspace_id,
-            dataset_ref,
-            file_name,
-            display_name,
-            description.map(|s| s.to_string()),
-            source_metadata,
-            max_bytes as u64,
-        )?;
-
-        let workflow_id = crate::application::durable_tasks::DurableTaskKind::KaggleRawImport.format_workflow_id(id);
-        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-            crate::application::durable_tasks::DurableTaskKind::KaggleRawImport,
-            id,
-            workspace_id,
-            workflow_id,
-            &command,
-        )?;
-
-        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
-            &mut tx,
-            &dispatch_envelope,
-        )
-        .await?;
-
-        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(row.into())
     }

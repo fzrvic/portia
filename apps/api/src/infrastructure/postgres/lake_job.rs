@@ -58,8 +58,6 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         raw_file_ids: Vec<Uuid>,
         table_names: std::collections::HashMap<Uuid, String>,
     ) -> Result<LakeImportJobRecord, String> {
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-
         let row = sqlx::query_as::<_, LakeImportJobRow>(
             "INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) RETURNING *"
         )
@@ -68,32 +66,9 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         .bind(&workflow_id)
         .bind(serde_json::to_value(&raw_file_ids).map_err(|e| e.to_string())?)
         .bind(serde_json::to_value(&table_names).map_err(|e| e.to_string())?)
-        .fetch_one(&mut *tx)
+        .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-
-        let command = crate::domain::tasks::LakeIngestionCommand::new(
-            id,
-            workspace_id,
-            raw_file_ids,
-            table_names,
-        )?;
-
-        let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-            crate::application::durable_tasks::DurableTaskKind::LakeIngestion,
-            id,
-            workspace_id,
-            workflow_id,
-            &command,
-        )?;
-
-        crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
-            &mut tx,
-            &dispatch_envelope,
-        )
-        .await?;
-
-        tx.commit().await.map_err(|e| e.to_string())?;
 
         Ok(row.into())
     }

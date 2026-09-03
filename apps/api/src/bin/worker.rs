@@ -65,7 +65,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         ),
         Arc::new(dispatcher_client.clone()),
-    );
+    )
+    .with_workflow_outbox(Arc::new(
+        learnsql_api::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::new(
+            pool.clone(),
+        ),
+    ));
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
         loop {

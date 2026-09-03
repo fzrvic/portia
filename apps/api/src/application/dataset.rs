@@ -8,6 +8,7 @@ use crate::{
             DatasetWorkflowLauncher,
         },
         lake::LakeRepository,
+        task_dispatch::WorkflowDispatchOutboxRepository,
     },
     domain::datasets::{validate_name, Dataset},
 };
@@ -18,6 +19,7 @@ pub struct DatasetApplicationService {
     lake_repo: Arc<dyn LakeRepository>,
     dataset_job_repo: Arc<dyn DatasetJobRepository>,
     workflow_launcher: Option<Arc<dyn DatasetWorkflowLauncher>>,
+    workflow_outbox: Option<Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl DatasetApplicationService {
@@ -31,6 +33,7 @@ impl DatasetApplicationService {
             lake_repo,
             dataset_job_repo,
             workflow_launcher: None,
+            workflow_outbox: None,
         }
     }
 
@@ -45,7 +48,13 @@ impl DatasetApplicationService {
             lake_repo,
             dataset_job_repo,
             workflow_launcher: Some(workflow_launcher),
+            workflow_outbox: None,
         }
+    }
+
+    pub fn with_outbox(mut self, outbox: Arc<dyn WorkflowDispatchOutboxRepository>) -> Self {
+        self.workflow_outbox = Some(outbox);
+        self
     }
 
     pub async fn create_dataset(
@@ -154,18 +163,33 @@ impl DatasetApplicationService {
         let dataset_id = Uuid::new_v4();
         let workflow_id = format!("dataset-reconciliation-{job_id}");
 
-        self.dataset_job_repo
+        let job = self
+            .dataset_job_repo
             .create_reconciliation_job(
                 job_id,
                 workspace_id,
                 dataset_id,
                 "CREATE",
-                Some(name),
-                description.filter(|v| !v.trim().is_empty()),
-                lake_table_ids,
-                workflow_id,
+                Some(name.clone()),
+                description.clone().filter(|v| !v.trim().is_empty()),
+                lake_table_ids.clone(),
+                workflow_id.clone(),
             )
-            .await
+            .await?;
+
+        self.enqueue_outbox_if_configured(
+            job_id,
+            workspace_id,
+            dataset_id,
+            "CREATE",
+            Some(name),
+            description.filter(|v| !v.trim().is_empty()),
+            lake_table_ids,
+            workflow_id,
+        )
+        .await?;
+
+        Ok(job)
     }
 
     pub async fn prepare_update_reconciliation(
@@ -193,19 +217,36 @@ impl DatasetApplicationService {
 
         let job_id = Uuid::new_v4();
         let workflow_id = format!("dataset-reconciliation-{job_id}");
+        let operation_name = dataset.name.to_string();
+        let desc = description.filter(|v| !v.trim().is_empty());
 
-        self.dataset_job_repo
+        let job = self
+            .dataset_job_repo
             .create_reconciliation_job(
                 job_id,
                 workspace_id,
                 dataset_id,
                 "UPDATE",
-                Some(dataset.name.to_string()),
-                description.filter(|v| !v.trim().is_empty()),
-                lake_table_ids,
-                workflow_id,
+                Some(operation_name.clone()),
+                desc.clone(),
+                lake_table_ids.clone(),
+                workflow_id.clone(),
             )
-            .await
+            .await?;
+
+        self.enqueue_outbox_if_configured(
+            job_id,
+            workspace_id,
+            dataset_id,
+            "UPDATE",
+            Some(operation_name),
+            desc,
+            lake_table_ids,
+            workflow_id,
+        )
+        .await?;
+
+        Ok(job)
     }
 
     pub async fn prepare_delete_reconciliation(
@@ -222,7 +263,8 @@ impl DatasetApplicationService {
         let job_id = Uuid::new_v4();
         let workflow_id = format!("dataset-reconciliation-{job_id}");
 
-        self.dataset_job_repo
+        let job = self
+            .dataset_job_repo
             .create_reconciliation_job(
                 job_id,
                 workspace_id,
@@ -231,9 +273,63 @@ impl DatasetApplicationService {
                 None,
                 None,
                 vec![],
-                workflow_id,
+                workflow_id.clone(),
             )
-            .await
+            .await?;
+
+        self.enqueue_outbox_if_configured(
+            job_id,
+            workspace_id,
+            dataset_id,
+            "DELETE",
+            None,
+            None,
+            vec![],
+            workflow_id,
+        )
+        .await?;
+
+        Ok(job)
+    }
+
+    async fn enqueue_outbox_if_configured(
+        &self,
+        job_id: Uuid,
+        workspace_id: Uuid,
+        dataset_id: Uuid,
+        operation: &str,
+        name: Option<String>,
+        description: Option<String>,
+        table_ids: Vec<Uuid>,
+        workflow_id: String,
+    ) -> Result<(), String> {
+        if let Some(outbox) = &self.workflow_outbox {
+            let command = crate::domain::tasks::DatasetReconciliationCommand::new(
+                job_id,
+                workspace_id,
+                dataset_id,
+                operation,
+                name,
+                description,
+                table_ids,
+            )?;
+            let dispatch_envelope =
+                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::application::durable_tasks::DurableTaskKind::DatasetReconciliation,
+                    job_id,
+                    workspace_id,
+                    workflow_id,
+                    &command,
+                )?;
+            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
+                let _ = self
+                    .dataset_job_repo
+                    .fail_reconciliation_job(job_id, &error)
+                    .await;
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 }
 

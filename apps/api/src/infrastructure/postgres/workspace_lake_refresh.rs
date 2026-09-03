@@ -93,43 +93,21 @@ impl WorkspaceLakeRefreshRepository for PostgresWorkspaceLakeRefreshRepository {
         if let Some(job) = self.active_for_workspace(workspace_id).await? {
             return Ok(job);
         }
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-        let row = match sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>("INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) RETURNING *")
-            .bind(job_id)
-            .bind(workspace_id)
-            .bind(workflow_id)
-            .fetch_one(&mut *tx)
-            .await
+        let row = match sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>(
+            "INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) RETURNING *"
+        )
+        .bind(job_id)
+        .bind(workspace_id)
+        .bind(workflow_id)
+        .fetch_one(&self.pool)
+        .await
         {
-            Ok(row) => {
-                let command = crate::domain::tasks::WorkspaceLakeRefreshCommand::new(
-                    job_id,
-                    workspace_id,
-                    Vec::<Uuid>::new(),
-                    crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace,
-                )?;
-
-                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::WorkspaceLakeRefresh,
-                    job_id,
-                    workspace_id,
-                    workflow_id.to_string(),
-                    &command,
-                )?;
-
-                crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
-                    &mut tx,
-                    &dispatch_envelope,
-                )
-                .await?;
-                tx.commit().await.map_err(|e| e.to_string())?;
-                row
-            }
+            Ok(row) => row,
             Err(error)
                 if error
                     .as_database_error()
-                    .is_some_and(|database_error| database_error.is_unique_violation()) => {
-                let _ = tx.rollback().await;
+                    .is_some_and(|database_error| database_error.is_unique_violation()) =>
+            {
                 return self
                     .active_for_workspace(workspace_id)
                     .await?

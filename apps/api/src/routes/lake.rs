@@ -54,6 +54,7 @@ fn lake_service(state: &AppState) -> LakeApplicationService {
         state.environment_repo.clone(),
         Some(state.lake_change_outbox_repo.clone()),
     )
+    .with_workflow_outbox(state.workflow_dispatch_outbox_repo.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {

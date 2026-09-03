@@ -61,7 +61,7 @@ impl PostgresWorkflowDispatchOutboxRepository {
         Self { pool }
     }
 
-    pub async fn enqueue_conn(
+    async fn enqueue_conn(
         conn: &mut sqlx::PgConnection,
         envelope: &WorkflowDispatchEnvelope,
     ) -> Result<(), String> {

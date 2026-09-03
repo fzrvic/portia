@@ -12,6 +12,7 @@ use crate::{
         lake_change_outbox::LakeChangeOutboxRepository,
         query_execution::QueryExecutionRepository,
         raw::{RawRepository, RawStorageManager},
+        task_dispatch::WorkflowDispatchOutboxRepository,
     },
     domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable},
 };
@@ -28,6 +29,7 @@ pub struct LakeApplicationService {
     query_repo: Option<Arc<dyn QueryExecutionRepository>>,
     environment_repo: Option<Arc<dyn EnvironmentRepository>>,
     lake_change_outbox: Option<Arc<dyn LakeChangeOutboxRepository>>,
+    workflow_dispatch_outbox: Option<Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl LakeApplicationService {
@@ -46,11 +48,20 @@ impl LakeApplicationService {
             query_repo: None,
             environment_repo: None,
             lake_change_outbox: None,
+            workflow_dispatch_outbox: None,
         }
     }
 
     pub fn with_outbox(mut self, outbox: Arc<dyn LakeChangeOutboxRepository>) -> Self {
         self.lake_change_outbox = Some(outbox);
+        self
+    }
+
+    pub fn with_workflow_outbox(
+        mut self,
+        outbox: Arc<dyn WorkflowDispatchOutboxRepository>,
+    ) -> Self {
+        self.workflow_dispatch_outbox = Some(outbox);
         self
     }
 
@@ -78,6 +89,7 @@ impl LakeApplicationService {
             query_repo: Some(query_repo),
             environment_repo: Some(environment_repo),
             lake_change_outbox,
+            workflow_dispatch_outbox: None,
         }
     }
 
@@ -274,8 +286,35 @@ impl LakeApplicationService {
         let workflow_id = format!("lake-import-{job_id}");
 
         let job = job_repo
-            .create_lake_import_job(job_id, workspace_id, workflow_id, raw_file_ids, table_names)
+            .create_lake_import_job(
+                job_id,
+                workspace_id,
+                workflow_id.clone(),
+                raw_file_ids.clone(),
+                table_names.clone(),
+            )
             .await?;
+
+        if let Some(outbox) = &self.workflow_dispatch_outbox {
+            let command = crate::domain::tasks::LakeIngestionCommand::new(
+                job_id,
+                workspace_id,
+                raw_file_ids,
+                table_names,
+            )?;
+            let dispatch_envelope =
+                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::application::durable_tasks::DurableTaskKind::LakeIngestion,
+                    job_id,
+                    workspace_id,
+                    workflow_id,
+                    &command,
+                )?;
+            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
+                let _ = job_repo.fail_lake_import_job(job_id, &error).await;
+                return Err(error);
+            }
+        }
 
         if let Err(error) = launcher.start_ingestion(workspace_id, job_id).await {
             let _ = job_repo.fail_lake_import_job(job_id, &error).await;
@@ -765,6 +804,7 @@ mod tests {
             query_repo: None,
             environment_repo: None,
             lake_change_outbox: None,
+            workflow_dispatch_outbox: None,
         };
 
         let del_res = service

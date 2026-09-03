@@ -16,6 +16,7 @@ impl McpServer {
             self.state.dataset_job_repo.clone(),
             Arc::new(self.state.temporal.clone()),
         )
+        .with_outbox(self.state.workflow_dispatch_outbox_repo.clone())
     }
 
     pub(super) async fn create_dataset_impl(

@@ -1,7 +1,7 @@
 use super::{bad, internal_error_string, ApiResult};
 use crate::{
     application::{
-        dbt::DbtProjectApplicationService,
+        dbt::{DbtProjectApplicationService, StartMaterializationError},
         ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject},
     },
     domain::dbt::{DbtTestDefinition, ModelDefinition},
@@ -171,6 +171,10 @@ fn service(state: &AppState) -> DbtProjectApplicationService {
     DbtProjectApplicationService::new(
         state.dbt_project_repo.clone(),
         state.dbt_project_store.clone(),
+    )
+    .with_materialization(
+        state.dbt_materialization_repo.clone(),
+        Some(state.workflow_dispatch_outbox_repo.clone()),
     )
 }
 
@@ -346,46 +350,39 @@ async fn start_materialization(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, project_id, model_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<(StatusCode, Json<DbtMaterializationRunResponse>)> {
-    let model = state
-        .dbt_project_repo
-        .find_model(workspace_id, project_id, model_id)
+    let s = service(&state);
+    let run = s
+        .start_materialization(workspace_id, project_id, model_id)
         .await
-        .map_err(|error| internal_error_string(error.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, "dbt model not found".to_string()))?;
-    let revision_id = model.revision_id.ok_or((
-        StatusCode::CONFLICT,
-        "dbt model has no published revision".to_string(),
-    ))?;
-    let run_id = Uuid::new_v4();
-    let run = state
-        .dbt_materialization_repo
-        .create(
-            run_id,
-            workspace_id,
-            project_id,
-            revision_id,
-            model_id,
-            &format!("dbt-materialization-{run_id}"),
-        )
-        .await
-        .map_err(|error| internal_error_string(error.to_string()))?;
-    if run.id != run_id {
-        return Err((
-            StatusCode::CONFLICT,
-            format!(
-                "a dbt materialization is already active for this workspace (run {})",
-                run.id
+        .map_err(|error| match error {
+            StartMaterializationError::ModelNotFound => {
+                (StatusCode::NOT_FOUND, "dbt model not found".to_string())
+            }
+            StartMaterializationError::NoPublishedRevision => (
+                StatusCode::CONFLICT,
+                "dbt model has no published revision".to_string(),
             ),
-        ));
-    }
+            StartMaterializationError::AlreadyActive(active_id) => (
+                StatusCode::CONFLICT,
+                format!(
+                    "a dbt materialization is already active for this workspace (run {active_id})"
+                ),
+            ),
+            StartMaterializationError::NotConfigured => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "materialization not configured".to_string(),
+            ),
+            StartMaterializationError::Other(msg) => internal_error_string(msg),
+        })?;
+
     if let Err(error) = state
         .temporal
         .start_dbt_materialization(
-            crate::workflows::dbt_materialization::DbtMaterializationInput::legacy(run_id),
+            crate::workflows::dbt_materialization::DbtMaterializationInput::legacy(run.id),
         )
         .await
     {
-        let _ = state.dbt_materialization_repo.fail(run_id, &error).await;
+        let _ = state.dbt_materialization_repo.fail(run.id, &error).await;
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Unable to start dbt materialization: {error}"),

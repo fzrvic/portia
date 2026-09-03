@@ -3,23 +3,72 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
-    application::ports::dbt::{DbtModel, DbtProject, DbtProjectRepository},
-    application::ports::dbt_project_store::DbtProjectStore,
+    application::ports::{
+        dbt::{
+            DbtMaterializationRepository, DbtMaterializationRun, DbtModel, DbtProject,
+            DbtProjectRepository,
+        },
+        dbt_project_store::DbtProjectStore,
+        task_dispatch::WorkflowDispatchOutboxRepository,
+    },
     domain::dbt::{
         validate_project_name, DbtModelMutation, DbtModelMutationResult, ModelDefinition,
     },
     infrastructure::storage::dbt_project_store::{project_prefix, revision_prefix},
 };
 
+#[derive(Debug)]
+pub enum StartMaterializationError {
+    ModelNotFound,
+    NoPublishedRevision,
+    AlreadyActive(Uuid),
+    NotConfigured,
+    Other(String),
+}
+
+impl std::fmt::Display for StartMaterializationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ModelNotFound => write!(f, "dbt model not found"),
+            Self::NoPublishedRevision => write!(f, "dbt model has no published revision"),
+            Self::AlreadyActive(id) => write!(
+                f,
+                "a dbt materialization is already active for this workspace (run {id})"
+            ),
+            Self::NotConfigured => write!(f, "materialization repository not configured"),
+            Self::Other(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for StartMaterializationError {}
+
 #[derive(Clone)]
 pub struct DbtProjectApplicationService {
     repo: Arc<dyn DbtProjectRepository>,
     store: Arc<dyn DbtProjectStore>,
+    materialization_repo: Option<Arc<dyn DbtMaterializationRepository>>,
+    workflow_outbox: Option<Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl DbtProjectApplicationService {
     pub fn new(repo: Arc<dyn DbtProjectRepository>, store: Arc<dyn DbtProjectStore>) -> Self {
-        Self { repo, store }
+        Self {
+            repo,
+            store,
+            materialization_repo: None,
+            workflow_outbox: None,
+        }
+    }
+
+    pub fn with_materialization(
+        mut self,
+        materialization_repo: Arc<dyn DbtMaterializationRepository>,
+        workflow_outbox: Option<Arc<dyn WorkflowDispatchOutboxRepository>>,
+    ) -> Self {
+        self.materialization_repo = Some(materialization_repo);
+        self.workflow_outbox = workflow_outbox;
+        self
     }
     pub async fn create_project(
         &self,
@@ -336,6 +385,76 @@ impl DbtProjectApplicationService {
         {
             tracing::warn!(%project_id, %revision_id, %error, "failed to discard unsuccessful dbt draft revision");
         }
+    }
+
+    pub async fn start_materialization(
+        &self,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        model_id: Uuid,
+    ) -> Result<DbtMaterializationRun, StartMaterializationError> {
+        let materialization_repo = self
+            .materialization_repo
+            .as_ref()
+            .ok_or(StartMaterializationError::NotConfigured)?;
+
+        let model = self
+            .repo
+            .find_model(workspace_id, project_id, model_id)
+            .await
+            .map_err(|e| StartMaterializationError::Other(e.to_string()))?
+            .ok_or(StartMaterializationError::ModelNotFound)?;
+
+        let revision_id = model
+            .revision_id
+            .ok_or(StartMaterializationError::NoPublishedRevision)?;
+
+        let run_id = Uuid::new_v4();
+        let workflow_id = format!("dbt-materialization-{run_id}");
+
+        let run = materialization_repo
+            .create(
+                run_id,
+                workspace_id,
+                project_id,
+                revision_id,
+                model_id,
+                &workflow_id,
+            )
+            .await
+            .map_err(|e| StartMaterializationError::Other(e.to_string()))?;
+
+        if run.id != run_id {
+            return Err(StartMaterializationError::AlreadyActive(run.id));
+        }
+
+        if let Some(outbox) = &self.workflow_outbox {
+            let command = crate::domain::tasks::DbtMaterializationCommand::new(
+                run_id,
+                workspace_id,
+                project_id,
+                model_id,
+                revision_id,
+            )
+            .map_err(StartMaterializationError::Other)?;
+
+            let dispatch_envelope =
+                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
+                    run_id,
+                    workspace_id,
+                    workflow_id,
+                    &command,
+                )
+                .map_err(StartMaterializationError::Other)?;
+
+            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
+                let _ = materialization_repo.fail(run_id, &error).await;
+                return Err(StartMaterializationError::Other(error));
+            }
+        }
+
+        Ok(run)
     }
 }
 

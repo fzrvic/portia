@@ -26,6 +26,7 @@ impl McpServer {
             self.state.environment_repo.clone(),
             Some(self.state.lake_change_outbox_repo.clone()),
         )
+        .with_workflow_outbox(self.state.workflow_dispatch_outbox_repo.clone())
     }
 
     pub(super) async fn import_raw_files_to_lake_impl(
@@ -101,7 +102,8 @@ impl McpServer {
                 self.state.lake_repo.clone(),
                 self.state.dataset_job_repo.clone(),
                 Arc::new(self.state.temporal.clone()),
-            );
+            )
+            .with_outbox(self.state.workflow_dispatch_outbox_repo.clone());
             let table_ids = dataset.table_ids_vec();
             match dataset_service
                 .update_dataset(p.workspace_id, dataset.id, dataset.description, table_ids)

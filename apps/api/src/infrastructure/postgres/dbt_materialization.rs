@@ -76,8 +76,6 @@ impl DbtMaterializationRepository for PostgresDbtMaterializationRepository {
         model_id: Uuid,
         workflow_id: &str,
     ) -> Result<DbtMaterializationRun, DbtRepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(|e| DbtRepositoryError::new(e.to_string()))?;
-
         let row = match sqlx::query_as::<_, DbtMaterializationRunRow>("INSERT INTO dbt_materialization_runs (id,workspace_id,project_id,revision_id,model_id,workflow_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
             .bind(run_id)
             .bind(workspace_id)
@@ -85,43 +83,14 @@ impl DbtMaterializationRepository for PostgresDbtMaterializationRepository {
             .bind(revision_id)
             .bind(model_id)
             .bind(workflow_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&self.pool)
             .await
         {
-            Ok(row) => {
-                let command = crate::domain::tasks::DbtMaterializationCommand::new(
-                    run_id,
-                    workspace_id,
-                    project_id,
-                    model_id,
-                    revision_id,
-                )
-                .map_err(DbtRepositoryError::new)?;
-
-                let dispatch_envelope = crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
-                    run_id,
-                    workspace_id,
-                    workflow_id.to_string(),
-                    &command,
-                )
-                .map_err(DbtRepositoryError::new)?;
-
-                crate::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::enqueue_conn(
-                    &mut tx,
-                    &dispatch_envelope,
-                )
-                .await
-                .map_err(DbtRepositoryError::new)?;
-
-                tx.commit().await.map_err(|e| DbtRepositoryError::new(e.to_string()))?;
-                row
-            }
+            Ok(row) => row,
             Err(error)
                 if error
                     .as_database_error()
                     .is_some_and(|database_error| database_error.is_unique_violation()) => {
-                let _ = tx.rollback().await;
                 return sqlx::query_as::<_, DbtMaterializationRunRow>("SELECT * FROM dbt_materialization_runs WHERE workspace_id=$1 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1")
                     .bind(workspace_id)
                     .fetch_one(&self.pool)

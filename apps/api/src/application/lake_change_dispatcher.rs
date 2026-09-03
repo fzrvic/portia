@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::{
     application::ports::{
         lake_change_outbox::LakeChangeOutboxRepository,
+        task_dispatch::WorkflowDispatchOutboxRepository,
         workspace_lake_refresh::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
     },
     domain::lake_refresh_scope::{LakeChange, LakeRefreshScope},
@@ -18,6 +19,7 @@ pub struct LakeChangeDispatcher {
     outbox: Arc<dyn LakeChangeOutboxRepository>,
     refresh_jobs: Arc<dyn WorkspaceLakeRefreshRepository>,
     temporal: Arc<dyn WorkspaceLakeRefreshStarter>,
+    workflow_outbox: Option<Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl LakeChangeDispatcher {
@@ -30,7 +32,16 @@ impl LakeChangeDispatcher {
             outbox,
             refresh_jobs,
             temporal,
+            workflow_outbox: None,
         }
+    }
+
+    pub fn with_workflow_outbox(
+        mut self,
+        workflow_outbox: Arc<dyn WorkflowDispatchOutboxRepository>,
+    ) -> Self {
+        self.workflow_outbox = Some(workflow_outbox);
+        self
     }
 
     pub async fn dispatch_pending(&self) -> Result<usize, String> {
@@ -72,6 +83,23 @@ impl LakeChangeDispatcher {
                     .await
                     .map_err(|error| error.to_string())?;
                 continue;
+            }
+            if let Some(workflow_outbox) = &self.workflow_outbox {
+                let command = crate::domain::tasks::WorkspaceLakeRefreshCommand::new(
+                    job_id,
+                    workspace_id,
+                    Vec::<Uuid>::new(),
+                    crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace,
+                )?;
+                let dispatch_envelope =
+                    crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                        crate::application::durable_tasks::DurableTaskKind::WorkspaceLakeRefresh,
+                        job_id,
+                        workspace_id,
+                        workflow_id.clone(),
+                        &command,
+                    )?;
+                let _ = workflow_outbox.enqueue(&dispatch_envelope).await;
             }
             if let Err(error) = self
                 .temporal
