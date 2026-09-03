@@ -15,6 +15,7 @@ impl McpServer {
             self.state.environment_repo.clone(),
             self.state.environment_schema_inspector.clone(),
             self.state.environment_database_provisioner.clone(),
+            self.state.workspace_repo.clone(),
         );
         let item = service
             .create_environment(

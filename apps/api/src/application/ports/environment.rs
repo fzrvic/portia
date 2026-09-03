@@ -40,7 +40,6 @@ pub trait EnvironmentRepository: Send + Sync {
     ) -> Result<DataEnvironment, String>;
     async fn delete(&self, environment_id: Uuid) -> Result<(), String>;
     async fn list_all(&self) -> Result<Vec<DataEnvironment>, String>;
-    async fn workspace_ids(&self) -> Result<Vec<Uuid>, String>;
     async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String>;
     async fn delete_legacy(&self, workspace_id: Uuid) -> Result<u64, String>;
 }

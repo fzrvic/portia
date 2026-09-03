@@ -142,13 +142,6 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    async fn workspace_ids(&self) -> Result<Vec<Uuid>, String> {
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM workspaces")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| error.to_string())
-    }
-
     async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
         sqlx::query_scalar::<_, Uuid>(
             "SELECT DISTINCT workspace_id FROM data_environments WHERE provider_type = 'LOCAL' OR engine_type = 'DUCKDB_WASM' OR storage_type = 'LOCAL_VFS'",

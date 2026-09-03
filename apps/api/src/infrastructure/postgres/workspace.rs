@@ -141,26 +141,25 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    async fn create_for_default_user(
-        &self,
-        name: &str,
-        description: Option<&str>,
-    ) -> Result<Option<Workspace>, String> {
-        let Some(user) = self.default_user().await? else {
-            return Ok(None);
-        };
-        self.create_for_user(user.id, name, description)
-            .await
-            .map(Some)
+    async fn create_user(&self, email: &str, name: &str) -> Result<User, String> {
+        let row = sqlx::query_as::<_, UserRow>(
+            "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *",
+        )
+        .bind(email)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(row.into())
     }
 
-    async fn create_for_user(
+    async fn create_workspace(
         &self,
         user_id: Uuid,
         name: &str,
         description: Option<&str>,
     ) -> Result<Workspace, String> {
-        let mut transaction = self.pool.begin().await.map_err(|e| e.to_string())?;
         let slug = name.to_lowercase().replace(' ', "-");
         let workspace = sqlx::query_as::<_, WorkspaceRow>(
             "INSERT INTO workspaces (user_id, name, slug, description) VALUES ($1, $2, $3, $4) RETURNING *",
@@ -169,33 +168,55 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         .bind(name)
         .bind(slug)
         .bind(description)
-        .fetch_one(&mut *transaction)
+        .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
+
+        Ok(workspace.into())
+    }
+
+    async fn create_query_engine(
+        &self,
+        workspace_id: Uuid,
+        name: &str,
+        engine_type: &str,
+        config: serde_json::Value,
+    ) -> Result<QueryEngine, String> {
         let engine = sqlx::query_as::<_, QueryEngineRow>(
             "INSERT INTO query_engines (workspace_id, name, engine_type, config) VALUES ($1, $2, $3, $4) RETURNING *",
         )
-        .bind(workspace.id)
-        .bind("Backend DuckDB Engine")
-        .bind("DUCKDB")
-        .bind(serde_json::json!({"execution": "backend"}))
-        .fetch_one(&mut *transaction)
+        .bind(workspace_id)
+        .bind(name)
+        .bind(engine_type)
+        .bind(config)
+        .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-        sqlx::query_as::<_, StorageRow>(
+
+        Ok(engine.into())
+    }
+
+    async fn create_storage(
+        &self,
+        workspace_id: Uuid,
+        engine_id: Option<Uuid>,
+        name: &str,
+        storage_type: &str,
+        config: serde_json::Value,
+    ) -> Result<StorageLocation, String> {
+        let storage = sqlx::query_as::<_, StorageRow>(
             "INSERT INTO storages (workspace_id, engine_id, name, storage_type, config) VALUES ($1, $2, $3, $4, $5) RETURNING *",
         )
-        .bind(workspace.id)
-        .bind(engine.id)
-        .bind("Backend File Storage")
-        .bind("BACKEND_FILE")
-        .bind(serde_json::json!({"type": "filesystem"}))
-        .fetch_one(&mut *transaction)
+        .bind(workspace_id)
+        .bind(engine_id)
+        .bind(name)
+        .bind(storage_type)
+        .bind(config)
+        .fetch_one(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
-        transaction.commit().await.map_err(|e| e.to_string())?;
 
-        Ok(workspace.into())
+        Ok(storage.into())
     }
 
     async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, String> {
@@ -250,38 +271,6 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
             raw_asset_ids,
             environment_ids,
         }))
-    }
-
-    async fn seed_default_data(&self) -> Result<(), String> {
-        let user_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|error| error.to_string())?;
-        if user_count.0 != 0 {
-            return Ok(());
-        }
-
-        let user = sqlx::query_as::<_, UserRow>(
-            "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *",
-        )
-        .bind("developer@learnsql.io")
-        .bind("Dev User")
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|error| error.to_string())?;
-        let workspace = self
-            .create_for_user(
-                user.id,
-                "Default Workspace",
-                Some("Main interactive SQL workbench workspace"),
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        println!(
-            "✅ Seeding complete! User ID: {}, Workspace ID: {}",
-            user.id, workspace.id
-        );
-        Ok(())
     }
 }
 

@@ -4,7 +4,6 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    application::ports::workspace::WorkspaceRepository,
     infrastructure::{
         self, imports::kaggle::KaggleImportManager, postgres::execution::JobManager,
         temporal::client::TemporalClient,
@@ -112,9 +111,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         learnsql_api::application::environment_provisioning::EnvironmentProvisioningService::new(
             environment_repo.clone(),
             environment_database_provisioner.clone(),
+            workspace_repo.clone(),
         );
 
-    workspace_repo.seed_default_data().await?;
+    let workspace_service =
+        learnsql_api::application::WorkspaceApplicationService::with_dependencies(
+            workspace_repo.clone(),
+            workspace_cleaner.clone(),
+            environment_repo.clone(),
+            environment_database_provisioner.clone(),
+        );
+
+    workspace_service.seed_default_data().await?;
     let removed = environment_provisioning
         .reconcile_legacy_environments()
         .await?;

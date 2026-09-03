@@ -40,12 +40,14 @@ impl EnvironmentApplicationService {
         provisioner: Arc<
             dyn crate::application::ports::environment::EnvironmentDatabaseProvisioner,
         >,
+        workspace_repo: Arc<dyn crate::application::ports::workspace::WorkspaceRepository>,
     ) -> Self {
         Self {
             provisioning: Some(
                 crate::application::environment_provisioning::EnvironmentProvisioningService::new(
                     environment_repo.clone(),
                     provisioner,
+                    workspace_repo,
                 ),
             ),
             environment_repo,
@@ -219,9 +221,6 @@ mod tests {
             Ok(self.environments.lock().unwrap().clone())
         }
 
-        async fn workspace_ids(&self) -> Result<Vec<Uuid>, String> {
-            Ok(vec![])
-        }
         async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
             Ok(vec![])
         }

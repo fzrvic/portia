@@ -124,6 +124,7 @@ pub(super) async fn read(
                     server.state.environment_repo.clone(),
                     server.state.environment_schema_inspector.clone(),
                     server.state.environment_database_provisioner.clone(),
+                    server.state.workspace_repo.clone(),
                 );
                 let schema = service
                     .get_schema(workspace_id, env_id)

@@ -15,24 +15,35 @@ pub type WorkspaceDetailsRecord = WorkspaceDetails;
 pub type WorkspaceFilesRecord = WorkspaceDeletionInventory;
 
 #[async_trait::async_trait]
+#[cfg_attr(test, mockall::automock)]
 pub trait WorkspaceRepository: Send + Sync {
     async fn default_user(&self) -> Result<Option<User>, String>;
+    async fn create_user(&self, email: &str, name: &str) -> Result<User, String>;
     async fn list(&self) -> Result<Vec<Workspace>, String>;
     async fn list_for_user(&self, user_id: Uuid) -> Result<Vec<Workspace>, String>;
-    async fn create_for_user(
+    async fn create_workspace(
         &self,
         user_id: Uuid,
         name: &str,
         description: Option<&str>,
     ) -> Result<Workspace, String>;
-    async fn create_for_default_user(
+    async fn create_query_engine(
         &self,
+        workspace_id: Uuid,
         name: &str,
-        description: Option<&str>,
-    ) -> Result<Option<Workspace>, String>;
+        engine_type: &str,
+        config: serde_json::Value,
+    ) -> Result<QueryEngine, String>;
+    async fn create_storage(
+        &self,
+        workspace_id: Uuid,
+        engine_id: Option<Uuid>,
+        name: &str,
+        storage_type: &str,
+        config: serde_json::Value,
+    ) -> Result<StorageLocation, String>;
     async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, String>;
     async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDeletionInventory>, String>;
-    async fn seed_default_data(&self) -> Result<(), String>;
 }
 
 #[async_trait::async_trait]

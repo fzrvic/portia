@@ -35,6 +35,7 @@ fn service(state: &AppState) -> EnvironmentApplicationService {
         state.environment_repo.clone(),
         state.environment_schema_inspector.clone(),
         state.environment_database_provisioner.clone(),
+        state.workspace_repo.clone(),
     )
 }
 

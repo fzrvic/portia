@@ -2,9 +2,12 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::application::ports::environment::{
-    CreateEnvironmentInput, DataEnvironmentRecord, EnvironmentDatabaseProvisioner,
-    EnvironmentRepository,
+use crate::application::ports::{
+    environment::{
+        CreateEnvironmentInput, DataEnvironmentRecord, EnvironmentDatabaseProvisioner,
+        EnvironmentRepository,
+    },
+    workspace::WorkspaceRepository,
 };
 use crate::domain::environments::ProviderType;
 
@@ -12,6 +15,7 @@ use crate::domain::environments::ProviderType;
 pub struct EnvironmentProvisioningService {
     repository: Arc<dyn EnvironmentRepository>,
     provisioner: Arc<dyn EnvironmentDatabaseProvisioner>,
+    workspace_repo: Arc<dyn WorkspaceRepository>,
 }
 
 #[cfg(test)]
@@ -91,9 +95,6 @@ mod tests {
         async fn list_all(&self) -> Result<Vec<DataEnvironmentRecord>, String> {
             Ok(self.records.lock().unwrap().clone())
         }
-        async fn workspace_ids(&self) -> Result<Vec<Uuid>, String> {
-            Ok(vec![])
-        }
         async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
             Ok(vec![])
         }
@@ -118,8 +119,9 @@ mod tests {
     #[tokio::test]
     async fn provisioning_failure_removes_environment_metadata() {
         let repository = Arc::new(FakeRepository::default());
+        let workspace_repo = Arc::new(crate::application::ports::workspace::MockWorkspaceRepository::new());
         let service =
-            EnvironmentProvisioningService::new(repository.clone(), Arc::new(FailingProvisioner));
+            EnvironmentProvisioningService::new(repository.clone(), Arc::new(FailingProvisioner), workspace_repo);
         let error = service
             .create(
                 Uuid::new_v4(),
@@ -135,16 +137,67 @@ mod tests {
         assert_eq!(error, "disk unavailable");
         assert!(repository.list_all().await.unwrap().is_empty());
     }
+
+    struct SuccessfulProvisioner;
+
+    #[async_trait::async_trait]
+    impl EnvironmentDatabaseProvisioner for SuccessfulProvisioner {
+        async fn provision(
+            &self,
+            _environment_id: Uuid,
+            _provider: ProviderType,
+        ) -> Result<String, String> {
+            Ok("/tmp/fake.db".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn reconcile_legacy_environments_iterates_workspaces() {
+        let repository = Arc::new(FakeRepository::default());
+        let mut workspace_repo = crate::application::ports::workspace::MockWorkspaceRepository::new();
+        let ws_id = Uuid::new_v4();
+        let ws = crate::domain::workspaces::Workspace::new(
+            ws_id,
+            Uuid::new_v4(),
+            "Default Workspace",
+            None,
+            None,
+            Utc::now(),
+        )
+        .unwrap();
+        workspace_repo
+            .expect_list()
+            .returning(move || {
+                let w = ws.clone();
+                Box::pin(async move { Ok(vec![w]) })
+            });
+
+        let service = EnvironmentProvisioningService::new(
+            repository.clone(),
+            Arc::new(SuccessfulProvisioner),
+            Arc::new(workspace_repo),
+        );
+
+        let removed = service.reconcile_legacy_environments().await.unwrap();
+        assert_eq!(removed, 0);
+
+        let envs = repository.list(ws_id).await.unwrap();
+        assert_eq!(envs.len(), 2);
+        assert!(envs.iter().any(|e| e.provider_type == ProviderType::DuckDb));
+        assert!(envs.iter().any(|e| e.provider_type == ProviderType::Sqlite));
+    }
 }
 
 impl EnvironmentProvisioningService {
     pub fn new(
         repository: Arc<dyn EnvironmentRepository>,
         provisioner: Arc<dyn EnvironmentDatabaseProvisioner>,
+        workspace_repo: Arc<dyn WorkspaceRepository>,
     ) -> Self {
         Self {
             repository,
             provisioner,
+            workspace_repo,
         }
     }
 
@@ -217,8 +270,8 @@ impl EnvironmentProvisioningService {
     }
 
     pub async fn reconcile_legacy_environments(&self) -> Result<u64, String> {
-        for workspace_id in self.repository.workspace_ids().await? {
-            self.ensure_defaults(workspace_id).await?;
+        for workspace in self.workspace_repo.list().await? {
+            self.ensure_defaults(workspace.id).await?;
         }
         let mut removed = 0;
         for workspace_id in self.repository.legacy_workspace_ids().await? {
