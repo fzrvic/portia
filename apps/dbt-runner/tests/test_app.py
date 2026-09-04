@@ -24,7 +24,7 @@ from lake_catalog import copy_catalog_snapshot, workspace_catalog_path
 from platform_packages import hydrate_platform_packages
 from runner_limits import configured_memory_limit_bytes, configured_timeout_seconds, memory_limit_preexec, run_limited_process
 from app import RunRequest, RunnerExecutionError
-from temporal_worker import configured_metrics_port
+from runner_config import configured_metrics_port
 
 try:
     import duckdb

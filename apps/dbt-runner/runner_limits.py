@@ -2,6 +2,8 @@
 import os
 import asyncio
 
+from runner_ports import ProcessResult
+
 
 MEBIBYTE = 1024 * 1024
 # dbt, DuckDB, and Python map shared libraries and allocator arenas into their
@@ -67,3 +69,13 @@ async def run_limited_process(command: list[str], timeout_seconds: int, memory_l
         if isinstance(error, asyncio.CancelledError):
             raise
         return b"", b"", process.returncode, True
+
+
+class LimitedDbtProcessRunner:
+    async def run(self, command: list[str]) -> ProcessResult:
+        timeout_seconds = configured_timeout_seconds()
+        memory_limit_bytes = configured_memory_limit_bytes()
+        stdout, stderr, returncode, timed_out = await run_limited_process(
+            command, timeout_seconds, memory_limit_bytes
+        )
+        return ProcessResult(stdout, stderr, returncode, timed_out)

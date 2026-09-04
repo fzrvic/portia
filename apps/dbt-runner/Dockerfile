@@ -7,6 +7,12 @@ COPY apps/dbt-runner/platform_packages.yml /app/platform_packages/packages.yml
 COPY apps/dbt-runner/platform_dbt_project.yml /app/platform_packages/dbt_project.yml
 RUN dbt deps --project-dir /app/platform_packages
 COPY apps/dbt-runner/app.py ./
+COPY apps/dbt-runner/runner_contracts.py ./
+COPY apps/dbt-runner/runner_ports.py ./
+COPY apps/dbt-runner/runner_execution.py ./
+COPY apps/dbt-runner/run_worktree.py ./
+COPY apps/dbt-runner/runner_config.py ./
+COPY apps/dbt-runner/object_storage.py ./
 COPY apps/dbt-runner/runner_validation.py ./
 COPY apps/dbt-runner/project_layout.py ./
 COPY apps/dbt-runner/platform_packages.py ./

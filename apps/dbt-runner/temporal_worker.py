@@ -16,6 +16,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.worker import Worker
 
 from app import RunRequest, RunnerExecutionError, execute_dbt_run
+from runner_config import configured_metrics_port
 
 DBT_RUNNER_TASK_QUEUE = "learnsql-dbt-runner"
 logger = logging.getLogger(__name__)
@@ -27,6 +28,11 @@ ACTIVE_SLOTS = Gauge("learnsql_dbt_runner_active_slots", "active dbt activity sl
 @activity.defn(name="learnsql.dbt.execute")
 async def execute_dbt(payload: dict) -> dict:
     """Run one dbt process, heartbeat it, and return only artifact locations."""
+    return await _execute_dbt(payload)
+
+
+async def _execute_dbt(payload: dict, execute=execute_dbt_run) -> dict:
+    """Execute the activity lifecycle around an injectable runner use case."""
     request = RunRequest.from_payload(payload)
     started_at = time.monotonic()
     ACTIVE_SLOTS.inc()
@@ -47,7 +53,7 @@ async def execute_dbt(payload: dict) -> dict:
 
     heartbeats = asyncio.create_task(heartbeat())
     try:
-        result = await execute_dbt_run(request)
+        result = await execute(request)
         MATERIALIZATIONS.labels("completed").inc()
         EXECUTION_SECONDS.labels("completed").observe(time.monotonic() - started_at)
         return result
@@ -68,16 +74,6 @@ async def execute_dbt(payload: dict) -> dict:
         ACTIVE_SLOTS.dec()
         stopped.set()
         await heartbeats
-
-
-def configured_metrics_port(value: str | None = None) -> int:
-    """Return a valid metrics listener port without starting external services."""
-    metrics_port = int(
-        value if value is not None else os.environ.get("PROMETHEUS_METRICS_PORT", "9100")
-    )
-    if not 1 <= metrics_port <= 65535:
-        raise ValueError("PROMETHEUS_METRICS_PORT must be between 1 and 65535")
-    return metrics_port
 
 
 async def main() -> None:
