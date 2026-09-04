@@ -2,6 +2,7 @@ use std::{
     env,
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use chrono::Utc;
@@ -15,15 +16,21 @@ use uuid::Uuid;
 
 use crate::application::ports::google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob;
 use crate::application::ports::import_progress::ImportProgress;
+use crate::application::ports::raw::RawRepository;
 
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 
 #[derive(Clone)]
 pub struct GoogleDriveImportManager {
     pool: PgPool,
+    raw_repo: Arc<dyn RawRepository>,
     client: Option<GoogleDriveClient>,
     max_bytes: u64,
-    workflow_outbox: Option<std::sync::Arc<dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository>>,
+    workflow_outbox: Option<
+        std::sync::Arc<
+            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
+        >,
+    >,
 }
 
 #[derive(Clone)]
@@ -49,9 +56,10 @@ struct GoogleDriveFileMetadata {
 }
 
 impl GoogleDriveImportManager {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, raw_repo: Arc<dyn RawRepository>) -> Self {
         Self {
             pool,
+            raw_repo,
             client: GoogleDriveClient::from_env(),
             max_bytes: configured_max_bytes(),
             workflow_outbox: None,
@@ -60,7 +68,9 @@ impl GoogleDriveImportManager {
 
     pub fn with_workflow_outbox(
         mut self,
-        outbox: std::sync::Arc<dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository>,
+        outbox: std::sync::Arc<
+            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
+        >,
     ) -> Self {
         self.workflow_outbox = Some(outbox);
         self
@@ -87,17 +97,8 @@ impl GoogleDriveImportManager {
             .unwrap_or(0);
 
         let source_key = source_key(&file_id);
-        let already_imported: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM raw_assets WHERE workspace_id = $1 AND metadata->>'source_key' = $2)",
-        )
-        .bind(workspace_id)
-        .bind(&source_key)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|error| error.to_string())?;
-        if already_imported {
-            return Err("This Google Drive file is already in the repository".to_string());
-        }
+        self.ensure_source_not_imported(workspace_id, &source_key)
+            .await?;
 
         let source_metadata = json!({
             "provider": "google_drive",
@@ -138,8 +139,9 @@ impl GoogleDriveImportManager {
                 job.source_metadata.clone(),
                 job.max_bytes as u64,
             )?;
-            let workflow_id = crate::application::durable_tasks::DurableTaskKind::GoogleDriveRawImport
-                .format_workflow_id(job.id);
+            let workflow_id =
+                crate::application::durable_tasks::DurableTaskKind::GoogleDriveRawImport
+                    .format_workflow_id(job.id);
             let dispatch_envelope =
                 crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
                     crate::application::durable_tasks::DurableTaskKind::GoogleDriveRawImport,
@@ -177,6 +179,21 @@ impl GoogleDriveImportManager {
         );
         use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
         job_repo.fail_google_drive_import_job(job_id, error).await
+    }
+
+    async fn ensure_source_not_imported(
+        &self,
+        workspace_id: Uuid,
+        source_key: &str,
+    ) -> Result<(), String> {
+        if self
+            .raw_repo
+            .has_source_key(workspace_id, source_key)
+            .await?
+        {
+            return Err("This Google Drive file is already in the repository".to_string());
+        }
+        Ok(())
     }
 
     fn client(&self) -> Result<&GoogleDriveClient, String> {
@@ -464,7 +481,55 @@ impl crate::application::ports::google_drive_job::GoogleDriveImporter
 #[cfg(test)]
 
 mod tests {
-    use super::validate_file_id;
+    use super::{validate_file_id, GoogleDriveImportManager};
+    use crate::application::ports::raw::MockRawRepository;
+    use sqlx::postgres::PgPoolOptions;
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    fn manager(raw_repo: MockRawRepository) -> GoogleDriveImportManager {
+        GoogleDriveImportManager::new(
+            PgPoolOptions::new()
+                .connect_lazy("postgres://learnsql:learnsql_password@localhost:5432/learnsql_db")
+                .unwrap(),
+            Arc::new(raw_repo),
+        )
+    }
+
+    #[tokio::test]
+    async fn rejects_an_existing_google_drive_source_key() {
+        let workspace_id = Uuid::new_v4();
+        let mut raw_repo = MockRawRepository::new();
+        raw_repo
+            .expect_has_source_key()
+            .with(
+                mockall::predicate::eq(workspace_id),
+                mockall::predicate::eq("google_drive:drive-file"),
+            )
+            .returning(|_, _| Box::pin(async { Ok(true) }));
+
+        let error = manager(raw_repo)
+            .ensure_source_not_imported(workspace_id, "google_drive:drive-file")
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "This Google Drive file is already in the repository");
+    }
+
+    #[tokio::test]
+    async fn propagates_google_drive_source_key_lookup_failure() {
+        let mut raw_repo = MockRawRepository::new();
+        raw_repo
+            .expect_has_source_key()
+            .returning(|_, _| Box::pin(async { Err("raw lookup failed".to_string()) }));
+
+        let error = manager(raw_repo)
+            .ensure_source_not_imported(Uuid::new_v4(), "google_drive:drive-file")
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "raw lookup failed");
+    }
 
     #[test]
     fn validates_google_drive_file_id() {

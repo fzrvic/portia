@@ -13,6 +13,7 @@ pub type KaggleSearchResultRecord = KaggleSearchResult;
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
 pub trait RawRepository: Send + Sync {
+    async fn has_source_key(&self, workspace_id: Uuid, source_key: &str) -> Result<bool, String>;
     async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String>;
     async fn list_files(&self, asset_id: Uuid) -> Result<Vec<RawFile>, String>;
     async fn find_raw_asset(

@@ -102,6 +102,17 @@ impl PostgresRawRepository {
 
 #[async_trait::async_trait]
 impl RawRepository for PostgresRawRepository {
+    async fn has_source_key(&self, workspace_id: Uuid, source_key: &str) -> Result<bool, String> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM raw_assets WHERE workspace_id = $1 AND metadata->>'source_key' = $2)",
+        )
+        .bind(workspace_id)
+        .bind(source_key)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| error.to_string())
+    }
+
     async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String> {
         let rows = sqlx::query_as::<_, RawAssetRow>(
             "SELECT * FROM raw_assets WHERE workspace_id = $1 ORDER BY created_at DESC",

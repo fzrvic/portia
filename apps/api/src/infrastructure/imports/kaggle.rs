@@ -2,6 +2,7 @@ use std::{
     env,
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use chrono::Utc;
@@ -15,7 +16,10 @@ use uuid::Uuid;
 
 use crate::application::ports::{
     import_progress::ImportProgress,
-    raw::{KaggleFileRecord as KaggleFile, KaggleSearchResultRecord as KaggleSearchResult},
+    raw::{
+        KaggleFileRecord as KaggleFile, KaggleSearchResultRecord as KaggleSearchResult,
+        RawRepository,
+    },
     raw_job::DatasetImportJobRecord as DatasetImportJob,
 };
 
@@ -27,9 +31,14 @@ const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 #[derive(Clone)]
 pub struct KaggleImportManager {
     pool: PgPool,
+    raw_repo: Arc<dyn RawRepository>,
     client: Option<KaggleClient>,
     max_bytes: u64,
-    workflow_outbox: Option<std::sync::Arc<dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository>>,
+    workflow_outbox: Option<
+        std::sync::Arc<
+            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
+        >,
+    >,
 }
 
 #[derive(Clone)]
@@ -46,9 +55,10 @@ struct KaggleAsset {
 }
 
 impl KaggleImportManager {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, raw_repo: Arc<dyn RawRepository>) -> Self {
         Self {
             pool,
+            raw_repo,
             client: KaggleClient::from_env(),
             max_bytes: configured_max_bytes(),
             workflow_outbox: None,
@@ -57,7 +67,9 @@ impl KaggleImportManager {
 
     pub fn with_workflow_outbox(
         mut self,
-        outbox: std::sync::Arc<dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository>,
+        outbox: std::sync::Arc<
+            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
+        >,
     ) -> Self {
         self.workflow_outbox = Some(outbox);
         self
@@ -81,17 +93,8 @@ impl KaggleImportManager {
     ) -> Result<DatasetImportJob, String> {
         let asset = self.client()?.asset(&dataset_ref, &file_name).await?;
         let source_key = source_key(&asset.result.dataset_ref, &asset.file.name);
-        let already_imported: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM raw_assets WHERE workspace_id = $1 AND metadata->>'source_key' = $2)",
-        )
-        .bind(workspace_id)
-        .bind(&source_key)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|error| error.to_string())?;
-        if already_imported {
-            return Err("This Kaggle file is already in the repository".to_string());
-        }
+        self.ensure_source_not_imported(workspace_id, &source_key)
+            .await?;
 
         let metadata = source_metadata(&asset, &source_key);
         let raw_job_repo =
@@ -163,6 +166,21 @@ impl KaggleImportManager {
 
     pub async fn recover(&self) -> Result<usize, sqlx::Error> {
         Ok(0)
+    }
+
+    async fn ensure_source_not_imported(
+        &self,
+        workspace_id: Uuid,
+        source_key: &str,
+    ) -> Result<(), String> {
+        if self
+            .raw_repo
+            .has_source_key(workspace_id, source_key)
+            .await?
+        {
+            return Err("This Kaggle file is already in the repository".to_string());
+        }
+        Ok(())
     }
 
     fn client(&self) -> Result<&KaggleClient, String> {
@@ -557,9 +575,58 @@ impl crate::application::ports::raw_job::KaggleImporter for KaggleDownloadProvid
 mod tests {
     use super::{
         importable_files, is_importable_name, is_zip_download, source_key, validate_dataset_ref,
+        KaggleImportManager,
     };
+    use crate::application::ports::raw::MockRawRepository;
     use serde_json::json;
+    use sqlx::postgres::PgPoolOptions;
     use std::io::Write;
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    fn manager(raw_repo: MockRawRepository) -> KaggleImportManager {
+        KaggleImportManager::new(
+            PgPoolOptions::new()
+                .connect_lazy("postgres://learnsql:learnsql_password@localhost:5432/learnsql_db")
+                .unwrap(),
+            Arc::new(raw_repo),
+        )
+    }
+
+    #[tokio::test]
+    async fn rejects_an_existing_kaggle_source_key() {
+        let workspace_id = Uuid::new_v4();
+        let mut raw_repo = MockRawRepository::new();
+        raw_repo
+            .expect_has_source_key()
+            .with(
+                mockall::predicate::eq(workspace_id),
+                mockall::predicate::eq("kaggle:owner/data:data.csv"),
+            )
+            .returning(|_, _| Box::pin(async { Ok(true) }));
+
+        let error = manager(raw_repo)
+            .ensure_source_not_imported(workspace_id, "kaggle:owner/data:data.csv")
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "This Kaggle file is already in the repository");
+    }
+
+    #[tokio::test]
+    async fn propagates_kaggle_source_key_lookup_failure() {
+        let mut raw_repo = MockRawRepository::new();
+        raw_repo
+            .expect_has_source_key()
+            .returning(|_, _| Box::pin(async { Err("raw lookup failed".to_string()) }));
+
+        let error = manager(raw_repo)
+            .ensure_source_not_imported(Uuid::new_v4(), "kaggle:owner/data:data.csv")
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "raw lookup failed");
+    }
 
     #[test]
     fn accepts_broad_dataset_file_formats_and_safe_refs() {

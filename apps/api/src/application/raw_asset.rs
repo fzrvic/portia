@@ -246,6 +246,14 @@ mod tests {
 
     #[async_trait::async_trait]
     impl RawRepository for MockRawRepository {
+        async fn has_source_key(
+            &self,
+            _workspace_id: Uuid,
+            _source_key: &str,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+
         async fn list_assets(&self, workspace_id: Uuid) -> Result<Vec<RawAsset>, String> {
             Ok(self
                 .assets

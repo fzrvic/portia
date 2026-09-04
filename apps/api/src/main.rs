@@ -138,7 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if recovered > 0 {
         println!("♻️ Requeued {recovered} interrupted query job(s)");
     }
-    let kaggle_imports = KaggleImportManager::new(pool.clone())
+    let kaggle_imports = KaggleImportManager::new(pool.clone(), raw_repo.clone())
         .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
     let interrupted_imports = kaggle_imports.recover().await?;
     if interrupted_imports > 0 {
@@ -153,6 +153,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let google_drive_imports =
         learnsql_api::infrastructure::imports::google_drive::GoogleDriveImportManager::new(
             pool.clone(),
+            raw_repo.clone(),
         )
         .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
     if google_drive_imports.configured() {
