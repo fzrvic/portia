@@ -22,3 +22,7 @@ pub use executor::QueryEngineExecutor;
 
 #[cfg(test)]
 pub use executor::MockQueryEngineExecutor;
+
+pub mod manager;
+
+pub mod events;

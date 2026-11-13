@@ -34,3 +34,11 @@ pub use storage::RawStorageManager;
 pub use storage::MockRawStorageManager;
 
 pub use local_object_storage::LocalAndObjectRawStorage;
+
+pub mod google_drive;
+
+pub mod kaggle;
+
+pub mod progress;
+
+pub mod archive;

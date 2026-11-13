@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::progress::ImportProgress;
+use crate::modules::raw_assets::progress::ImportProgress;
 use crate::modules::raw_assets::{
     KaggleImporter, RawJobRepository, RawRepository, RawStorageManager,
 };

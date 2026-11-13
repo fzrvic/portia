@@ -3,8 +3,8 @@ use uuid::Uuid;
 use super::{lake::EnvironmentDatabase, reconciliation};
 use crate::modules::{
     environments::ProviderType,
-    jobs::workspace_lake_refresh_port::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},
     lake::DatasetTableMembership,
+    lake_refresh::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},
 };
 
 #[derive(Debug, Default, Clone)]

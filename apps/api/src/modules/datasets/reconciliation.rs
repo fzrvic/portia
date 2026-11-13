@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::repository::{DatasetJobRepository, DatasetRepository};
 use crate::modules::{
-    jobs::LakeChangeOutboxRepository,
+    lake::repository::change_outbox::LakeChangeOutboxRepository,
     lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeRepository},
 };
 use crate::shared::temporal::TaskContext;
@@ -82,7 +82,10 @@ impl DatasetReconciliationService {
         match self.run_command_inner(command.clone(), context).await {
             Ok(output) => Ok(output),
             Err(error) => {
-                let _ = self.jobs.fail_reconciliation_job(command.job_id, &error).await;
+                let _ = self
+                    .jobs
+                    .fail_reconciliation_job(command.job_id, &error)
+                    .await;
                 Err(error)
             }
         }
@@ -323,14 +326,7 @@ mod tests {
             .returning(move |id, ws, name, description, tables| {
                 Box::pin(async move {
                     let dname = DatasetName::new(&name).unwrap();
-                    Ok(Dataset::new(
-                        id,
-                        ws,
-                        dname,
-                        description,
-                        tables,
-                        Utc::now(),
-                    ))
+                    Ok(Dataset::new(id, ws, dname, description, tables, Utc::now()))
                 })
             });
         let result = service(jobs, datasets, lake)
@@ -485,11 +481,56 @@ mod tests {
         );
         assert!(valid.is_ok());
 
-        assert!(DatasetReconciliationCommand::new(Uuid::nil(), ws_id, ds_id, "CREATE", Some("ds".into()), None, vec![]).is_err());
-        assert!(DatasetReconciliationCommand::new(job_id, Uuid::nil(), ds_id, "CREATE", Some("ds".into()), None, vec![]).is_err());
-        assert!(DatasetReconciliationCommand::new(job_id, ws_id, Uuid::nil(), "CREATE", Some("ds".into()), None, vec![]).is_err());
-        assert!(DatasetReconciliationCommand::new(job_id, ws_id, ds_id, "INVALID", Some("ds".into()), None, vec![]).is_err());
-        assert!(DatasetReconciliationCommand::new(job_id, ws_id, ds_id, "CREATE", None, None, vec![]).is_err());
+        assert!(DatasetReconciliationCommand::new(
+            Uuid::nil(),
+            ws_id,
+            ds_id,
+            "CREATE",
+            Some("ds".into()),
+            None,
+            vec![]
+        )
+        .is_err());
+        assert!(DatasetReconciliationCommand::new(
+            job_id,
+            Uuid::nil(),
+            ds_id,
+            "CREATE",
+            Some("ds".into()),
+            None,
+            vec![]
+        )
+        .is_err());
+        assert!(DatasetReconciliationCommand::new(
+            job_id,
+            ws_id,
+            Uuid::nil(),
+            "CREATE",
+            Some("ds".into()),
+            None,
+            vec![]
+        )
+        .is_err());
+        assert!(DatasetReconciliationCommand::new(
+            job_id,
+            ws_id,
+            ds_id,
+            "INVALID",
+            Some("ds".into()),
+            None,
+            vec![]
+        )
+        .is_err());
+        assert!(DatasetReconciliationCommand::new(
+            job_id,
+            ws_id,
+            ds_id,
+            "CREATE",
+            None,
+            None,
+            vec![]
+        )
+        .is_err());
     }
 
     #[tokio::test]
@@ -507,30 +548,30 @@ mod tests {
             Some("orders_ds".into()),
             Some("description".into()),
             vec![table_id],
-        ).unwrap();
+        )
+        .unwrap();
 
         let mut jobs = MockDatasetJobRepository::new();
-        jobs.expect_find_reconciliation_job_by_id().returning(|_| Box::pin(async { Ok(None) }));
-        jobs.expect_start_reconciliation_job().returning(|_| Box::pin(async { Ok(None) }));
-        jobs.expect_complete_reconciliation_job().returning(|_| Box::pin(async { Ok(()) }));
+        jobs.expect_find_reconciliation_job_by_id()
+            .returning(|_| Box::pin(async { Ok(None) }));
+        jobs.expect_start_reconciliation_job()
+            .returning(|_| Box::pin(async { Ok(None) }));
+        jobs.expect_complete_reconciliation_job()
+            .returning(|_| Box::pin(async { Ok(()) }));
 
         let mut lake = MockLakeRepository::new();
-        lake.expect_verify_lake_tables_exist().returning(|_, _| Box::pin(async { Ok(true) }));
+        lake.expect_verify_lake_tables_exist()
+            .returning(|_, _| Box::pin(async { Ok(true) }));
 
         let mut datasets = MockDatasetRepository::new();
-        datasets.expect_create().returning(move |id, ws, name, desc, tables| {
-            Box::pin(async move {
-                let dname = DatasetName::new(&name).unwrap();
-                Ok(Dataset::new(
-                    id,
-                    ws,
-                    dname,
-                    desc,
-                    tables,
-                    Utc::now(),
-                ))
-            })
-        });
+        datasets
+            .expect_create()
+            .returning(move |id, ws, name, desc, tables| {
+                Box::pin(async move {
+                    let dname = DatasetName::new(&name).unwrap();
+                    Ok(Dataset::new(id, ws, dname, desc, tables, Utc::now()))
+                })
+            });
 
         let result = service(jobs, datasets, lake)
             .run_command(cmd, &UncancellableTask)

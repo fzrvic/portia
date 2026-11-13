@@ -1,4 +1,4 @@
-use crate::modules::jobs::ImportProgress;
+use crate::modules::raw_assets::progress::ImportProgress;
 use std::path::Path;
 
 #[async_trait::async_trait]

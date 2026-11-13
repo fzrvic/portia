@@ -2,7 +2,7 @@ use super::{
     activities::{JobActivities, LakeIngestionActivityInput},
     job_activity_options,
 };
-use crate::modules::jobs::LakeIngestionCommand;
+use crate::modules::lake::ingestion::LakeIngestionCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};

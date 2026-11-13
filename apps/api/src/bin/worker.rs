@@ -46,19 +46,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     learnsql_api::shared::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    let dispatcher_client =
-        learnsql_api::shared::temporal::TemporalClient::connect(
-            &temporal_address,
-            &temporal_namespace,
-        )
-        .await
-        .map_err(std::io::Error::other)?;
-    let dispatcher = learnsql_api::modules::jobs::LakeChangeDispatcher::new(
+    let dispatcher_client = learnsql_api::shared::temporal::TemporalClient::connect(
+        &temporal_address,
+        &temporal_namespace,
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let dispatcher = learnsql_api::modules::lake_refresh::dispatcher::LakeChangeDispatcher::new(
         Arc::new(
-            learnsql_api::modules::jobs::PostgresLakeChangeOutboxRepository::new(pool.clone()),
+            learnsql_api::modules::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
         ),
         Arc::new(
-            learnsql_api::modules::jobs::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+            learnsql_api::modules::lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
         ),
         Arc::new(dispatcher_client.clone()),
     )
@@ -74,15 +73,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let outbox_dispatch_service =
-        learnsql_api::shared::temporal::DurableTaskDispatchService::new(
-            Arc::new(
-                learnsql_api::shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(
-                    pool.clone(),
-                ),
+    let outbox_dispatch_service = learnsql_api::shared::temporal::DurableTaskDispatchService::new(
+        Arc::new(
+            learnsql_api::shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(
+                pool.clone(),
             ),
-            Arc::new(dispatcher_client),
-        );
+        ),
+        Arc::new(dispatcher_client),
+    );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(2));
         loop {
@@ -92,9 +90,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let retention_interval =
-        learnsql_api::modules::dbt::retention::configured_retention_interval()
-            .map_err(std::io::Error::other)?;
+    let retention_interval = learnsql_api::modules::dbt::retention::configured_retention_interval()
+        .map_err(std::io::Error::other)?;
     info!(
         retention_interval_seconds = retention_interval.as_secs(),
         "dbt retention scheduler configured"
@@ -103,9 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(
             learnsql_api::modules::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
         ),
-        Arc::new(learnsql_api::modules::dbt::PostgresDbtProjectRepository::new(
-            pool.clone(),
-        )),
+        Arc::new(learnsql_api::modules::dbt::PostgresDbtProjectRepository::new(pool.clone())),
         learnsql_api::modules::dbt::storage::configured_store(),
         Arc::new(learnsql_api::shared::storage::S3ObjectStore::new()),
     );
@@ -172,18 +167,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     let client = Client::new(connection, ClientOptions::new(&temporal_namespace).build())?;
-    let dataset_repo = Arc::new(
-        learnsql_api::modules::datasets::PostgresDatasetRepository::new(pool.clone()),
-    );
-    let dataset_job_repo = Arc::new(
-        learnsql_api::modules::datasets::PostgresDatasetJobRepository::new(pool.clone()),
-    );
+    let dataset_repo =
+        Arc::new(learnsql_api::modules::datasets::PostgresDatasetRepository::new(pool.clone()));
+    let dataset_job_repo =
+        Arc::new(learnsql_api::modules::datasets::PostgresDatasetJobRepository::new(pool.clone()));
     let dbt_materialization_repo = Arc::new(
         learnsql_api::modules::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
     );
-    let dbt_project_repo = Arc::new(
-        learnsql_api::modules::dbt::PostgresDbtProjectRepository::new(pool.clone()),
-    );
+    let dbt_project_repo =
+        Arc::new(learnsql_api::modules::dbt::PostgresDbtProjectRepository::new(pool.clone()));
     let environment_repo = Arc::new(
         learnsql_api::modules::environments::PostgresEnvironmentRepository::new(pool.clone()),
     );
@@ -197,41 +189,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool.clone(),
     ));
     let lake_change_outbox_repo = Arc::new(
-        learnsql_api::modules::jobs::PostgresLakeChangeOutboxRepository::new(pool.clone()),
+        learnsql_api::modules::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
     let query_execution_repo = Arc::new(
         learnsql_api::modules::query_execution::PostgresQueryExecutionRepository::new(pool.clone()),
     );
-    let raw_repo = Arc::new(learnsql_api::modules::raw_assets::PostgresRawRepository::new(
-        pool.clone(),
-    ));
-    let raw_job_repo = Arc::new(
-        learnsql_api::modules::raw_assets::PostgresRawJobRepository::new(pool.clone()),
-    );
+    let raw_repo =
+        Arc::new(learnsql_api::modules::raw_assets::PostgresRawRepository::new(pool.clone()));
+    let raw_job_repo =
+        Arc::new(learnsql_api::modules::raw_assets::PostgresRawJobRepository::new(pool.clone()));
     let workspace_lake_refresh_repo = Arc::new(
-        learnsql_api::modules::jobs::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+        learnsql_api::modules::lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
     );
     let lake_catalog_manager =
         Arc::new(learnsql_api::modules::lake::DuckDbLakeCatalogEngine::new());
     let lake_environment_reconciler =
         Arc::new(learnsql_api::shared::sql_engine::DuckDbEnvironmentDatabaseReconciler);
     let object_store = Arc::new(learnsql_api::shared::storage::S3ObjectStore::new());
-    let raw_storage = Arc::new(
-        learnsql_api::modules::raw_assets::LocalAndObjectRawStorage::new(),
-    );
+    let raw_storage = Arc::new(learnsql_api::modules::raw_assets::LocalAndObjectRawStorage::new());
     let workspace_lock_manager = Arc::new(
-        learnsql_api::modules::jobs::PostgresWorkspaceLockManager::new(pool.clone()),
+        learnsql_api::modules::lake_refresh::pg_locking::PostgresWorkspaceLockManager::new(
+            pool.clone(),
+        ),
     );
     let google_drive_importer = Arc::new(
-        learnsql_api::modules::jobs::GoogleDriveDownloadProvider::new()
-            .map_err(std::io::Error::other)?,
+        learnsql_api::modules::raw_assets::google_drive::service::GoogleDriveDownloadProvider::new(
+        )
+        .map_err(std::io::Error::other)?,
     );
     let kaggle_importer = Arc::new(
-        learnsql_api::modules::jobs::KaggleDownloadProvider::new()
+        learnsql_api::modules::raw_assets::kaggle::service::KaggleDownloadProvider::new()
             .map_err(std::io::Error::other)?,
     );
-    let query_engine_executor =
-        Arc::new(learnsql_api::shared::sql_engine::DuckDbSqlEngine::new());
+    let query_engine_executor = Arc::new(learnsql_api::shared::sql_engine::DuckDbSqlEngine::new());
     let telemetry_recorder =
         Arc::new(learnsql_api::shared::observability::PrometheusTelemetryRecorder::new());
 
@@ -244,7 +234,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     let workspace_lake_refresh_service =
-        learnsql_api::modules::jobs::WorkspaceLakeRefreshService::new(
+        learnsql_api::modules::lake_refresh::service::WorkspaceLakeRefreshService::new(
             workspace_lake_refresh_repo,
             dataset_repo.clone(),
             lake_repo.clone(),
@@ -254,24 +244,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             workspace_lock_manager,
             telemetry_recorder.clone(),
         );
-    let dbt_lake_promotion_service =
-        learnsql_api::modules::dbt::DbtLakePromotionService::new(
-            dbt_materialization_repo.clone(),
-            dbt_project_repo.clone(),
-            lake_repo.clone(),
-            lake_catalog_manager.clone(),
-            object_store,
-            telemetry_recorder,
-            Some(lake_change_outbox_repo.clone()),
-        );
-    let dbt_materialization_service =
-        learnsql_api::modules::dbt::DbtMaterializationService::new(
-            dbt_materialization_repo,
-            dbt_project_repo,
-            Arc::new(dbt_lake_promotion_service),
-        );
+    let dbt_lake_promotion_service = learnsql_api::modules::dbt::DbtLakePromotionService::new(
+        dbt_materialization_repo.clone(),
+        dbt_project_repo.clone(),
+        lake_repo.clone(),
+        lake_catalog_manager.clone(),
+        object_store,
+        telemetry_recorder,
+        Some(lake_change_outbox_repo.clone()),
+    );
+    let dbt_materialization_service = learnsql_api::modules::dbt::DbtMaterializationService::new(
+        dbt_materialization_repo,
+        dbt_project_repo,
+        Arc::new(dbt_lake_promotion_service),
+    );
     let lake_ingestion_service =
-        learnsql_api::modules::jobs::LakeIngestionService::with_outbox(
+        learnsql_api::modules::lake::ingestion::LakeIngestionService::with_outbox(
             lake_job_repo,
             raw_repo.clone(),
             raw_storage.clone(),
@@ -298,7 +286,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         );
     let kaggle_raw_import_service =
-        learnsql_api::modules::jobs::KaggleRawImportService::new(
+        learnsql_api::modules::raw_assets::kaggle::runner::KaggleRawImportService::new(
             raw_job_repo,
             raw_repo.clone(),
             raw_storage.clone(),
@@ -309,7 +297,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         );
     let google_drive_raw_import_service =
-        learnsql_api::modules::jobs::GoogleDriveRawImportService::new(
+        learnsql_api::modules::raw_assets::google_drive::runner::GoogleDriveRawImportService::new(
             google_drive_job_repo,
             raw_repo,
             raw_storage,

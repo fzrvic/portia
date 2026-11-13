@@ -14,7 +14,7 @@ use crate::modules::lake::workflow::LakeWorkflowLauncher;
 use crate::modules::{
     datasets::DatasetRepository,
     environments::EnvironmentRepository,
-    jobs::LakeChangeOutboxRepository,
+    lake::repository::change_outbox::LakeChangeOutboxRepository,
     query_execution::QueryExecutionRepository,
     raw_assets::{RawRepository, RawStorageManager},
 };

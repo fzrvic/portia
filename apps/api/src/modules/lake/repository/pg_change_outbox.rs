@@ -2,7 +2,9 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::lake_change_outbox_port::{LakeChangeOutboxEvent, LakeChangeOutboxRepository};
+use crate::modules::lake::repository::change_outbox::{
+    LakeChangeOutboxEvent, LakeChangeOutboxRepository,
+};
 use crate::modules::lake::LakeChangeEvent;
 
 #[derive(Debug, Clone, FromRow)]

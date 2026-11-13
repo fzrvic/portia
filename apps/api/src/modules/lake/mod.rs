@@ -30,3 +30,5 @@ pub use catalog::LakeCatalogManager;
 pub use catalog::MockLakeCatalogManager;
 
 pub use duckdb_catalog::DuckDbLakeCatalogEngine;
+
+pub mod ingestion;

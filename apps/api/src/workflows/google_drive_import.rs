@@ -2,7 +2,7 @@ use super::{
     activities::{GoogleDriveImportActivityInput, JobActivities},
     job_activity_options,
 };
-use crate::modules::jobs::GoogleDriveRawImportCommand;
+use crate::modules::raw_assets::google_drive::runner::GoogleDriveRawImportCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};

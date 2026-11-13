@@ -3,17 +3,17 @@ use std::sync::Arc;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::{
-    lake_change_outbox_port::LakeChangeOutboxRepository,
-    lake_refresh_scope::{LakeChange, LakeRefreshScope},
-    workspace_lake_refresh_port::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
-};
 use crate::shared::temporal::{
     commands::WorkspaceLakeRefreshCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,
 };
 use crate::workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput;
+use crate::{
+    modules::lake::repository::change_outbox::LakeChangeOutboxRepository,
+    modules::lake_refresh::scope::{LakeChange, LakeRefreshScope},
+    modules::lake_refresh::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
+};
 
 /// Coordinates the lake bounded context's transactional outbox with the dataset-refresh workflow.
 /// Keeping this boundary explicit lets storage changes be committed independently of Temporal.
@@ -93,14 +93,13 @@ impl LakeChangeDispatcher {
                     Vec::<Uuid>::new(),
                     LakeRefreshScope::FullWorkspace,
                 )?;
-                let dispatch_envelope =
-                    WorkflowDispatchEnvelope::from_command(
-                        DurableTaskKind::WorkspaceLakeRefresh,
-                        job_id,
-                        workspace_id,
-                        workflow_id.clone(),
-                        &command,
-                    )?;
+                let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
+                    DurableTaskKind::WorkspaceLakeRefresh,
+                    job_id,
+                    workspace_id,
+                    workflow_id.clone(),
+                    &command,
+                )?;
                 let _ = workflow_outbox.enqueue(&dispatch_envelope).await;
             }
             if let Err(error) = self
@@ -139,11 +138,9 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::super::lake_change_outbox_port::LakeChangeOutboxEvent;
-    use super::super::workspace_lake_refresh_port::{
-        EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob,
-    };
+    use crate::modules::lake::repository::change_outbox::LakeChangeOutboxEvent;
     use crate::modules::lake::LakeChangeEvent;
+    use crate::modules::lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob};
 
     struct EmptyOutbox;
 
@@ -213,10 +210,7 @@ mod tests {
         async fn list_applied_revisions(
             &self,
             _: Uuid,
-        ) -> Result<
-            Vec<EnvironmentLakeRefreshState>,
-            String,
-        > {
+        ) -> Result<Vec<EnvironmentLakeRefreshState>, String> {
             Ok(Vec::new())
         }
     }
@@ -325,10 +319,7 @@ mod tests {
         async fn list_applied_revisions(
             &self,
             _: Uuid,
-        ) -> Result<
-            Vec<EnvironmentLakeRefreshState>,
-            String,
-        > {
+        ) -> Result<Vec<EnvironmentLakeRefreshState>, String> {
             Ok(Vec::new())
         }
     }

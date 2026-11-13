@@ -1,7 +1,7 @@
 //! Job lifecycle status state machine.
 
-use std::{fmt, str::FromStr};
 use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
 
 /// Generic asynchronous job execution status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -181,7 +181,11 @@ pub(super) async fn cancel_task(
                 .await;
         }
         if let Some(execution_id) = execution_id {
-            let _ = server.state.jobs.cancel(workspace_id, execution_id).await;
+            let _ = server
+                .state
+                .query_jobs
+                .cancel(workspace_id, execution_id)
+                .await;
         }
     }
     server.tasks.cancel_task(&request.task_id)

@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use uuid::Uuid;
 
-use super::lake_change_outbox_port::LakeChangeOutboxRepository;
+use crate::modules::lake::repository::change_outbox::LakeChangeOutboxRepository;
 use crate::modules::{
     lake::{
         LakeCatalogManager, LakeChangeEvent, LakeChangeType, LakeJobRepository, LakeProducerType,

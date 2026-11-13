@@ -118,7 +118,7 @@ pub async fn cancel(
     let _ = state.temporal.cancel_workflow(&workflow_id).await;
 
     state
-        .jobs
+        .query_jobs
         .cancel(workspace_id, job_id)
         .await
         .map_err(internal_error)?
@@ -130,7 +130,7 @@ pub async fn events(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
 ) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
-    let receiver = state.jobs.subscribe();
+    let receiver = state.query_jobs.subscribe();
     let events = stream::unfold(receiver, move |mut receiver| async move {
         loop {
             match receiver.recv().await {

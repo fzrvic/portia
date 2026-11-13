@@ -26,3 +26,5 @@ mod tests {
 }
 
 pub(crate) type QueryExecutionRow = super::model::QueryExecution;
+
+pub(crate) mod pg_events;

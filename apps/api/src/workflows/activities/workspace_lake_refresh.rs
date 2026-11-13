@@ -1,10 +1,10 @@
-use std::sync::Arc;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 
 use super::{activity_error, JobActivities};
 use crate::{
-    modules::jobs::{WorkspaceLakeRefreshCommand, WorkspaceLakeRefreshInput},
+    modules::lake_refresh::service::{WorkspaceLakeRefreshCommand, WorkspaceLakeRefreshInput},
     workflows::activities::task_context::TemporalTaskContext,
 };
 

@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    modules::jobs::LakeIngestionCommand,
+    modules::lake::ingestion::LakeIngestionCommand,
     workflows::{
         activities::task_context::TemporalTaskContext, lake_ingestion::LakeIngestionOutput,
     },
@@ -24,20 +24,16 @@ pub(super) async fn run(
     input: LakeIngestionActivityInput,
 ) -> Result<LakeIngestionOutput, ActivityError> {
     let result = match input {
-        LakeIngestionActivityInput::Legacy(job_id) => {
-            activities
-                .lake_ingestion_service
-                .run(job_id, &TemporalTaskContext::new(ctx))
-                .await
-                .map_err(activity_error)?
-        }
-        LakeIngestionActivityInput::Command(command) => {
-            activities
-                .lake_ingestion_service
-                .run_command(command, &TemporalTaskContext::new(ctx))
-                .await
-                .map_err(activity_error)?
-        }
+        LakeIngestionActivityInput::Legacy(job_id) => activities
+            .lake_ingestion_service
+            .run(job_id, &TemporalTaskContext::new(ctx))
+            .await
+            .map_err(activity_error)?,
+        LakeIngestionActivityInput::Command(command) => activities
+            .lake_ingestion_service
+            .run_command(command, &TemporalTaskContext::new(ctx))
+            .await
+            .map_err(activity_error)?,
     };
     Ok(LakeIngestionOutput {
         job_id: result.job_id,

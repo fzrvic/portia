@@ -8,7 +8,7 @@ use super::{
 };
 use crate::modules::dbt::runner::DbtRunResult;
 use crate::modules::{
-    jobs::LakeChangeOutboxRepository,
+    lake::repository::change_outbox::LakeChangeOutboxRepository,
     lake::{
         LakeCatalogManager, LakeChangeEvent, LakeChangeType, LakeProducerType, LakeRepository,
         LakeTableName,

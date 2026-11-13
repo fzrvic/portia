@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::modules::{
-    datasets::model::DatasetReconciliationJob, jobs::EnvironmentLakeRefreshState,
+    datasets::model::DatasetReconciliationJob, lake_refresh::EnvironmentLakeRefreshState,
 };
 use crate::routes::{internal_error_string, ApiResult};
 use crate::AppState;

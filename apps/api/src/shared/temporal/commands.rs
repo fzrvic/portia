@@ -92,7 +92,11 @@ impl DatasetReconciliationCommand {
         if !matches!(operation.as_str(), "CREATE" | "UPDATE" | "DELETE") {
             return Err(format!("Invalid reconciliation operation: '{operation}'"));
         }
-        if operation == "CREATE" && requested_name.as_ref().map_or(true, |n| n.trim().is_empty()) {
+        if operation == "CREATE"
+            && requested_name
+                .as_ref()
+                .map_or(true, |n| n.trim().is_empty())
+        {
             return Err("Dataset name is required for CREATE".to_string());
         }
         Ok(Self {
@@ -143,7 +147,7 @@ impl LakeIngestionCommand {
     }
 }
 
-use crate::modules::jobs::LakeRefreshScope;
+use crate::modules::lake_refresh::scope::LakeRefreshScope;
 
 /// Command to refresh workspace Lake tables across attached environments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,9 +328,7 @@ impl GoogleDriveRawImportCommand {
         if let Some(obj) = source_metadata.as_object() {
             for key in obj.keys() {
                 let lower = key.to_ascii_lowercase();
-                if lower.contains("secret")
-                    || lower.contains("token")
-                    || lower.contains("password")
+                if lower.contains("secret") || lower.contains("token") || lower.contains("password")
                 {
                     return Err(format!(
                         "Credential-bearing field '{key}' forbidden in command payload"
@@ -429,22 +431,29 @@ mod tests {
             None,
             None,
             vec![],
-        ).is_err());
+        )
+        .is_err());
 
         // Lake Ingestion
-        let l_cmd = LakeIngestionCommand::new(
-            task_id,
-            ws_id,
-            vec![Uuid::new_v4()],
-            HashMap::new(),
-        );
+        let l_cmd = LakeIngestionCommand::new(task_id, ws_id, vec![Uuid::new_v4()], HashMap::new());
         assert!(l_cmd.is_ok());
         assert!(LakeIngestionCommand::new(task_id, ws_id, vec![], HashMap::new()).is_err());
 
         // Workspace Lake Refresh
-        let w_cmd = WorkspaceLakeRefreshCommand::new(task_id, ws_id, vec![Uuid::new_v4()], LakeRefreshScope::FullWorkspace);
+        let w_cmd = WorkspaceLakeRefreshCommand::new(
+            task_id,
+            ws_id,
+            vec![Uuid::new_v4()],
+            LakeRefreshScope::FullWorkspace,
+        );
         assert!(w_cmd.is_ok());
-        assert!(WorkspaceLakeRefreshCommand::new(Uuid::nil(), ws_id, vec![], LakeRefreshScope::FullWorkspace).is_err());
+        assert!(WorkspaceLakeRefreshCommand::new(
+            Uuid::nil(),
+            ws_id,
+            vec![],
+            LakeRefreshScope::FullWorkspace
+        )
+        .is_err());
 
         // Kaggle Import & Secret Redaction
         // Kaggle Import & Secret Redaction
@@ -457,7 +466,8 @@ mod tests {
             None,
             serde_json::json!({"provider": "kaggle"}),
             10_000_000,
-        ).unwrap();
+        )
+        .unwrap();
         let debug_str = format!("{k_cmd:?}");
         assert!(debug_str.contains("[REDACTED/SOURCE_METADATA]"));
         assert!(KaggleRawImportCommand::new(
@@ -469,7 +479,8 @@ mod tests {
             None,
             serde_json::json!({"api_token": "secret123"}),
             10_000_000,
-        ).is_err());
+        )
+        .is_err());
 
         // Google Drive Import & Secret Redaction
         let g_cmd = GoogleDriveRawImportCommand::new(
@@ -481,7 +492,8 @@ mod tests {
             None,
             serde_json::json!({"provider": "gdrive"}),
             10_000_000,
-        ).unwrap();
+        )
+        .unwrap();
         let g_debug_str = format!("{g_cmd:?}");
         assert!(g_debug_str.contains("[REDACTED/SOURCE_METADATA]"));
         assert!(GoogleDriveRawImportCommand::new(
@@ -493,11 +505,25 @@ mod tests {
             None,
             serde_json::json!({"token": "secret-token"}),
             10_000_000,
-        ).is_err());
+        )
+        .is_err());
 
         // dbt Materialization
-        let dbt_cmd = DbtMaterializationCommand::new(task_id, ws_id, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let dbt_cmd = DbtMaterializationCommand::new(
+            task_id,
+            ws_id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
         assert!(dbt_cmd.is_ok());
-        assert!(DbtMaterializationCommand::new(Uuid::nil(), ws_id, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()).is_err());
+        assert!(DbtMaterializationCommand::new(
+            Uuid::nil(),
+            ws_id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        )
+        .is_err());
     }
 }

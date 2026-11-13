@@ -9,7 +9,7 @@ use super::repository::LakeRepository;
 use crate::modules::lake::catalog::LakeCatalogManager;
 use crate::modules::{
     environments::EnvironmentRepository,
-    jobs::LakeChangeOutboxRepository,
+    lake::repository::change_outbox::LakeChangeOutboxRepository,
     query_execution::{ExecutionStatus, QueryExecutionRepository, QueryPurpose},
     raw_assets::{safe_file_name, RawFile, RawRepository, RawStorageManager},
 };

@@ -5,7 +5,7 @@ use super::{
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};
 
-pub use crate::modules::jobs::WorkspaceLakeRefreshInput;
+pub use crate::modules::lake_refresh::service::WorkspaceLakeRefreshInput;
 
 #[workflow]
 #[derive(Default)]

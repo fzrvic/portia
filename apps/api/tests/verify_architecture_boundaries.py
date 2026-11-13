@@ -68,6 +68,11 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         violations = find_violations(files, ["pub trait " + name for name in ("DatasetWorkflowLauncher", "LakeWorkflowLauncher", "QueryWorkflowLauncher", "QueryEngineExecutor", "KaggleImporter", "GoogleDriveImporter", "RawStorageManager", "LakeCatalogManager", "DbtProjectStore", "WorkspaceStorageCleaner", "EnvironmentSchemaInspector", "EnvironmentDatabaseProvisioner")])
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_jobs_have_feature_owners(self):
+        self.assertFalse((MODULES_DIR / "jobs").exists())
+        violations = find_violations(list(MODULES_DIR.rglob("*.rs")), ["modules::jobs", "sqlx::query"], excluded_names={p.name for p in MODULES_DIR.rglob("*.rs") if "repository" in p.parts or p.name == "repository.rs" or p.name.startswith("pg_")})
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_legacy_ddd_directories_removed(self):
         for legacy in ("domain", "application", "infrastructure"):
             self.assertFalse(

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::modules::jobs::JobStatus;
+use crate::shared::job_status::JobStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct DatasetName(String);
@@ -253,8 +253,8 @@ impl DatasetReconciliationJob {
 
     pub fn to_domain_operation(&self) -> Result<DatasetOperation, String> {
         let kind: DatasetOperationKind = self.operation.parse()?;
-        let table_ids: Vec<Uuid> = serde_json::from_value(self.requested_table_ids.clone())
-            .unwrap_or_default();
+        let table_ids: Vec<Uuid> =
+            serde_json::from_value(self.requested_table_ids.clone()).unwrap_or_default();
         match kind {
             DatasetOperationKind::Create => {
                 let name_str = self

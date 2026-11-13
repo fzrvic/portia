@@ -58,12 +58,9 @@ mod tests {
     use super::*;
     use crate::workflows::{
         dataset_reconciliation::DatasetReconciliationInput,
-        dbt_materialization::DbtMaterializationInput,
-        google_drive_import::GoogleDriveImportInput,
-        kaggle_import::KaggleImportInput,
-        lake_ingestion::LakeIngestionInput,
-        query_execution::QueryExecutionInput,
-        workspace_lake_refresh::WorkspaceLakeRefreshInput,
+        dbt_materialization::DbtMaterializationInput, google_drive_import::GoogleDriveImportInput,
+        kaggle_import::KaggleImportInput, lake_ingestion::LakeIngestionInput,
+        query_execution::QueryExecutionInput, workspace_lake_refresh::WorkspaceLakeRefreshInput,
     };
     use std::time::Duration;
     use uuid::Uuid;
@@ -108,9 +105,15 @@ mod tests {
         assert_eq!(default_import_options.task_queue, None);
 
         let query_options = job_activity_options(10, 2);
-        assert_eq!(query_options.heartbeat_timeout, Some(Duration::from_secs(10)));
         assert_eq!(
-            query_options.retry_policy.expect("retry policy").maximum_attempts,
+            query_options.heartbeat_timeout,
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(
+            query_options
+                .retry_policy
+                .expect("retry policy")
+                .maximum_attempts,
             2
         );
     }
@@ -180,14 +183,14 @@ mod tests {
             job_id,
             workspace_id: ws_id,
             event_ids: vec![Uuid::new_v4()],
-            scope: crate::modules::jobs::LakeRefreshScope::FullWorkspace,
+            scope: crate::modules::lake_refresh::scope::LakeRefreshScope::FullWorkspace,
         };
         let serialized = serde_json::to_string(&refresh_in).unwrap();
         let deserialized: WorkspaceLakeRefreshInput = serde_json::from_str(&serialized).unwrap();
         assert_eq!(deserialized.job_id, job_id);
         assert_eq!(
             deserialized.scope,
-            crate::modules::jobs::LakeRefreshScope::FullWorkspace
+            crate::modules::lake_refresh::scope::LakeRefreshScope::FullWorkspace
         );
 
         // 7. dbt materialization
@@ -197,4 +200,3 @@ mod tests {
         assert_eq!(deserialized.run_id, job_id);
     }
 }
-

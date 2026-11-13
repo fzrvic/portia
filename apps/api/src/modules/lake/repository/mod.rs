@@ -16,3 +16,9 @@ pub use table::LakeRepository;
 
 #[cfg(test)]
 pub use table::MockLakeRepository;
+
+pub mod pg_change_outbox;
+pub use pg_change_outbox::*;
+
+pub mod change_outbox;
+pub use change_outbox::*;
