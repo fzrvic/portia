@@ -12,20 +12,14 @@ use axum::{
 use futures_util::stream;
 use uuid::Uuid;
 
-use crate::{
-    application::{
-        ports::query_execution::{
-            QueryExecutionRecord as QueryExecution, QueryOutput as QueryResult,
-        },
-        QueryExecutionApplicationService,
-    },
-    AppState,
-};
+use crate::shared::error::{internal_error, internal_error_string, ApiResult};
+use crate::AppState;
 
-use super::{internal_error, internal_error_string, ApiResult};
+use super::model::{QueryExecution, QueryOutput};
+use super::service::QueryExecutionService;
 
-fn service(state: &AppState) -> QueryExecutionApplicationService {
-    QueryExecutionApplicationService::new(state.query_execution_repo.clone())
+fn service(state: &AppState) -> QueryExecutionService {
+    QueryExecutionService::new(state.query_execution_repo.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -88,7 +82,7 @@ pub async fn result(
     };
     match record {
         (status, Some(value), _) if status == "COMPLETED" => {
-            match serde_json::from_value::<QueryResult>(value) {
+            match serde_json::from_value::<QueryOutput>(value) {
                 Ok(result) => Json(result).into_response(),
                 Err(error) => {
                     (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()

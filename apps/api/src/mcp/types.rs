@@ -5,157 +5,157 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct CreateWorkspaceInput {
-    pub(super) name: String,
-    pub(super) description: Option<String>,
+pub(crate) struct CreateWorkspaceInput {
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DeleteWorkspaceInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) expected_name: String,
-    pub(super) confirm: bool,
+pub(crate) struct DeleteWorkspaceInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) expected_name: String,
+    pub(crate) confirm: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct CreateEnvironmentInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) name: String,
-    pub(super) provider_type: String,
+pub(crate) struct CreateEnvironmentInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) provider_type: String,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct ExecuteSqlInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) environment_id: Uuid,
-    pub(super) sql: String,
+pub(crate) struct ExecuteSqlInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) environment_id: Uuid,
+    pub(crate) sql: String,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct EntityDeleteInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) id: Uuid,
-    pub(super) expected_name: String,
-    pub(super) confirm: bool,
+pub(crate) struct EntityDeleteInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) id: Uuid,
+    pub(crate) expected_name: String,
+    pub(crate) confirm: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct KaggleSearchInput {
-    pub(super) query: String,
+pub(crate) struct KaggleSearchInput {
+    pub(crate) query: String,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct KaggleImportInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) dataset_ref: String,
-    pub(super) file_name: String,
-    pub(super) name: Option<String>,
-    pub(super) description: Option<String>,
-    pub(super) terms_acknowledged: bool,
+pub(crate) struct KaggleImportInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) dataset_ref: String,
+    pub(crate) file_name: String,
+    pub(crate) name: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) terms_acknowledged: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DriveImportInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) file_id: String,
-    pub(super) file_name: String,
-    pub(super) name: Option<String>,
-    pub(super) description: Option<String>,
+pub(crate) struct DriveImportInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) file_id: String,
+    pub(crate) file_name: String,
+    pub(crate) name: Option<String>,
+    pub(crate) description: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct LakeImportInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) raw_file_ids: Vec<Uuid>,
+pub(crate) struct LakeImportInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) raw_file_ids: Vec<Uuid>,
     #[serde(default)]
-    pub(super) table_names: HashMap<Uuid, String>,
+    pub(crate) table_names: HashMap<Uuid, String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DatasetCreateInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) name: String,
-    pub(super) description: Option<String>,
-    pub(super) lake_table_ids: Vec<Uuid>,
+pub(crate) struct DatasetCreateInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
+    pub(crate) lake_table_ids: Vec<Uuid>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DatasetUpdateInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) dataset_id: Uuid,
-    pub(super) description: Option<String>,
-    pub(super) lake_table_ids: Vec<Uuid>,
+pub(crate) struct DatasetUpdateInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) dataset_id: Uuid,
+    pub(crate) description: Option<String>,
+    pub(crate) lake_table_ids: Vec<Uuid>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct SaveQueryInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) execution_id: Uuid,
-    pub(super) name: String,
-    pub(super) dataset_id: Option<Uuid>,
+pub(crate) struct SaveQueryInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) execution_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) dataset_id: Option<Uuid>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct CreateDbtProjectInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) name: String,
-    pub(super) description: Option<String>,
+pub(crate) struct CreateDbtProjectInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DeleteDbtProjectInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) expected_name: String,
-    pub(super) confirm: bool,
+pub(crate) struct DeleteDbtProjectInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) expected_name: String,
+    pub(crate) confirm: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct UpdateDbtProjectInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) name: String,
-    pub(super) description: Option<String>,
+pub(crate) struct UpdateDbtProjectInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DbtModelInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) model_id: Option<Uuid>,
-    pub(super) name: String,
-    pub(super) path: String,
-    pub(super) lake_table_name: String,
-    pub(super) sql: String,
+pub(crate) struct DbtModelInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) model_id: Option<Uuid>,
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) lake_table_name: String,
+    pub(crate) sql: String,
     #[serde(default)]
-    pub(super) tests: Vec<DbtTestInput>,
+    pub(crate) tests: Vec<DbtTestInput>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DbtTestInput {
+pub(crate) struct DbtTestInput {
     #[serde(rename = "type")]
-    pub(super) kind: String,
-    pub(super) column: String,
-    pub(super) values: Option<Vec<String>>,
+    pub(crate) kind: String,
+    pub(crate) column: String,
+    pub(crate) values: Option<Vec<String>>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct DeleteDbtModelInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) model_id: Uuid,
-    pub(super) expected_name: String,
-    pub(super) confirm: bool,
+pub(crate) struct DeleteDbtModelInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) model_id: Uuid,
+    pub(crate) expected_name: String,
+    pub(crate) confirm: bool,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct StartDbtMaterializationInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) model_id: Uuid,
+pub(crate) struct StartDbtMaterializationInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) model_id: Uuid,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct GetDbtMaterializationInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) run_id: Uuid,
+pub(crate) struct GetDbtMaterializationInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) run_id: Uuid,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct CancelDbtMaterializationInput {
-    pub(super) workspace_id: Uuid,
-    pub(super) run_id: Uuid,
+pub(crate) struct CancelDbtMaterializationInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) run_id: Uuid,
 }
 
 #[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub(super) struct DbtProjectResult {
-    pub(super) id: Uuid,
-    pub(super) workspace_id: Uuid,
-    pub(super) name: String,
-    pub(super) description: Option<String>,
-    pub(super) current_revision_id: Option<Uuid>,
-    pub(super) created_at: chrono::DateTime<chrono::Utc>,
-    pub(super) updated_at: chrono::DateTime<chrono::Utc>,
+pub(crate) struct DbtProjectResult {
+    pub(crate) id: Uuid,
+    pub(crate) workspace_id: Uuid,
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
+    pub(crate) current_revision_id: Option<Uuid>,
+    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl From<crate::application::ports::dbt::DbtProject> for DbtProjectResult {
@@ -173,15 +173,15 @@ impl From<crate::application::ports::dbt::DbtProject> for DbtProjectResult {
 }
 
 #[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub(super) struct DbtProjectRevisionResult {
-    pub(super) id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) revision_number: i32,
-    pub(super) storage_prefix: String,
-    pub(super) status: String,
-    pub(super) created_at: chrono::DateTime<chrono::Utc>,
-    pub(super) published_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub(super) storage_purged_at: Option<chrono::DateTime<chrono::Utc>>,
+pub(crate) struct DbtProjectRevisionResult {
+    pub(crate) id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) revision_number: i32,
+    pub(crate) storage_prefix: String,
+    pub(crate) status: String,
+    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) published_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) storage_purged_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl From<crate::application::ports::dbt::DbtProjectRevision> for DbtProjectRevisionResult {
@@ -200,17 +200,17 @@ impl From<crate::application::ports::dbt::DbtProjectRevision> for DbtProjectRevi
 }
 
 #[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub(super) struct DbtModelResult {
-    pub(super) id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) revision_id: Option<Uuid>,
-    pub(super) name: String,
-    pub(super) path: String,
-    pub(super) lake_table_name: String,
-    pub(super) enabled: bool,
-    pub(super) test_definitions: serde_json::Value,
-    pub(super) created_at: chrono::DateTime<chrono::Utc>,
-    pub(super) updated_at: chrono::DateTime<chrono::Utc>,
+pub(crate) struct DbtModelResult {
+    pub(crate) id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) revision_id: Option<Uuid>,
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) lake_table_name: String,
+    pub(crate) enabled: bool,
+    pub(crate) test_definitions: serde_json::Value,
+    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl From<crate::application::ports::dbt::DbtModel> for DbtModelResult {
@@ -231,24 +231,24 @@ impl From<crate::application::ports::dbt::DbtModel> for DbtModelResult {
 }
 
 #[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub(super) struct DbtMaterializationRunResult {
-    pub(super) id: Uuid,
-    pub(super) workspace_id: Uuid,
-    pub(super) project_id: Uuid,
-    pub(super) revision_id: Uuid,
-    pub(super) model_id: Uuid,
-    pub(super) workflow_id: String,
-    pub(super) status: String,
-    pub(super) relation_name: Option<String>,
-    pub(super) target_database_path: Option<String>,
-    pub(super) manifest_key: Option<String>,
-    pub(super) run_results_key: Option<String>,
-    pub(super) logs_key: Option<String>,
-    pub(super) error_message: Option<String>,
-    pub(super) created_at: chrono::DateTime<chrono::Utc>,
-    pub(super) started_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub(super) completed_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub(super) artifacts_purged_at: Option<chrono::DateTime<chrono::Utc>>,
+pub(crate) struct DbtMaterializationRunResult {
+    pub(crate) id: Uuid,
+    pub(crate) workspace_id: Uuid,
+    pub(crate) project_id: Uuid,
+    pub(crate) revision_id: Uuid,
+    pub(crate) model_id: Uuid,
+    pub(crate) workflow_id: String,
+    pub(crate) status: String,
+    pub(crate) relation_name: Option<String>,
+    pub(crate) target_database_path: Option<String>,
+    pub(crate) manifest_key: Option<String>,
+    pub(crate) run_results_key: Option<String>,
+    pub(crate) logs_key: Option<String>,
+    pub(crate) error_message: Option<String>,
+    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) started_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) completed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) artifacts_purged_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl From<crate::application::ports::dbt::DbtMaterializationRun> for DbtMaterializationRunResult {

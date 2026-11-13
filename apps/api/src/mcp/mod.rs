@@ -5,7 +5,7 @@ mod server;
 mod tasks;
 mod tools;
 mod transport;
-mod types;
+pub(crate) mod types;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -15,8 +15,8 @@ use uuid::Uuid;
 use crate::AppState;
 
 #[derive(Clone)]
-pub(super) struct McpServer {
-    pub(super) state: Arc<AppState>,
+pub(crate) struct McpServer {
+    pub(crate) state: Arc<AppState>,
     pub(super) tool_router: ToolRouter<Self>,
     pub(super) tasks: TaskManager,
     pub(super) task_workflows:

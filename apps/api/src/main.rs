@@ -108,10 +108,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let environment_database_provisioner =
         Arc::new(learnsql_api::infrastructure::duckdb::DuckDbEnvironmentDatabaseProvisioner);
     let environment_provisioning =
-        learnsql_api::application::environment_provisioning::EnvironmentProvisioningService::new(
+        learnsql_api::modules::environments::EnvironmentProvisioningService::new(
             environment_repo.clone(),
             environment_database_provisioner.clone(),
-            workspace_repo.clone(),
         );
 
     let workspace_service =
@@ -123,8 +122,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
 
     workspace_service.seed_default_data().await?;
+    let workspace_ids: Vec<uuid::Uuid> = workspace_service
+        .list_workspaces()
+        .await?
+        .into_iter()
+        .map(|w| w.id)
+        .collect();
     let removed = environment_provisioning
-        .reconcile_legacy_environments()
+        .reconcile_legacy_environments(&workspace_ids)
         .await?;
     environment_provisioning
         .provision_stable_databases()
