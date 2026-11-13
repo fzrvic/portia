@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::domain::jobs::JobStatus;
+use crate::modules::jobs::JobStatus;
 use crate::shared::schema::{RelationColumn, RelationSchema};
 
 /// Type-safe, validated Lake table identifier.
@@ -72,7 +72,7 @@ pub struct DatasetTableMembership {
 
 impl DatasetTableMembership {
     pub fn new(dataset_name: impl Into<String>, table_name: LakeTableName) -> Result<Self, String> {
-        let dataset_name = crate::domain::datasets::validate_name(&dataset_name.into())?;
+        let dataset_name = crate::modules::datasets::model::validate_name(&dataset_name.into())?;
         Ok(Self {
             dataset_name,
             table_name,

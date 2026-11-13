@@ -1,12 +1,9 @@
-use crate::routes::{bad, internal_error_string, ApiResult};
-use crate::{
-    application::{
-        dbt::{DbtProjectApplicationService, StartMaterializationError},
-        ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject},
-    },
-    domain::dbt::{DbtTestDefinition, ModelDefinition},
-    AppState,
+use super::{
+    model::{DbtMaterializationRun, DbtModel, DbtProject, DbtTestDefinition, ModelDefinition},
+    service::{DbtProjectApplicationService, StartMaterializationError},
 };
+use crate::routes::{bad, internal_error_string, ApiResult};
+use crate::AppState;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -454,7 +451,9 @@ mod tests {
     use serde_json::Value;
     use uuid::Uuid;
 
-    use crate::application::ports::dbt::{DbtMaterializationRun, DbtModel, DbtProject};
+    use super::super::model::{
+        DbtMaterializationRun, DbtModel, DbtProject, DbtProjectName, MaterializationStatus,
+    };
 
     use super::{DbtMaterializationRunResponse, DbtModelResponse, DbtProjectResponse};
 
@@ -467,7 +466,7 @@ mod tests {
         let response = DbtProjectResponse::from(DbtProject::new(
             project_id,
             workspace_id,
-            crate::domain::dbt::DbtProjectName::new("analytics").unwrap(),
+            DbtProjectName::new("analytics").unwrap(),
             None,
             None,
             now,
@@ -525,7 +524,7 @@ mod tests {
             revision_id,
             model_id,
             "dbt-materialization-1",
-            crate::domain::dbt::MaterializationStatus::Completed,
+            MaterializationStatus::Completed,
             Some("orders".to_string()),
             None,
             None,

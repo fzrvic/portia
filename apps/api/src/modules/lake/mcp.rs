@@ -89,7 +89,7 @@ pub(crate) async fn save_query_as_lake_table(
 
     let reconciliation_job = if let Some(mut dataset) = target_dataset {
         dataset.attach_table(lake_table.id);
-        let dataset_service = crate::application::DatasetApplicationService::with_launcher(
+        let dataset_service = crate::modules::datasets::DatasetApplicationService::with_launcher(
             server.state.dataset_repo.clone(),
             server.state.lake_repo.clone(),
             server.state.dataset_job_repo.clone(),

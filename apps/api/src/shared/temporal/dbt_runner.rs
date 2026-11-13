@@ -1,4 +1,4 @@
-pub use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
+pub use crate::modules::dbt::repository::runner::{DbtRunRequest, DbtRunResult};
 
 #[cfg(test)]
 mod tests {

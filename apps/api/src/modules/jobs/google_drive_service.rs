@@ -14,9 +14,9 @@ use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use crate::application::ports::google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob;
-use crate::application::ports::import_progress::ImportProgress;
-use crate::application::ports::raw::RawRepository;
+use super::progress::ImportProgress;
+use crate::modules::raw_assets::{GoogleDriveImportJob, RawRepository};
+use crate::shared::temporal::WorkflowDispatchOutboxRepository;
 
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 
@@ -26,11 +26,7 @@ pub struct GoogleDriveImportManager {
     raw_repo: Arc<dyn RawRepository>,
     client: Option<GoogleDriveClient>,
     max_bytes: u64,
-    workflow_outbox: Option<
-        std::sync::Arc<
-            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
-        >,
-    >,
+    workflow_outbox: Option<std::sync::Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 #[derive(Clone)]
@@ -68,9 +64,7 @@ impl GoogleDriveImportManager {
 
     pub fn with_workflow_outbox(
         mut self,
-        outbox: std::sync::Arc<
-            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
-        >,
+        outbox: std::sync::Arc<dyn WorkflowDispatchOutboxRepository>,
     ) -> Self {
         self.workflow_outbox = Some(outbox);
         self
@@ -110,10 +104,10 @@ impl GoogleDriveImportManager {
             "imported_at": Utc::now(),
         });
 
-        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+        let job_repo = crate::modules::raw_assets::PostgresGoogleDriveJobRepository::new(
             self.pool.clone(),
         );
-        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
+        use crate::modules::raw_assets::GoogleDriveJobRepository;
         let job = job_repo
             .create_google_drive_import_job(
                 Uuid::new_v4(),
@@ -129,7 +123,7 @@ impl GoogleDriveImportManager {
             .map_err(|error| error.to_string())?;
 
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::domain::tasks::GoogleDriveRawImportCommand::new(
+            let command = crate::shared::temporal::commands::GoogleDriveRawImportCommand::new(
                 job.id,
                 workspace_id,
                 &job.file_id,
@@ -140,11 +134,11 @@ impl GoogleDriveImportManager {
                 job.max_bytes as u64,
             )?;
             let workflow_id =
-                crate::application::durable_tasks::DurableTaskKind::GoogleDriveRawImport
+                crate::shared::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport
                     .format_workflow_id(job.id);
             let dispatch_envelope =
-                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::GoogleDriveRawImport,
+                crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::shared::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport,
                     job.id,
                     workspace_id,
                     workflow_id,
@@ -164,20 +158,20 @@ impl GoogleDriveImportManager {
         workspace_id: Uuid,
         job_id: Uuid,
     ) -> Result<Option<GoogleDriveImportJob>, String> {
-        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+        let job_repo = crate::modules::raw_assets::PostgresGoogleDriveJobRepository::new(
             self.pool.clone(),
         );
-        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
+        use crate::modules::raw_assets::GoogleDriveJobRepository;
         job_repo
             .get_google_drive_import_job(workspace_id, job_id)
             .await
     }
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), String> {
-        let job_repo = crate::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(
+        let job_repo = crate::modules::raw_assets::PostgresGoogleDriveJobRepository::new(
             self.pool.clone(),
         );
-        use crate::application::ports::google_drive_job::GoogleDriveJobRepository;
+        use crate::modules::raw_assets::GoogleDriveJobRepository;
         job_repo.fail_google_drive_import_job(job_id, error).await
     }
 
@@ -462,7 +456,7 @@ impl GoogleDriveDownloadProvider {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::google_drive_job::GoogleDriveImporter
+impl crate::modules::raw_assets::GoogleDriveImporter
     for GoogleDriveDownloadProvider
 {
     async fn download(
@@ -482,7 +476,7 @@ impl crate::application::ports::google_drive_job::GoogleDriveImporter
 
 mod tests {
     use super::{validate_file_id, GoogleDriveImportManager};
-    use crate::application::ports::raw::MockRawRepository;
+    use crate::modules::raw_assets::repository::MockRawRepository;
     use sqlx::postgres::PgPoolOptions;
     use std::sync::Arc;
     use uuid::Uuid;

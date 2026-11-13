@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::lake_ingestion::LakeIngestionCommand,
+    modules::jobs::LakeIngestionCommand,
     workflows::{
         activities::task_context::TemporalTaskContext, lake_ingestion::LakeIngestionOutput,
     },

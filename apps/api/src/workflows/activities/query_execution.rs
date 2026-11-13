@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::query_execution_runner::QueryExecutionCommand,
+    modules::query_execution::runner::QueryExecutionCommand,
     workflows::{
         activities::task_context::TemporalTaskContext, query_execution::QueryExecutionOutput,
     },

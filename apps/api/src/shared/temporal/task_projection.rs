@@ -1,6 +1,10 @@
 //! Application port for unified task projection queries and guarded lifecycle transitions.
 
-pub use crate::domain::tasks::{DurableTaskId, DurableTaskKind, TaskProjection, TaskProjectionRecord, TaskProjectionStatus, TaskStatus};
+pub use crate::shared::temporal::{
+    projection::{TaskProjection, TaskProjectionRecord},
+    status::{TaskProjectionStatus, TaskStatus},
+    task_identity::{DurableTaskId, DurableTaskKind},
+};
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]

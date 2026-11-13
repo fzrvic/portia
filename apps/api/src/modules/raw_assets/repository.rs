@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::domain::jobs::ImportProgress;
-use crate::infrastructure::storage::raw;
+use crate::modules::jobs::ImportProgress;
+use crate::shared::storage::local_raw as raw;
 
 use super::model::{
     GoogleDriveImportJob, ImportProvider, KaggleImportJob, RawAsset, RawAssetFormat,

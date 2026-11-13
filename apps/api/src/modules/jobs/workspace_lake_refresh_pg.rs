@@ -2,8 +2,9 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::workspace_lake_refresh::{
+use super::workspace_lake_refresh_port::{
     EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob, WorkspaceLakeRefreshRepository,
+    WorkspaceLockGuard, WorkspaceLockManager,
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -202,9 +203,7 @@ pub struct PostgresWorkspaceLockGuard {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::workspace_lake_refresh::WorkspaceLockGuard
-    for PostgresWorkspaceLockGuard
-{
+impl WorkspaceLockGuard for PostgresWorkspaceLockGuard {
     async fn release(self: Box<Self>) -> Result<(), String> {
         self.transaction.rollback().await.map_err(|e| e.to_string())
     }
@@ -222,16 +221,11 @@ impl PostgresWorkspaceLockManager {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::workspace_lake_refresh::WorkspaceLockManager
-    for PostgresWorkspaceLockManager
-{
+impl WorkspaceLockManager for PostgresWorkspaceLockManager {
     async fn acquire_workspace_lock(
         &self,
         workspace_id: Uuid,
-    ) -> Result<
-        Box<dyn crate::application::ports::workspace_lake_refresh::WorkspaceLockGuard>,
-        String,
-    > {
+    ) -> Result<Box<dyn WorkspaceLockGuard>, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(workspace_id.to_string())

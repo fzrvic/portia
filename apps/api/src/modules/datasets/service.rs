@@ -1,16 +1,15 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::{
-    application::ports::{
-        dataset::{
-            DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRepository,
-            DatasetWorkflowLauncher,
-        },
-        lake::LakeRepository,
-        task_dispatch::WorkflowDispatchOutboxRepository,
-    },
-    domain::datasets::{validate_name, Dataset},
+use super::{
+    model::{validate_name, Dataset, DatasetReconciliationJob as DatasetReconciliationJobRecord},
+    repository::{DatasetJobRepository, DatasetRepository, DatasetWorkflowLauncher},
+};
+use crate::modules::lake::LakeRepository;
+use crate::shared::temporal::{
+    commands::DatasetReconciliationCommand,
+    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
+    task_identity::DurableTaskKind,
 };
 
 #[derive(Clone)]
@@ -304,7 +303,7 @@ impl DatasetApplicationService {
         workflow_id: String,
     ) -> Result<(), String> {
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::domain::tasks::DatasetReconciliationCommand::new(
+            let command = DatasetReconciliationCommand::new(
                 job_id,
                 workspace_id,
                 dataset_id,
@@ -314,8 +313,8 @@ impl DatasetApplicationService {
                 table_ids,
             )?;
             let dispatch_envelope =
-                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::DatasetReconciliation,
+                WorkflowDispatchEnvelope::from_command(
+                    DurableTaskKind::DatasetReconciliation,
                     job_id,
                     workspace_id,
                     workflow_id,
@@ -338,19 +337,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use uuid::Uuid;
 
-    use super::DatasetApplicationService;
-    use crate::{
-        application::ports::{
-            dataset::{
-                DatasetJobRepository, DatasetReconciliationJobRecord, DatasetRepository,
-            },
-            lake::LakeRepository,
-        },
-        domain::{
-            datasets::{Dataset, DatasetName},
-            lake::{LakeProducer, LakeTable},
-        },
+    use super::super::model::{
+        Dataset, DatasetName, DatasetReconciliationJob as DatasetReconciliationJobRecord,
     };
+    use super::super::repository::{DatasetJobRepository, DatasetRepository};
+    use super::DatasetApplicationService;
+    use crate::modules::lake::{LakeProducer, LakeRepository, LakeTable};
 
     #[derive(Default)]
     struct MockDatasetRepository {
@@ -706,7 +698,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl crate::application::ports::dataset::DatasetWorkflowLauncher for MockDatasetLauncher {
+    impl super::super::repository::DatasetWorkflowLauncher for MockDatasetLauncher {
         async fn start_reconciliation(
             &self,
             workspace_id: Uuid,

@@ -1,5 +1,5 @@
-use crate::domain::environments::ProviderType;
-use crate::domain::lake::DatasetTableMembership;
+use crate::modules::environments::ProviderType;
+use crate::modules::lake::DatasetTableMembership;
 use duckdb::Connection;
 use std::collections::BTreeSet;
 use std::fs;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::lake::{quote, sql_name, EnvironmentDatabase, LakeCatalog};
-use crate::infrastructure::storage::raw::ROOT;
+use crate::shared::storage::local_raw::ROOT;
 
 pub trait EnvironmentReconcilerDriver: Send + Sync {
     fn provision_empty(&self, db_path: &Path) -> Result<(), String>;

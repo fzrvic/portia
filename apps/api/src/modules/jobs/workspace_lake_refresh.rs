@@ -4,25 +4,23 @@ use std::{
     time::Instant,
 };
 
-use crate::application::ports::{
-    dataset::DatasetRepository,
-    environment::EnvironmentRepository,
-    lake::LakeRepository,
-    lake_change_outbox::LakeChangeOutboxRepository,
-    observability::TelemetryRecorder,
-    task::TaskContext,
-    workspace_lake_refresh::{
+use super::{
+    lake_change_outbox_port::LakeChangeOutboxRepository,
+    lake_refresh_scope::LakeRefreshScope,
+    workspace_lake_refresh_port::{
         EnvironmentSwapReceipt, LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository,
         WorkspaceLockManager,
     },
 };
-
-pub use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshInput;
-use crate::domain::{
-    lake::DatasetTableMembership,
-    lake_refresh_scope::LakeRefreshScope,
+use crate::modules::{
+    datasets::DatasetRepository,
+    environments::EnvironmentRepository,
+    lake::{DatasetTableMembership, LakeRepository},
 };
-pub use crate::domain::tasks::WorkspaceLakeRefreshCommand;
+use crate::shared::{observability::TelemetryRecorder, temporal::TaskContext};
+
+pub use super::workspace_lake_refresh_port::WorkspaceLakeRefreshInput;
+pub use crate::shared::temporal::commands::WorkspaceLakeRefreshCommand;
 
 impl From<WorkspaceLakeRefreshCommand> for WorkspaceLakeRefreshInput {
     fn from(cmd: WorkspaceLakeRefreshCommand) -> Self {
@@ -218,17 +216,19 @@ impl WorkspaceLakeRefreshService {
 mod tests {
     use super::*;
     use uuid::Uuid;
-    use crate::application::ports::{
-        dataset::MockDatasetRepository,
-        environment::MockEnvironmentRepository,
-        lake::MockLakeRepository,
-        lake_change_outbox::MockLakeChangeOutboxRepository,
-        task::UncancellableTask,
-        workspace_lake_refresh::{
+    use super::super::{
+        lake_change_outbox_port::MockLakeChangeOutboxRepository,
+        workspace_lake_refresh_port::{
             MockLakeEnvironmentReconciler, MockWorkspaceLakeRefreshRepository,
             MockWorkspaceLockManager,
         },
     };
+    use crate::modules::{
+        datasets::repository::MockDatasetRepository,
+        environments::repository::MockEnvironmentRepository,
+        lake::repository::MockLakeRepository,
+    };
+    use crate::shared::temporal::UncancellableTask;
 
     struct NoOpTelemetry;
     impl TelemetryRecorder for NoOpTelemetry {

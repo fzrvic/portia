@@ -143,7 +143,7 @@ impl LakeIngestionCommand {
     }
 }
 
-use crate::domain::lake_refresh_scope::LakeRefreshScope;
+use crate::modules::jobs::LakeRefreshScope;
 
 /// Command to refresh workspace Lake tables across attached environments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

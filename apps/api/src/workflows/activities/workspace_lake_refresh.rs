@@ -4,7 +4,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 
 use super::{activity_error, JobActivities};
 use crate::{
-    application::workspace_lake_refresh::{WorkspaceLakeRefreshCommand, WorkspaceLakeRefreshInput},
+    modules::jobs::{WorkspaceLakeRefreshCommand, WorkspaceLakeRefreshInput},
     workflows::activities::task_context::TemporalTaskContext,
 };
 

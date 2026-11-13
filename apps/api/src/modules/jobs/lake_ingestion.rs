@@ -2,16 +2,18 @@ use std::{collections::HashMap, sync::Arc};
 
 use uuid::Uuid;
 
-use crate::application::ports::{
-    lake::{LakeCatalogManager, LakeJobRepository, LakeRepository},
-    lake_change_outbox::LakeChangeOutboxRepository,
-    raw::{RawRepository, RawStorageManager},
-    task::TaskContext,
+use super::lake_change_outbox_port::LakeChangeOutboxRepository;
+use crate::modules::{
+    lake::{
+        LakeCatalogManager, LakeChangeEvent, LakeChangeType, LakeJobRepository, LakeProducerType,
+        LakeRepository, LakeTableName,
+    },
+    raw_assets::{RawRepository, RawStorageManager},
 };
-use crate::application::workload_limiter::LimitedWorkloadService;
-use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeTableName};
+use crate::shared::temporal::TaskContext;
+use crate::shared::workload::LimitedWorkloadService;
 
-pub use crate::domain::tasks::LakeIngestionCommand;
+pub use crate::shared::temporal::commands::LakeIngestionCommand;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LakeIngestionResult {
@@ -342,12 +344,15 @@ impl LakeIngestionService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::ports::{
-        lake::{LakeImportJobRecord, MockLakeCatalogManager, MockLakeJobRepository, MockLakeRepository},
-        raw::{MockRawRepository, MockRawStorageManager},
-        task::TaskContext,
-        workload_limiter::{WorkloadClass, WorkloadLimiter, WorkloadPermit},
+    use crate::modules::{
+        lake::{
+            model::LakeImportJob as LakeImportJobRecord,
+            repository::{MockLakeCatalogManager, MockLakeJobRepository, MockLakeRepository},
+        },
+        raw_assets::repository::{MockRawRepository, MockRawStorageManager},
     };
+    use crate::shared::temporal::TaskContext;
+    use crate::shared::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
     use chrono::Utc;
 
     struct TestPermit;

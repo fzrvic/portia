@@ -12,11 +12,8 @@ use std::{
 use chrono::{DateTime, Duration, Utc};
 use tracing::{info, warn};
 
-use crate::application::ports::{
-    dbt::{DbtMaterializationRepository, DbtProjectRepository},
-    dbt_project_store::DbtProjectStore,
-    object_store::ObjectStore,
-};
+use super::repository::{DbtMaterializationRepository, DbtProjectRepository, DbtProjectStore};
+use crate::shared::storage::ObjectStore;
 
 pub const DBT_RETENTION_DAYS: i64 = 7;
 const DEFAULT_RETENTION_INTERVAL_SECONDS: u64 = 60 * 60 * 24;
@@ -174,17 +171,17 @@ impl DbtRetentionService {
             cutoff = %cutoff,
             "dbt retention cleanup pass completed"
         );
-        crate::infrastructure::observability::METRICS.retention(
+        crate::shared::observability::METRICS.retention(
             "artifact",
             "purged",
             summary.artifacts_purged as u64,
         );
-        crate::infrastructure::observability::METRICS.retention(
+        crate::shared::observability::METRICS.retention(
             "revision",
             "purged",
             summary.revisions_purged as u64,
         );
-        crate::infrastructure::observability::METRICS.retention(
+        crate::shared::observability::METRICS.retention(
             "all",
             "failed",
             summary.failures as u64,
@@ -206,14 +203,14 @@ mod tests {
         artifact_prefix, retention_interval_from, DbtRetentionPolicy, DbtRetentionService,
         DBT_RETENTION_DAYS,
     };
-    use crate::application::ports::{
-        dbt::{
-            DbtMaterializationRepository, DbtMaterializationRun, DbtProject, DbtProjectRepository,
-            DbtProjectRevision, DbtRepositoryError,
-        },
-        dbt_project_store::DbtProjectStore,
-        object_store::ObjectStore,
+    use super::super::model::{
+        DbtMaterializationRun, DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject,
+        DbtProjectRevision, MaterializationStatus, RevisionStatus,
     };
+    use super::super::repository::{
+        DbtMaterializationRepository, DbtProjectRepository, DbtProjectStore, DbtRepositoryError,
+    };
+    use crate::shared::storage::ObjectStore;
 
     #[derive(Default)]
     struct FakeObjectStore {
@@ -342,7 +339,7 @@ mod tests {
                 Uuid::new_v4(),
                 Uuid::new_v4(),
                 "test-workflow",
-                crate::domain::dbt::MaterializationStatus::Completed,
+                MaterializationStatus::Completed,
                 None,
                 None,
                 None,
@@ -424,14 +421,14 @@ mod tests {
             _path: &str,
             _lake_table_name: &str,
             _test_definitions: &serde_json::Value,
-        ) -> Result<crate::application::ports::dbt::DbtModel, DbtRepositoryError> {
+        ) -> Result<DbtModel, DbtRepositoryError> {
             unimplemented!()
         }
         async fn list_models(
             &self,
             _workspace_id: Uuid,
             _project_id: Uuid,
-        ) -> Result<Vec<crate::application::ports::dbt::DbtModel>, DbtRepositoryError> {
+        ) -> Result<Vec<DbtModel>, DbtRepositoryError> {
             Ok(vec![])
         }
         async fn find_model(
@@ -439,7 +436,7 @@ mod tests {
             _workspace_id: Uuid,
             _project_id: Uuid,
             _model_id: Uuid,
-        ) -> Result<Option<crate::application::ports::dbt::DbtModel>, DbtRepositoryError> {
+        ) -> Result<Option<DbtModel>, DbtRepositoryError> {
             Ok(None)
         }
         async fn delete_model(
@@ -480,7 +477,7 @@ mod tests {
             _path: &str,
             _lake_table_name: &str,
             _test_definitions: &serde_json::Value,
-        ) -> Result<Option<crate::application::ports::dbt::DbtModel>, DbtRepositoryError> {
+        ) -> Result<Option<DbtModel>, DbtRepositoryError> {
             Ok(None)
         }
         async fn create_draft_revision(
@@ -510,9 +507,9 @@ mod tests {
             _workspace_id: Uuid,
             _project_id: Uuid,
             _draft_revision_id: Uuid,
-            _mutation: crate::domain::dbt::DbtModelMutation,
-        ) -> Result<crate::domain::dbt::DbtModelMutationResult, DbtRepositoryError> {
-            Ok(crate::domain::dbt::DbtModelMutationResult::Deleted(true))
+            _mutation: DbtModelMutation,
+        ) -> Result<DbtModelMutationResult, DbtRepositoryError> {
+            Ok(DbtModelMutationResult::Deleted(true))
         }
         async fn discard_draft_revision(
             &self,
@@ -530,7 +527,7 @@ mod tests {
                 Uuid::new_v4(),
                 1,
                 "dbt/projects/rev/1",
-                crate::domain::dbt::RevisionStatus::Published,
+                RevisionStatus::Published,
                 Utc::now(),
                 Some(Utc::now()),
                 None,

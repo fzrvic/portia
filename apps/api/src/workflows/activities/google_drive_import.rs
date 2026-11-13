@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
 use crate::{
-    application::raw_import::google_drive::GoogleDriveRawImportCommand,
+    modules::jobs::GoogleDriveRawImportCommand,
     workflows::google_drive_import::GoogleDriveImportOutput,
 };
 

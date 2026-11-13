@@ -2,9 +2,10 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{
-    application::ports::task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
-    domain::tasks::{DispatchStatus, DurableTaskKind},
+use crate::shared::temporal::{
+    status::DispatchStatus,
+    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
+    task_identity::DurableTaskKind,
 };
 
 #[derive(Debug, Clone, FromRow)]

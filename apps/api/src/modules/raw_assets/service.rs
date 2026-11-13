@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::application::ports::lake::LakeRepository;
+use crate::modules::lake::LakeRepository;
 
 use super::model::{safe_file_name, RawAsset, RawFile};
 use super::repository::{RawRepository, RawStorageManager};
@@ -101,7 +101,7 @@ impl RawAssetApplicationService {
         description: Option<String>,
         original_path: String,
     ) -> Result<RawAsset, String> {
-        let valid_name = crate::domain::datasets::validate_name(&name)?;
+        let valid_name = crate::modules::datasets::model::validate_name(&name)?;
         let file_name = std::path::Path::new(&original_path)
             .file_name()
             .and_then(|f| f.to_str())
@@ -234,7 +234,7 @@ mod tests {
     use super::super::model::{ImportProvider, RawAsset, RawAssetFormat, RawAssetName, RawFile};
     use super::super::repository::{RawRepository, RawStorageManager};
     use super::RawAssetApplicationService;
-    use crate::application::ports::lake::MockLakeRepository;
+    use crate::modules::lake::repository::MockLakeRepository;
 
     #[derive(Default)]
     struct MockRawRepository {

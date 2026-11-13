@@ -1,10 +1,11 @@
 use uuid::Uuid;
 
 use super::{lake::EnvironmentDatabase, reconciliation};
-use crate::application::ports::workspace_lake_refresh::{
-    EnvironmentSwapReceipt, LakeEnvironmentReconciler,
+use crate::modules::{
+    environments::ProviderType,
+    jobs::workspace_lake_refresh_port::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},
+    lake::DatasetTableMembership,
 };
-use crate::domain::{environments::ProviderType, lake::DatasetTableMembership};
 
 #[derive(Debug, Default, Clone)]
 pub struct DuckDbEnvironmentDatabaseReconciler;

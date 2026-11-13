@@ -3,8 +3,9 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::modules::query_execution::repository::QueryExecutionRow;
-use crate::application::ports::{
-    environment::DataEnvironmentRecord as DataEnvironment, query_execution::QueryExecutionRecord,
+use crate::modules::{
+    environments::DataEnvironment,
+    query_execution::QueryExecution as QueryExecutionRecord,
 };
 
 pub type QueryExecution = QueryExecutionRecord;

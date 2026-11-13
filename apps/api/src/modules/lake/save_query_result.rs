@@ -2,17 +2,15 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::application::ports::{
-    environment::EnvironmentRepository,
-    lake::{LakeCatalogManager, LakeRepository},
-    lake_change_outbox::LakeChangeOutboxRepository,
-    query_execution::QueryExecutionRepository,
-    raw::{RawRepository, RawStorageManager},
+use super::model::{
+    LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable, LakeTableName,
 };
-use crate::domain::{
-    lake::{LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable, LakeTableName},
-    query_execution::{ExecutionStatus, QueryPurpose},
-    raw_assets::RawFile,
+use super::repository::{LakeCatalogManager, LakeRepository};
+use crate::modules::{
+    environments::EnvironmentRepository,
+    jobs::LakeChangeOutboxRepository,
+    query_execution::{ExecutionStatus, QueryExecutionRepository, QueryPurpose},
+    raw_assets::{safe_file_name, RawFile, RawRepository, RawStorageManager},
 };
 
 #[derive(Clone)]
@@ -100,7 +98,7 @@ impl SaveQueryResultToLake {
         let asset_id = Uuid::new_v4();
         let file_id = Uuid::new_v4();
         let parquet_filename = format!("{table_name}.parquet");
-        crate::domain::raw_assets::safe_file_name(&parquet_filename)?;
+        safe_file_name(&parquet_filename)?;
         let parquet_path = self
             .raw_storage
             .asset_dir(asset_id)
@@ -242,16 +240,21 @@ impl SaveQueryResultToLake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::ports::{
-        environment::MockEnvironmentRepository,
-        lake::{MockLakeCatalogManager, MockLakeRepository},
-        query_execution::{MockQueryExecutionRepository, QueryExecution},
-        raw::{MockRawRepository, MockRawStorageManager},
+    use super::super::model::{ImportedLakeTable, LakeTableStatus};
+    use super::super::repository::{MockLakeCatalogManager, MockLakeRepository};
+    use crate::modules::{
+        environments::{
+            repository::MockEnvironmentRepository, DataEnvironment, ProviderType,
+        },
+        query_execution::{
+            repository::MockQueryExecutionRepository, QueryExecution,
+        },
+        raw_assets::{
+            repository::{MockRawRepository, MockRawStorageManager},
+            ImportProvider, RawAsset, RawAssetFormat, RawAssetName,
+        },
     };
-    use crate::domain::{
-        environments::{DataEnvironment, ProviderType},
-        lake::{ImportedLakeTable, LakeTableStatus},
-    };
+    use crate::shared::schema::RelationSchema;
     use chrono::Utc;
 
     #[tokio::test]
@@ -386,8 +389,7 @@ mod tests {
             .expect_create_lake_table()
             .returning(move |ws, name, src, _rf, origin, row_count, schema| {
                 let tname = LakeTableName::new(name).unwrap();
-                let rschema =
-                    crate::domain::data_schema::RelationSchema::from_lake_schema(name, row_count, &schema).unwrap();
+                let rschema = RelationSchema::from_lake_schema(name, row_count, &schema).unwrap();
                 let _ = src;
                 Box::pin(async move {
                     Ok(LakeTable::new(
@@ -407,7 +409,7 @@ mod tests {
         raw_repo
             .expect_create_raw_asset()
             .returning(|id, ws, name, desc, st, op, meta, files| {
-                let asset_name = crate::domain::raw_assets::RawAssetName::new(&name).unwrap();
+                let asset_name = RawAssetName::new(&name).unwrap();
                 let rfiles = files
                     .into_iter()
                     .map(|(p, _, s)| {
@@ -416,14 +418,14 @@ mod tests {
                     .collect();
                 let _ = (desc, st, meta);
                 Box::pin(async move {
-                    crate::domain::raw_assets::RawAsset::new(
+                    RawAsset::new(
                         id,
                         ws,
                         asset_name,
                         &op,
                         0,
-                        crate::domain::raw_assets::RawAssetFormat::Parquet,
-                        crate::domain::raw_assets::ImportProvider::DirectUpload { file_name: name },
+                        RawAssetFormat::Parquet,
+                        ImportProvider::DirectUpload { file_name: name },
                         rfiles,
                         Utc::now(),
                     )

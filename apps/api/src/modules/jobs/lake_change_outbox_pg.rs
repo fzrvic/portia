@@ -2,10 +2,8 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::application::ports::lake_change_outbox::{
-    LakeChangeOutboxEvent, LakeChangeOutboxRepository,
-};
-use crate::domain::lake::LakeChangeEvent;
+use super::lake_change_outbox_port::{LakeChangeOutboxEvent, LakeChangeOutboxRepository};
+use crate::modules::lake::LakeChangeEvent;
 
 #[derive(Debug, Clone, FromRow)]
 struct LakeChangeOutboxRow {
@@ -149,7 +147,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{LakeChangeOutboxEvent, LakeChangeOutboxRow, PostgresLakeChangeOutboxRepository};
-    use crate::domain::lake::{
+    use crate::modules::lake::{
         LakeChangeEvent as DomainLakeChangeEvent, LakeChangeType, LakeProducerType,
     };
 

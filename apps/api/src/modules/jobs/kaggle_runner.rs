@@ -3,17 +3,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::application::{
-    ports::{
-        import_progress::ImportProgress,
-        raw::{RawRepository, RawStorageManager},
-        raw_job::{KaggleImporter, RawJobRepository},
-        task::TaskContext,
-    },
-    workload_limiter::LimitedWorkloadService,
+use super::progress::ImportProgress;
+use crate::modules::raw_assets::{
+    KaggleImporter, RawJobRepository, RawRepository, RawStorageManager,
 };
+use crate::shared::temporal::TaskContext;
+use crate::shared::workload::LimitedWorkloadService;
 
-pub use crate::domain::tasks::KaggleRawImportCommand;
+pub use crate::shared::temporal::commands::KaggleRawImportCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KaggleRawImportResult {
@@ -287,14 +284,15 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::application::{
-        ports::{
-            raw::{MockRawRepository, MockRawStorageManager},
-            raw_job::{DatasetImportJobRecord, MockKaggleImporter, MockRawJobRepository},
-            task::{TaskContext, UncancellableTask},
-            workload_limiter::{WorkloadClass, WorkloadLimiter, WorkloadPermit},
+    use crate::modules::raw_assets::{
+        model::KaggleImportJob as DatasetImportJobRecord,
+        repository::{
+            MockKaggleImporter, MockRawJobRepository, MockRawRepository, MockRawStorageManager,
         },
-        workload_limiter::LimitedWorkloadService,
+    };
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
+    use crate::shared::workload::{
+        LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
     };
 
     use super::KaggleRawImportService;

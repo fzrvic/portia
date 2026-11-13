@@ -1,10 +1,13 @@
 use uuid::Uuid;
 
 use crate::{
-    application::ports::workspace::{WorkspaceFilesRecord, WorkspaceStorageCleaner},
-    infrastructure::{
-        duckdb::lake,
-        storage::{object_storage, raw},
+    modules::workspaces::{
+        model::WorkspaceDeletionInventory as WorkspaceFilesRecord,
+        repository::WorkspaceStorageCleaner,
+    },
+    shared::{
+        sql_engine::lake,
+        storage::{local_raw as raw, object_storage},
     },
 };
 

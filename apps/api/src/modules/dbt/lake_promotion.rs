@@ -2,15 +2,18 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::application::ports::{
-    dbt::{DbtMaterializationRepository, DbtProjectRepository},
-    dbt_runner::DbtRunResult,
-    lake::{LakeCatalogManager, LakeRepository},
-    lake_change_outbox::LakeChangeOutboxRepository,
-    object_store::ObjectStore,
-    observability::TelemetryRecorder,
+use super::{
+    model::MaterializationStatus,
+    repository::{runner::DbtRunResult, DbtMaterializationRepository, DbtProjectRepository},
 };
-use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeTableName};
+use crate::modules::{
+    jobs::LakeChangeOutboxRepository,
+    lake::{
+        LakeCatalogManager, LakeChangeEvent, LakeChangeType, LakeProducerType, LakeRepository,
+        LakeTableName,
+    },
+};
+use crate::shared::{observability::TelemetryRecorder, storage::ObjectStore};
 
 #[derive(Clone)]
 pub struct DbtLakePromotionService {
@@ -65,7 +68,7 @@ impl DbtLakePromotionService {
             .await
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "dbt materialization run not found".to_string())?;
-        if run.status == crate::domain::dbt::MaterializationStatus::Cancelled {
+        if run.status == MaterializationStatus::Cancelled {
             return Err("dbt materialization cancelled".to_string());
         }
         let model = self

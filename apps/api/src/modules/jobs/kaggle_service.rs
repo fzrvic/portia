@@ -14,16 +14,16 @@ use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use crate::application::ports::{
-    import_progress::ImportProgress,
-    raw::{
-        KaggleFileRecord as KaggleFile, KaggleSearchResultRecord as KaggleSearchResult,
-        RawRepository,
-    },
-    raw_job::DatasetImportJobRecord as DatasetImportJob,
+use super::progress::ImportProgress;
+use crate::modules::raw_assets::{
+    KaggleImportJob as DatasetImportJob, KaggleRemoteFile as KaggleFile, KaggleSearchResult,
+    RawRepository,
 };
+use crate::shared::temporal::WorkflowDispatchOutboxRepository;
 
-pub use crate::application::ports::raw::{KaggleFileRecord, KaggleSearchResultRecord};
+pub use crate::modules::raw_assets::{
+    KaggleRemoteFile as KaggleFileRecord, KaggleSearchResult as KaggleSearchResultRecord,
+};
 
 const SEARCH_LIMIT: usize = 10;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
@@ -34,11 +34,7 @@ pub struct KaggleImportManager {
     raw_repo: Arc<dyn RawRepository>,
     client: Option<KaggleClient>,
     max_bytes: u64,
-    workflow_outbox: Option<
-        std::sync::Arc<
-            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
-        >,
-    >,
+    workflow_outbox: Option<std::sync::Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 #[derive(Clone)]
@@ -67,9 +63,7 @@ impl KaggleImportManager {
 
     pub fn with_workflow_outbox(
         mut self,
-        outbox: std::sync::Arc<
-            dyn crate::application::ports::task_dispatch::WorkflowDispatchOutboxRepository,
-        >,
+        outbox: std::sync::Arc<dyn WorkflowDispatchOutboxRepository>,
     ) -> Self {
         self.workflow_outbox = Some(outbox);
         self
@@ -98,8 +92,8 @@ impl KaggleImportManager {
 
         let metadata = source_metadata(&asset, &source_key);
         let raw_job_repo =
-            crate::infrastructure::postgres::PostgresRawJobRepository::new(self.pool.clone());
-        use crate::application::ports::raw_job::RawJobRepository;
+            crate::modules::raw_assets::PostgresRawJobRepository::new(self.pool.clone());
+        use crate::modules::raw_assets::RawJobRepository;
         let job = raw_job_repo
             .create_kaggle_import_job(
                 Uuid::new_v4(),
@@ -115,7 +109,7 @@ impl KaggleImportManager {
             .map_err(|error| error.to_string())?;
 
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::domain::tasks::KaggleRawImportCommand::new(
+            let command = crate::shared::temporal::commands::KaggleRawImportCommand::new(
                 job.id,
                 workspace_id,
                 &job.dataset_ref,
@@ -125,11 +119,11 @@ impl KaggleImportManager {
                 job.source_metadata.clone(),
                 job.max_bytes as u64,
             )?;
-            let workflow_id = crate::application::durable_tasks::DurableTaskKind::KaggleRawImport
+            let workflow_id = crate::shared::temporal::task_identity::DurableTaskKind::KaggleRawImport
                 .format_workflow_id(job.id);
             let dispatch_envelope =
-                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::KaggleRawImport,
+                crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::shared::temporal::task_identity::DurableTaskKind::KaggleRawImport,
                     job.id,
                     workspace_id,
                     workflow_id,
@@ -150,8 +144,8 @@ impl KaggleImportManager {
         job_id: Uuid,
     ) -> Result<Option<DatasetImportJob>, String> {
         let raw_job_repo =
-            crate::infrastructure::postgres::PostgresRawJobRepository::new(self.pool.clone());
-        use crate::application::ports::raw_job::RawJobRepository;
+            crate::modules::raw_assets::PostgresRawJobRepository::new(self.pool.clone());
+        use crate::modules::raw_assets::RawJobRepository;
         raw_job_repo
             .get_kaggle_import_job(workspace_id, job_id)
             .await
@@ -159,8 +153,8 @@ impl KaggleImportManager {
 
     pub async fn fail(&self, job_id: Uuid, error: &str) -> Result<(), String> {
         let raw_job_repo =
-            crate::infrastructure::postgres::PostgresRawJobRepository::new(self.pool.clone());
-        use crate::application::ports::raw_job::RawJobRepository;
+            crate::modules::raw_assets::PostgresRawJobRepository::new(self.pool.clone());
+        use crate::modules::raw_assets::RawJobRepository;
         raw_job_repo.fail_kaggle_import_job(job_id, error).await
     }
 
@@ -555,7 +549,7 @@ impl KaggleDownloadProvider {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::raw_job::KaggleImporter for KaggleDownloadProvider {
+impl crate::modules::raw_assets::KaggleImporter for KaggleDownloadProvider {
     async fn download(
         &self,
         dataset_ref: &str,
@@ -577,7 +571,7 @@ mod tests {
         importable_files, is_importable_name, is_zip_download, source_key, validate_dataset_ref,
         KaggleImportManager,
     };
-    use crate::application::ports::raw::MockRawRepository;
+    use crate::modules::raw_assets::repository::MockRawRepository;
     use serde_json::json;
     use sqlx::postgres::PgPoolOptions;
     use std::io::Write;

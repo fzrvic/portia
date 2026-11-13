@@ -1,8 +1,7 @@
 use uuid::Uuid;
 
 use crate::{
-    application::ports::environment::EnvironmentDatabaseProvisioner,
-    domain::environments::ProviderType,
+    modules::environments::{EnvironmentDatabaseProvisioner, ProviderType},
 };
 
 #[derive(Debug, Default, Clone, Copy)]

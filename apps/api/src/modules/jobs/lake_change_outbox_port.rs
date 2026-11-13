@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::domain::lake::LakeChangeEvent;
+use crate::modules::lake::LakeChangeEvent;
 
 #[derive(Debug, Clone)]
 pub struct LakeChangeOutboxEvent {

@@ -78,7 +78,7 @@ pub trait QueryEngineExecutor: Send + Sync {
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<Box<dyn crate::application::ports::task::TaskCancellation>>,
+        cancellation: Option<Box<dyn crate::shared::temporal::TaskCancellation>>,
     ) -> Result<QueryOutput, QueryEngineError>;
 }
 

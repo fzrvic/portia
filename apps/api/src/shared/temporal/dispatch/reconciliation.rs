@@ -1,12 +1,11 @@
 use std::sync::Arc;
 use tracing::{info, warn};
 
-use crate::application::{
-    durable_tasks::DurableTaskId,
-    ports::{
-        task_projection::{TaskProjectionRepository, TaskProjectionStatus},
-        workflow_execution::{WorkflowExecutionStatus, WorkflowStatusDescriber},
-    },
+use crate::shared::temporal::{
+    status::TaskProjectionStatus,
+    task_identity::DurableTaskId,
+    task_projection::TaskProjectionRepository,
+    workflow_execution::{WorkflowExecutionStatus, WorkflowStatusDescriber},
 };
 
 #[derive(Clone)]
@@ -105,12 +104,11 @@ mod tests {
     use chrono::Utc;
     use uuid::Uuid;
 
-    use crate::application::{
-        durable_tasks::DurableTaskKind,
-        ports::{
-            task_projection::{MockTaskProjectionRepository, TaskProjection, TaskProjectionRecord},
-            workflow_execution::{MockWorkflowStatusDescriber, WorkflowExecutionDesc},
-        },
+    use crate::shared::temporal::{
+        projection::{TaskProjection, TaskProjectionRecord},
+        task_identity::DurableTaskKind,
+        task_projection::MockTaskProjectionRepository,
+        workflow_execution::{MockWorkflowStatusDescriber, WorkflowExecutionDesc},
     };
 
     fn make_projection(

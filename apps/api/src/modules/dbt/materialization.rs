@@ -3,17 +3,16 @@ use std::sync::Arc;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use crate::application::{
-    dbt_lake_promotion::DbtLakePromotionService,
-    ports::{
-        dbt::{DbtMaterializationRepository, DbtProjectRepository},
-        task::TaskContext,
-    },
+use super::{
+    lake_promotion::DbtLakePromotionService,
+    model::MaterializationStatus,
+    repository::{DbtMaterializationRepository, DbtProjectRepository},
 };
+use crate::shared::temporal::TaskContext;
 
-pub use crate::domain::tasks::DbtMaterializationCommand;
+pub use crate::shared::temporal::commands::DbtMaterializationCommand;
 
-pub use crate::application::ports::dbt_runner::{DbtRunRequest, DbtRunResult};
+pub use super::repository::runner::{DbtRunRequest, DbtRunResult};
 
 #[async_trait::async_trait]
 pub trait DbtLakePromoter: Send + Sync {
@@ -66,7 +65,7 @@ impl DbtMaterializationService {
                     .await
                     .map_err(|error| error.to_string())?
                     .ok_or_else(|| "dbt materialization run not found".to_string())?;
-                if existing.status == crate::domain::dbt::MaterializationStatus::Completed {
+                if existing.status == MaterializationStatus::Completed {
                     return Err("dbt materialization already completed".to_string());
                 }
                 return Err(format!(
@@ -104,7 +103,7 @@ impl DbtMaterializationService {
     ) -> Result<DbtRunRequest, String> {
         let run_id = command.run_id;
         if let Ok(Some(existing)) = self.runs.find_by_id(run_id).await {
-            if existing.status == crate::domain::dbt::MaterializationStatus::Completed {
+            if existing.status == MaterializationStatus::Completed {
                 return Err("dbt materialization already completed".to_string());
             }
         }
@@ -140,7 +139,7 @@ impl DbtMaterializationService {
             .find_by_id(run_id)
             .await
             .map_err(|error| error.to_string())?
-            .is_some_and(|run| run.status != crate::domain::dbt::MaterializationStatus::Cancelled)
+            .is_some_and(|run| run.status != MaterializationStatus::Cancelled)
         {
             self.runs
                 .fail(run_id, error_message)
@@ -161,13 +160,9 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::application::ports::{
-        dbt::{
-            DbtMaterializationRun, DbtModel, MockDbtMaterializationRepository,
-            MockDbtProjectRepository,
-        },
-        task::{TaskContext, UncancellableTask},
-    };
+    use super::super::model::{DbtMaterializationRun, DbtModel, MaterializationStatus};
+    use super::super::repository::{MockDbtMaterializationRepository, MockDbtProjectRepository};
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
 
     use super::{DbtLakePromoter, DbtMaterializationService, DbtRunResult};
 
@@ -195,7 +190,7 @@ mod tests {
             Uuid::new_v4(),
             Uuid::new_v4(),
             "workflow",
-            crate::domain::dbt::MaterializationStatus::Queued,
+            MaterializationStatus::Queued,
             None,
             None,
             None,
@@ -270,7 +265,7 @@ mod tests {
 
         let mut completed_runs = MockDbtMaterializationRepository::new();
         let mut completed = run(run_id);
-        completed.status = crate::domain::dbt::MaterializationStatus::Completed;
+        completed.status = MaterializationStatus::Completed;
         completed_runs
             .expect_start()
             .returning(|_| Box::pin(async { Ok(None) }));
@@ -289,7 +284,7 @@ mod tests {
     async fn does_not_fail_a_cancelled_run() {
         let run_id = Uuid::new_v4();
         let mut cancelled = run(run_id);
-        cancelled.status = crate::domain::dbt::MaterializationStatus::Cancelled;
+        cancelled.status = MaterializationStatus::Cancelled;
         let mut runs = MockDbtMaterializationRepository::new();
         runs.expect_find_by_id().returning(move |_| {
             let cancelled = cancelled.clone();

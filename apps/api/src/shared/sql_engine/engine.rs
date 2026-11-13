@@ -1,7 +1,7 @@
 pub use super::duckdb::DuckDbDriver;
 pub use super::sqlite::SqliteDriver;
 
-use crate::domain::data_schema::RelationSchema;
+use crate::shared::schema::RelationSchema;
 use std::{sync::Arc, time::Instant};
 
 pub const MAX_RESULT_ROWS: usize = 1_000;
@@ -20,7 +20,7 @@ impl EngineInterrupt {
     }
 }
 
-use crate::domain::environments::ProviderType;
+use crate::modules::environments::ProviderType;
 
 pub trait SqlEngineDriver: Send + Sync {
     fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String>;
@@ -100,8 +100,8 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
         sql: String,
         register_interrupt: F,
     ) -> Result<
-        crate::application::ports::query_execution::QueryOutput,
-        crate::application::ports::query_execution::QueryEngineError,
+        crate::modules::query_execution::QueryOutput,
+        crate::modules::query_execution::QueryEngineError,
     >
     where
         D: Clone + 'static,
@@ -120,7 +120,7 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
 
         match result {
             Ok((columns, rows, truncated)) => {
-                Ok(crate::application::ports::query_execution::QueryOutput {
+                Ok(crate::modules::query_execution::QueryOutput {
                     row_count: rows.len(),
                     columns,
                     rows,
@@ -129,7 +129,7 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
                 })
             }
             Err(error) => Err(
-                crate::application::ports::query_execution::QueryEngineError::new(
+                crate::modules::query_execution::QueryEngineError::new(
                     error,
                     execution_time_ms,
                 ),
@@ -185,24 +185,22 @@ impl DuckDbEnvironmentSchemaInspector {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::environment::EnvironmentSchemaInspector
+impl crate::modules::environments::EnvironmentSchemaInspector
     for DuckDbEnvironmentSchemaInspector
 {
     async fn inspect_schema(
         &self,
         provider_type: ProviderType,
         db_path: String,
-    ) -> Result<Vec<crate::application::ports::environment::TableSchemaRecord>, String> {
+    ) -> Result<Vec<crate::modules::environments::TableSchema>, String> {
         let engine = SqlEngine::for_provider(provider_type);
         let tables = engine.inspect_schema(db_path).await?;
         Ok(tables
             .into_iter()
-            .map(
-                |t| crate::application::ports::environment::TableSchemaRecord {
-                    name: t.name,
-                    columns: t.columns,
-                },
-            )
+            .map(|t| crate::modules::environments::TableSchema {
+                name: t.name,
+                columns: t.columns,
+            })
             .collect())
     }
 }
@@ -217,16 +215,16 @@ impl DuckDbSqlEngine {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
+impl crate::modules::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
     async fn execute_query(
         &self,
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<Box<dyn crate::application::ports::task::TaskCancellation>>,
+        cancellation: Option<Box<dyn crate::shared::temporal::TaskCancellation>>,
     ) -> Result<
-        crate::application::ports::query_execution::QueryOutput,
-        crate::application::ports::query_execution::QueryEngineError,
+        crate::modules::query_execution::QueryOutput,
+        crate::modules::query_execution::QueryEngineError,
     > {
         let interrupt = Arc::new(std::sync::Mutex::new(None::<EngineInterrupt>));
         let cancel_interrupt = interrupt.clone();
@@ -254,7 +252,7 @@ impl crate::application::ports::query_execution::QueryEngineExecutor for DuckDbS
                     .await
             }
             Err(err) => {
-                Err(crate::application::ports::query_execution::QueryEngineError::new(err, 0.0))
+                Err(crate::modules::query_execution::QueryEngineError::new(err, 0.0))
             }
         };
 
@@ -273,7 +271,7 @@ mod tests {
         driver_for, DuckDbDriver, EngineInterrupt, ProviderType, QueryRows, SqlEngine,
         SqlEngineDriver, SqliteDriver, MAX_RESULT_ROWS,
     };
-    use crate::domain::data_schema::RelationSchema;
+    use crate::shared::schema::RelationSchema;
 
     #[derive(Clone)]
     struct MockSqlDriver {

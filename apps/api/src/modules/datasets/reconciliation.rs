@@ -2,18 +2,15 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::application::{
-    ports::{
-        dataset::{DatasetJobRepository, DatasetRepository},
-        lake::LakeRepository,
-        lake_change_outbox::LakeChangeOutboxRepository,
-        task::TaskContext,
-    },
-    workload_limiter::LimitedWorkloadService,
+use super::repository::{DatasetJobRepository, DatasetRepository};
+use crate::modules::{
+    jobs::LakeChangeOutboxRepository,
+    lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeRepository},
 };
-use crate::domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducerType};
+use crate::shared::temporal::TaskContext;
+use crate::shared::workload::LimitedWorkloadService;
 
-pub use crate::domain::tasks::DatasetReconciliationCommand;
+pub use crate::shared::temporal::commands::DatasetReconciliationCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DatasetReconciliationResult {
@@ -247,18 +244,13 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::{
-        application::ports::{
-            dataset::{
-                DatasetReconciliationJobRecord, MockDatasetJobRepository,
-                MockDatasetRepository,
-            },
-            lake::MockLakeRepository,
-            task::{TaskContext, UncancellableTask},
-            workload_limiter::{WorkloadClass, WorkloadLimiter, WorkloadPermit},
-        },
-        domain::datasets::{Dataset, DatasetName},
+    use super::super::model::{
+        Dataset, DatasetName, DatasetReconciliationJob as DatasetReconciliationJobRecord,
     };
+    use super::super::repository::{MockDatasetJobRepository, MockDatasetRepository};
+    use crate::modules::lake::repository::MockLakeRepository;
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
+    use crate::shared::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
 
     use super::DatasetReconciliationService;
 

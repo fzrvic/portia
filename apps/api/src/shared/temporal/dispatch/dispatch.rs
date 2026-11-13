@@ -2,7 +2,7 @@ use std::sync::Arc;
 use chrono::{Duration, Utc};
 use tracing::{error, info, warn};
 
-use crate::application::ports::task_dispatch::{
+use crate::shared::temporal::task_dispatch::{
     WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository, WorkflowLaunchError,
     WorkflowLauncher,
 };
@@ -111,11 +111,10 @@ mod tests {
     use super::*;
     use uuid::Uuid;
 
-    use crate::application::{
-        durable_tasks::DurableTaskKind,
-        ports::task_dispatch::{
-            DispatchStatus, MockWorkflowDispatchOutboxRepository, MockWorkflowLauncher,
-        },
+    use crate::shared::temporal::{
+        status::DispatchStatus,
+        task_dispatch::{MockWorkflowDispatchOutboxRepository, MockWorkflowLauncher},
+        task_identity::DurableTaskKind,
     };
 
     fn make_envelope(attempt: i32) -> WorkflowDispatchEnvelope {

@@ -1,20 +1,27 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::{
-    application::ports::{
-        dataset::DatasetRepository,
-        environment::EnvironmentRepository,
-        lake::{
-            LakeCatalogManager, LakeImportJobRecord, LakeJobRepository, LakeRepository,
-            LakeWorkflowLauncher,
-        },
-        lake_change_outbox::LakeChangeOutboxRepository,
-        query_execution::QueryExecutionRepository,
-        raw::{RawRepository, RawStorageManager},
-        task_dispatch::WorkflowDispatchOutboxRepository,
+use super::{
+    model::{
+        LakeChangeEvent, LakeChangeType, LakeImportJob as LakeImportJobRecord, LakeProducer,
+        LakeProducerType, LakeTable,
     },
-    domain::lake::{LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable},
+    repository::{
+        LakeCatalogManager, LakeJobRepository, LakeRepository, LakeWorkflowLauncher,
+    },
+    save_query_result::SaveQueryResultToLake,
+};
+use crate::modules::{
+    datasets::DatasetRepository,
+    environments::EnvironmentRepository,
+    jobs::LakeChangeOutboxRepository,
+    query_execution::QueryExecutionRepository,
+    raw_assets::{RawRepository, RawStorageManager},
+};
+use crate::shared::temporal::{
+    commands::LakeIngestionCommand,
+    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
+    task_identity::DurableTaskKind,
 };
 
 #[derive(Clone)]
@@ -278,7 +285,7 @@ impl LakeApplicationService {
                 .get(&file.id)
                 .cloned()
                 .unwrap_or(default_name);
-            let valid = crate::domain::datasets::validate_name(&requested_name)?;
+            let valid = crate::modules::datasets::model::validate_name(&requested_name)?;
             table_names.insert(file.id, valid);
         }
 
@@ -296,15 +303,15 @@ impl LakeApplicationService {
             .await?;
 
         if let Some(outbox) = &self.workflow_dispatch_outbox {
-            let command = crate::domain::tasks::LakeIngestionCommand::new(
+            let command = LakeIngestionCommand::new(
                 job_id,
                 workspace_id,
                 raw_file_ids,
                 table_names,
             )?;
             let dispatch_envelope =
-                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::LakeIngestion,
+                WorkflowDispatchEnvelope::from_command(
+                    DurableTaskKind::LakeIngestion,
                     job_id,
                     workspace_id,
                     workflow_id,
@@ -350,7 +357,7 @@ impl LakeApplicationService {
             .environment_repo
             .as_ref()
             .ok_or_else(|| "Environment repository not configured".to_string())?;
-        let mut save_service = crate::application::save_query_result::SaveQueryResultToLake::new(
+        let mut save_service = SaveQueryResultToLake::new(
             self.lake_repo.clone(),
             raw_repo.clone(),
             catalog.clone(),
@@ -445,13 +452,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use uuid::Uuid;
 
+    use super::super::model::{ImportedLakeTable, LakeProducer, LakeTable, LakeTableName, LakeTableStatus};
+    use super::super::repository::{LakeCatalogManager, LakePromotionReceipt, LakeRepository};
     use super::LakeApplicationService;
     use crate::{
-        application::ports::{dataset::MockDatasetRepository, lake::LakeRepository},
-        domain::{
-            data_schema::RelationSchema,
-            lake::{LakeProducer, LakeTable, LakeTableName, LakeTableStatus},
-        },
+        modules::{datasets::repository::MockDatasetRepository, raw_assets::RawFile},
+        shared::schema::RelationSchema,
     };
 
     #[derive(Default)]
@@ -684,11 +690,11 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl crate::application::ports::lake::LakeCatalogManager for MockCatalogManager {
+    impl LakeCatalogManager for MockCatalogManager {
         async fn drop_table(
             &self,
             _workspace_id: Uuid,
-            table_name: &crate::domain::lake::LakeTableName,
+            table_name: &LakeTableName,
         ) -> Result<(), String> {
             self.dropped.lock().unwrap().push(table_name.to_string());
             Ok(())
@@ -707,11 +713,11 @@ mod tests {
         async fn import_parquet_file(
             &self,
             _workspace_id: Uuid,
-            _raw_file: &crate::domain::raw_assets::RawFile,
-            _table_name: &crate::domain::lake::LakeTableName,
-        ) -> Result<crate::domain::lake::ImportedLakeTable, String> {
-            crate::domain::lake::ImportedLakeTable::new(
-                crate::domain::lake::LakeTableName::new("query_table")?,
+            _raw_file: &RawFile,
+            _table_name: &LakeTableName,
+        ) -> Result<ImportedLakeTable, String> {
+            ImportedLakeTable::new(
+                LakeTableName::new("query_table")?,
                 10,
                 vec![],
                 None,
@@ -721,11 +727,11 @@ mod tests {
         async fn import_file(
             &self,
             _workspace_id: Uuid,
-            _raw_file: &crate::domain::raw_assets::RawFile,
-            _requested_table_name: &crate::domain::lake::LakeTableName,
-        ) -> Result<Vec<crate::domain::lake::ImportedLakeTable>, String> {
-            Ok(vec![crate::domain::lake::ImportedLakeTable::new(
-                crate::domain::lake::LakeTableName::new("table")?,
+            _raw_file: &RawFile,
+            _requested_table_name: &LakeTableName,
+        ) -> Result<Vec<ImportedLakeTable>, String> {
+            Ok(vec![ImportedLakeTable::new(
+                LakeTableName::new("table")?,
                 10,
                 vec![],
                 None,
@@ -737,12 +743,12 @@ mod tests {
             _workspace_id: Uuid,
             _import_path: &std::path::Path,
             _relation_name: &str,
-            _lake_name: &crate::domain::lake::LakeTableName,
+            _lake_name: &LakeTableName,
             _run_id: Uuid,
-        ) -> Result<crate::application::ports::lake::LakePromotionReceipt, String> {
-            Ok(crate::application::ports::lake::LakePromotionReceipt::new(
-                crate::domain::lake::ImportedLakeTable::new(
-                    crate::domain::lake::LakeTableName::new("table")?,
+        ) -> Result<LakePromotionReceipt, String> {
+            Ok(LakePromotionReceipt::new(
+                ImportedLakeTable::new(
+                    LakeTableName::new("table")?,
                     10,
                     vec![],
                     None,
@@ -754,7 +760,7 @@ mod tests {
         async fn rollback_dbt_promotion(
             &self,
             _workspace_id: Uuid,
-            _lake_table_name: &crate::domain::lake::LakeTableName,
+            _lake_table_name: &LakeTableName,
             _backup_table_name: Option<&str>,
         ) -> Result<(), String> {
             Ok(())

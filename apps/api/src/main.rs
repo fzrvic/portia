@@ -4,11 +4,18 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    infrastructure::{
-        self, imports::kaggle::KaggleImportManager, postgres::execution::JobManager,
-        temporal::client::TemporalClient,
+    modules,
+    modules::jobs::{GoogleDriveImportManager, JobManager, KaggleImportManager},
+    routes,
+    shared::{
+        self,
+        sql_engine::{
+            DuckDbEnvironmentDatabaseProvisioner, DuckDbEnvironmentSchemaInspector,
+        },
+        storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner,
+        temporal::TemporalClient,
     },
-    routes, AppState,
+    AppState,
 };
 
 #[tokio::main]
@@ -37,84 +44,67 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
-    infrastructure::storage::object_storage::ensure_bucket()
+    shared::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    infrastructure::duckdb::reconciliation::remove_legacy_warehouse_files()?;
+    shared::sql_engine::reconciliation::remove_legacy_warehouse_files()?;
     let workspace_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresWorkspaceRepository::new(pool.clone()),
+        modules::workspaces::PostgresWorkspaceRepository::new(pool.clone()),
     );
     let environment_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresEnvironmentRepository::new(pool.clone()),
+        modules::environments::PostgresEnvironmentRepository::new(pool.clone()),
     );
     let query_execution_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresQueryExecutionRepository::new(pool.clone()),
+        modules::query_execution::PostgresQueryExecutionRepository::new(pool.clone()),
     );
     let raw_repo =
-        Arc::new(learnsql_api::infrastructure::postgres::PostgresRawRepository::new(pool.clone()));
+        Arc::new(modules::raw_assets::PostgresRawRepository::new(pool.clone()));
     let lake_repo =
-        Arc::new(learnsql_api::infrastructure::postgres::PostgresLakeRepository::new(pool.clone()));
+        Arc::new(modules::lake::PostgresLakeRepository::new(pool.clone()));
     let dataset_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresDatasetRepository::new(pool.clone()),
+        modules::datasets::PostgresDatasetRepository::new(pool.clone()),
     );
     let raw_job_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresRawJobRepository::new(pool.clone()),
+        modules::raw_assets::PostgresRawJobRepository::new(pool.clone()),
     );
     let lake_job_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresLakeJobRepository::new(pool.clone()),
+        modules::lake::PostgresLakeJobRepository::new(pool.clone()),
     );
     let dataset_job_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresDatasetJobRepository::new(pool.clone()),
+        modules::datasets::PostgresDatasetJobRepository::new(pool.clone()),
     );
     let google_drive_job_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresGoogleDriveJobRepository::new(pool.clone()),
+        modules::raw_assets::PostgresGoogleDriveJobRepository::new(pool.clone()),
     );
     let dbt_project_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresDbtProjectRepository::new(pool.clone()),
+        modules::dbt::PostgresDbtProjectRepository::new(pool.clone()),
     );
-    let dbt_project_store =
-        learnsql_api::infrastructure::storage::dbt_project_store::configured_store();
+    let dbt_project_store = modules::dbt::repository::configured_store();
     let dbt_materialization_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresDbtMaterializationRepository::new(
-            pool.clone(),
-        ),
+        modules::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
     );
     let lake_change_outbox_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresLakeChangeOutboxRepository::new(
-            pool.clone(),
-        ),
+        modules::jobs::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
     let workflow_dispatch_outbox_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresWorkflowDispatchOutboxRepository::new(
-            pool.clone(),
-        ),
+        shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
     );
     let workspace_lake_refresh_repo = Arc::new(
-        learnsql_api::infrastructure::postgres::PostgresWorkspaceLakeRefreshRepository::new(
-            pool.clone(),
-        ),
+        modules::jobs::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
     );
-    let workspace_cleaner = Arc::new(
-        learnsql_api::infrastructure::storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner::new(),
-    );
-    let lake_catalog_manager =
-        Arc::new(learnsql_api::infrastructure::duckdb::lake_engine::DuckDbLakeCatalogEngine::new());
-    let raw_storage = Arc::new(
-        learnsql_api::infrastructure::storage::raw_manager::LocalAndObjectRawStorage::new(),
-    );
-    let environment_schema_inspector = Arc::new(
-        learnsql_api::infrastructure::duckdb::sql_engine::DuckDbEnvironmentSchemaInspector::new(),
-    );
-    let environment_database_provisioner =
-        Arc::new(learnsql_api::infrastructure::duckdb::DuckDbEnvironmentDatabaseProvisioner);
+    let workspace_cleaner = Arc::new(LocalAndObjectWorkspaceCleaner::new());
+    let lake_catalog_manager = Arc::new(modules::lake::DuckDbLakeCatalogEngine::new());
+    let raw_storage = Arc::new(modules::raw_assets::LocalAndObjectRawStorage::new());
+    let environment_schema_inspector = Arc::new(DuckDbEnvironmentSchemaInspector::new());
+    let environment_database_provisioner = Arc::new(DuckDbEnvironmentDatabaseProvisioner);
     let environment_provisioning =
-        learnsql_api::modules::environments::EnvironmentProvisioningService::new(
+        modules::environments::EnvironmentProvisioningService::new(
             environment_repo.clone(),
             environment_database_provisioner.clone(),
         );
 
     let workspace_service =
-        learnsql_api::application::WorkspaceApplicationService::with_dependencies(
+        modules::workspaces::WorkspaceApplicationService::with_dependencies(
             workspace_repo.clone(),
             workspace_cleaner.clone(),
             environment_repo.clone(),
@@ -155,12 +145,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("ℹ️ Kaggle dataset import is disabled; set KAGGLE_API_TOKEN to enable it");
     }
 
-    let google_drive_imports =
-        learnsql_api::infrastructure::imports::google_drive::GoogleDriveImportManager::new(
-            pool.clone(),
-            raw_repo.clone(),
-        )
-        .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
+    let google_drive_imports = GoogleDriveImportManager::new(
+        pool.clone(),
+        raw_repo.clone(),
+    )
+    .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
     if google_drive_imports.configured() {
         println!("📚 Google Drive import is configured");
     } else {

@@ -2,19 +2,20 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::{
-    application::ports::{
-        dbt::{
-            DbtMaterializationRepository, DbtMaterializationRun, DbtModel, DbtProject,
-            DbtProjectRepository,
-        },
-        dbt_project_store::DbtProjectStore,
-        task_dispatch::WorkflowDispatchOutboxRepository,
+use super::{
+    model::{
+        validate_project_name, DbtMaterializationRun, DbtModel, DbtModelMutation,
+        DbtModelMutationResult, DbtProject, ModelDefinition,
     },
-    domain::dbt::{
-        validate_project_name, DbtModelMutation, DbtModelMutationResult, ModelDefinition,
+    repository::{
+        project_prefix, revision_prefix, DbtMaterializationRepository, DbtProjectRepository,
+        DbtProjectStore,
     },
-    infrastructure::storage::dbt_project_store::{project_prefix, revision_prefix},
+};
+use crate::shared::temporal::{
+    commands::DbtMaterializationCommand,
+    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
+    task_identity::DurableTaskKind,
 };
 
 #[derive(Debug)]
@@ -429,7 +430,7 @@ impl DbtProjectApplicationService {
         }
 
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::domain::tasks::DbtMaterializationCommand::new(
+            let command = DbtMaterializationCommand::new(
                 run_id,
                 workspace_id,
                 project_id,
@@ -439,8 +440,8 @@ impl DbtProjectApplicationService {
             .map_err(StartMaterializationError::Other)?;
 
             let dispatch_envelope =
-                crate::application::ports::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::application::durable_tasks::DurableTaskKind::DbtMaterialization,
+                WorkflowDispatchEnvelope::from_command(
+                    DurableTaskKind::DbtMaterialization,
                     run_id,
                     workspace_id,
                     workflow_id,
@@ -464,13 +465,12 @@ mod tests {
     use chrono::Utc;
     use uuid::Uuid;
 
-    use super::*;
-    use crate::application::ports::dbt::MockDbtProjectRepository;
-    use crate::application::ports::dbt_project_store::MockDbtProjectStore;
-    use crate::domain::dbt::{
+    use super::super::model::{
         DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectName,
         DbtProjectRevision, ModelDefinition, RevisionStatus,
     };
+    use super::super::repository::{MockDbtProjectRepository, MockDbtProjectStore};
+    use super::*;
 
     #[tokio::test]
     async fn create_model_orchestrates_storage_and_mutation_publishing() {

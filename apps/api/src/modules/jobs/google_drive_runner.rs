@@ -3,17 +3,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::application::{
-    ports::{
-        google_drive_job::{GoogleDriveImporter, GoogleDriveJobRepository},
-        import_progress::ImportProgress,
-        raw::{RawRepository, RawStorageManager},
-        task::TaskContext,
-    },
-    workload_limiter::LimitedWorkloadService,
+use super::progress::ImportProgress;
+use crate::modules::raw_assets::{
+    GoogleDriveImporter, GoogleDriveJobRepository, RawRepository, RawStorageManager,
 };
+use crate::shared::temporal::TaskContext;
+use crate::shared::workload::LimitedWorkloadService;
 
-pub use crate::domain::tasks::GoogleDriveRawImportCommand;
+pub use crate::shared::temporal::commands::GoogleDriveRawImportCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoogleDriveRawImportResult {
@@ -244,16 +241,16 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::application::{
-        ports::{
-            google_drive_job::{
-                GoogleDriveImportJobRecord, MockGoogleDriveImporter, MockGoogleDriveJobRepository,
-            },
-            raw::{MockRawRepository, MockRawStorageManager},
-            task::{TaskContext, UncancellableTask},
-            workload_limiter::{WorkloadClass, WorkloadLimiter, WorkloadPermit},
+    use crate::modules::raw_assets::{
+        model::GoogleDriveImportJob as GoogleDriveImportJobRecord,
+        repository::{
+            MockGoogleDriveImporter, MockGoogleDriveJobRepository, MockRawRepository,
+            MockRawStorageManager,
         },
-        workload_limiter::LimitedWorkloadService,
+    };
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
+    use crate::shared::workload::{
+        LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
     };
 
     use super::GoogleDriveRawImportService;

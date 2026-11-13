@@ -2,7 +2,7 @@ use super::{
     quote_identifier, require_database_file, EngineInterrupt, QueryRows, SqlEngineDriver,
     MAX_RESULT_ROWS,
 };
-use crate::domain::data_schema::{RelationColumn, RelationSchema};
+use crate::shared::schema::{RelationColumn, RelationSchema};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DuckDbDriver;

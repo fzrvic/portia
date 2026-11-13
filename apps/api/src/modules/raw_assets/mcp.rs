@@ -45,7 +45,7 @@ pub(crate) async fn import_kaggle(
         .map(|x| x.0)
         .unwrap_or(&p.file_name)
         .to_string();
-    let name = crate::domain::datasets::validate_name(&p.name.unwrap_or(default_name))
+    let name = crate::modules::datasets::model::validate_name(&p.name.unwrap_or(default_name))
         .map_err(mcp_invalid)?;
     let job = server
         .state
@@ -87,7 +87,7 @@ pub(crate) async fn import_google_drive(
         .map(|x| x.0)
         .unwrap_or(&p.file_name)
         .to_string();
-    let name = crate::domain::datasets::validate_name(&p.name.unwrap_or(default_name))
+    let name = crate::modules::datasets::model::validate_name(&p.name.unwrap_or(default_name))
         .map_err(mcp_invalid)?;
     let job = server
         .state

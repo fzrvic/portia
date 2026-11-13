@@ -105,8 +105,10 @@ pub async fn schema(
         })
 }
 
-fn query_service(state: &AppState) -> crate::application::QueryExecutionApplicationService {
-    crate::application::QueryExecutionApplicationService::with_launcher(
+fn query_service(
+    state: &AppState,
+) -> crate::modules::query_execution::QueryExecutionApplicationService {
+    crate::modules::query_execution::QueryExecutionApplicationService::with_launcher(
         state.query_execution_repo.clone(),
         Arc::new(state.temporal.clone()),
     )
@@ -121,7 +123,7 @@ pub async fn query(
         Ok(environment) => environment,
         Err(error) => return error.into_response(),
     };
-    let valid_sql = match crate::domain::query_execution::validate_sql(&payload.sql_text) {
+    let valid_sql = match crate::modules::query_execution::validate_sql(&payload.sql_text) {
         Ok(sql) => sql,
         Err(_) => return (StatusCode::BAD_REQUEST, "SQL text cannot be empty").into_response(),
     };
@@ -129,7 +131,7 @@ pub async fn query(
         .purpose
         .as_deref()
         .unwrap_or("EDITOR")
-        .parse::<crate::domain::query_execution::QueryPurpose>()
+        .parse::<crate::modules::query_execution::QueryPurpose>()
     {
         Ok(purpose) => purpose,
         Err(_) => {

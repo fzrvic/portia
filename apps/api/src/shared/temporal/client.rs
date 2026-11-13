@@ -7,7 +7,7 @@ use temporalio_client::{
 };
 use temporalio_sdk_core::Url;
 
-use crate::application::ports::workspace_lake_refresh::WorkspaceLakeRefreshStarter;
+use crate::modules::jobs::workspace_lake_refresh_port::WorkspaceLakeRefreshStarter;
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
     dbt_materialization::{DbtMaterializationInput, DbtMaterializationWorkflow},
@@ -170,7 +170,7 @@ impl WorkspaceLakeRefreshStarter for TemporalClient {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::dataset::DatasetWorkflowLauncher for TemporalClient {
+impl crate::modules::datasets::repository::DatasetWorkflowLauncher for TemporalClient {
     async fn start_reconciliation(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
         self.start_dataset_reconciliation(
             crate::workflows::dataset_reconciliation::DatasetReconciliationInput::legacy(
@@ -184,7 +184,7 @@ impl crate::application::ports::dataset::DatasetWorkflowLauncher for TemporalCli
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::lake::LakeWorkflowLauncher for TemporalClient {
+impl crate::modules::lake::repository::LakeWorkflowLauncher for TemporalClient {
     async fn start_ingestion(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
         self.start_lake_ingestion(crate::workflows::lake_ingestion::LakeIngestionInput::legacy(
             job_id,
@@ -196,13 +196,13 @@ impl crate::application::ports::lake::LakeWorkflowLauncher for TemporalClient {
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::task_dispatch::WorkflowLauncher for TemporalClient {
+impl crate::shared::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
     async fn launch_workflow(
         &self,
-        envelope: &crate::application::ports::task_dispatch::WorkflowDispatchEnvelope,
-    ) -> Result<String, crate::application::ports::task_dispatch::WorkflowLaunchError> {
-        use crate::application::durable_tasks::DurableTaskKind;
-        use crate::application::ports::task_dispatch::WorkflowLaunchError;
+        envelope: &crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope,
+    ) -> Result<String, crate::shared::temporal::task_dispatch::WorkflowLaunchError> {
+        use crate::shared::temporal::task_dispatch::WorkflowLaunchError;
+        use crate::shared::temporal::task_identity::DurableTaskKind;
 
         let res = match envelope.task_kind {
             DurableTaskKind::QueryExecution => {
@@ -259,7 +259,7 @@ impl crate::application::ports::task_dispatch::WorkflowLauncher for TemporalClie
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::query_execution::QueryWorkflowLauncher for TemporalClient {
+impl crate::modules::query_execution::repository::QueryWorkflowLauncher for TemporalClient {
     async fn start_query_execution(
         &self,
         execution_id: Uuid,
@@ -283,62 +283,48 @@ impl crate::application::ports::query_execution::QueryWorkflowLauncher for Tempo
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::workflow_execution::WorkflowCanceller for TemporalClient {
+impl crate::shared::temporal::workflow_execution::WorkflowCanceller for TemporalClient {
     async fn cancel_workflow(&self, workflow_id: &str) -> Result<(), String> {
         TemporalClient::cancel_workflow(self, workflow_id).await
     }
 }
 
 #[async_trait::async_trait]
-impl crate::application::ports::workflow_execution::WorkflowStatusDescriber for TemporalClient {
+impl crate::shared::temporal::workflow_execution::WorkflowStatusDescriber for TemporalClient {
     async fn describe_workflow(
         &self,
         workflow_id: &str,
-    ) -> Result<crate::application::ports::workflow_execution::WorkflowExecutionDesc, String> {
+    ) -> Result<crate::shared::temporal::workflow_execution::WorkflowExecutionDesc, String> {
+        use crate::shared::temporal::workflow_execution::{
+            WorkflowExecutionDesc, WorkflowExecutionStatus,
+        };
         let handle = self.client.get_workflow_handle::<UntypedWorkflow>(workflow_id);
         match handle.describe(temporalio_client::WorkflowDescribeOptions::default()).await {
             Ok(desc) => {
                 use temporalio_common::protos::temporal::api::enums::v1::WorkflowExecutionStatus as ProtoStatus;
                 let status = match desc.status() {
-                    ProtoStatus::Running => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Running
-                    }
-                    ProtoStatus::Completed => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Completed
-                    }
-                    ProtoStatus::Failed => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Failed
-                    }
-                    ProtoStatus::Canceled => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Cancelled
-                    }
-                    ProtoStatus::Terminated => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::Terminated
-                    }
-                    ProtoStatus::TimedOut => {
-                        crate::application::ports::workflow_execution::WorkflowExecutionStatus::TimedOut
-                    }
-                    _ => crate::application::ports::workflow_execution::WorkflowExecutionStatus::Running,
+                    ProtoStatus::Running => WorkflowExecutionStatus::Running,
+                    ProtoStatus::Completed => WorkflowExecutionStatus::Completed,
+                    ProtoStatus::Failed => WorkflowExecutionStatus::Failed,
+                    ProtoStatus::Canceled => WorkflowExecutionStatus::Cancelled,
+                    ProtoStatus::Terminated => WorkflowExecutionStatus::Terminated,
+                    ProtoStatus::TimedOut => WorkflowExecutionStatus::TimedOut,
+                    _ => WorkflowExecutionStatus::Running,
                 };
-                Ok(
-                    crate::application::ports::workflow_execution::WorkflowExecutionDesc {
-                        workflow_id: workflow_id.to_string(),
-                        status,
-                        error_message: None,
-                    },
-                )
+                Ok(WorkflowExecutionDesc {
+                    workflow_id: workflow_id.to_string(),
+                    status,
+                    error_message: None,
+                })
             }
             Err(err) => {
                 let err_str = err.to_string();
                 if err_str.contains("NotFound") || err_str.contains("not found") {
-                    Ok(
-                        crate::application::ports::workflow_execution::WorkflowExecutionDesc {
-                            workflow_id: workflow_id.to_string(),
-                            status:
-                                crate::application::ports::workflow_execution::WorkflowExecutionStatus::NotFound,
-                            error_message: Some(err_str),
-                        },
-                    )
+                    Ok(WorkflowExecutionDesc {
+                        workflow_id: workflow_id.to_string(),
+                        status: WorkflowExecutionStatus::NotFound,
+                        error_message: Some(err_str),
+                    })
                 } else {
                     Err(err_str)
                 }

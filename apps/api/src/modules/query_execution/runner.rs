@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::application::ports::task::TaskContext;
+use crate::shared::temporal::TaskContext;
 use crate::shared::workload::LimitedWorkloadService;
 
-pub use crate::domain::tasks::QueryExecutionCommand;
+pub use crate::shared::temporal::commands::QueryExecutionCommand;
 
 use super::model::QueryOutput;
 use super::repository::{QueryEngineExecutor, QueryExecutionRepository};
@@ -242,7 +242,7 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::application::ports::task::{TaskContext, UncancellableTask};
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
     use crate::modules::query_execution::model::{QueryEngineError, QueryExecutionTask, QueryOutput};
     use crate::modules::query_execution::repository::{
         MockQueryEngineExecutor, MockQueryExecutionRepository,
