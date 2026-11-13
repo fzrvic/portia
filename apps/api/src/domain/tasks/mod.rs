@@ -1,15 +1,9 @@
-//! Domain models for durable asynchronous tasks, workflow identities, lifecycle statuses, and task projections.
+//! Domain models for durable asynchronous tasks (re-export).
 
-pub mod commands;
-pub mod identity;
-pub mod projection;
-pub mod status;
-
-pub use commands::{
-    DbtMaterializationCommand, DatasetReconciliationCommand, GoogleDriveRawImportCommand,
-    KaggleRawImportCommand, LakeIngestionCommand, QueryExecutionCommand,
+pub use crate::shared::temporal::{
+    commands, projection, status, task_identity as identity, DatasetReconciliationCommand,
+    DbtMaterializationCommand, DispatchStatus, DurableTaskId, DurableTaskKind,
+    GoogleDriveRawImportCommand, KaggleRawImportCommand, LakeIngestionCommand,
+    QueryExecutionCommand, TaskProjection, TaskProjectionRecord, TaskProjectionStatus, TaskStatus,
     WorkspaceLakeRefreshCommand,
 };
-pub use identity::{DurableTaskId, DurableTaskKind};
-pub use projection::{TaskProjection, TaskProjectionRecord};
-pub use status::{DispatchStatus, TaskProjectionStatus, TaskStatus};

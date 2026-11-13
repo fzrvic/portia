@@ -2,7 +2,7 @@ use super::{
     activities::{JobActivities, QueryExecutionActivityInput},
     job_activity_options,
 };
-use crate::application::query_execution_runner::QueryExecutionCommand;
+use crate::modules::query_execution::runner::QueryExecutionCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};

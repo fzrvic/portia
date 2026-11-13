@@ -180,14 +180,14 @@ mod tests {
             job_id,
             workspace_id: ws_id,
             event_ids: vec![Uuid::new_v4()],
-            scope: crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace,
+            scope: crate::modules::jobs::LakeRefreshScope::FullWorkspace,
         };
         let serialized = serde_json::to_string(&refresh_in).unwrap();
         let deserialized: WorkspaceLakeRefreshInput = serde_json::from_str(&serialized).unwrap();
         assert_eq!(deserialized.job_id, job_id);
         assert_eq!(
             deserialized.scope,
-            crate::domain::lake_refresh_scope::LakeRefreshScope::FullWorkspace
+            crate::modules::jobs::LakeRefreshScope::FullWorkspace
         );
 
         // 7. dbt materialization

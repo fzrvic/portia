@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::identity::{DurableTaskId, DurableTaskKind};
+use super::task_identity::{DurableTaskId, DurableTaskKind};
 use super::status::TaskStatus;
 
 /// TaskProjection aggregate root managing cross-workload progress, errors, and terminal states.

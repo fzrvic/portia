@@ -1,8 +1,5 @@
-mod duckdb;
-mod sqlite;
-
-pub use self::duckdb::DuckDbDriver;
-pub use self::sqlite::SqliteDriver;
+pub use super::duckdb::DuckDbDriver;
+pub use super::sqlite::SqliteDriver;
 
 use crate::domain::data_schema::RelationSchema;
 use std::{sync::Arc, time::Instant};

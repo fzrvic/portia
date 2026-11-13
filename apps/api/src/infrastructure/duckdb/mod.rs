@@ -1,9 +1,5 @@
-pub mod lake;
-pub mod lake_engine;
-pub mod reconciliation;
-pub mod reconciliation_engine;
-pub mod sql_engine;
-
-pub use environment_database::DuckDbEnvironmentDatabaseProvisioner;
-pub use reconciliation_engine::DuckDbEnvironmentDatabaseReconciler;
-pub mod environment_database;
+pub use crate::shared::sql_engine::{
+    engine as sql_engine, environment_database, lake, reconciliation, reconciliation_engine,
+    DuckDbEnvironmentDatabaseProvisioner, DuckDbEnvironmentDatabaseReconciler,
+};
+pub use crate::modules::lake::repository as lake_engine;

@@ -1,2 +1,1 @@
-pub mod client;
-pub mod dbt_runner;
+pub use crate::shared::temporal::{client, dbt_runner};

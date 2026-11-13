@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::infrastructure::duckdb::lake::{EnvironmentDatabase, LakeCatalog};
+use crate::shared::sql_engine::lake::{EnvironmentDatabase, LakeCatalog};
 use crate::modules::environments::model::ProviderType;
 use crate::modules::raw_assets::model::RawFile;
 use crate::shared::schema::RelationSchema;

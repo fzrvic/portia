@@ -2,7 +2,7 @@ use super::{
     activities::{DatasetReconciliationActivityInput, JobActivities},
     job_activity_options,
 };
-use crate::application::dataset_reconciliation::DatasetReconciliationCommand;
+use crate::modules::datasets::reconciliation::DatasetReconciliationCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};

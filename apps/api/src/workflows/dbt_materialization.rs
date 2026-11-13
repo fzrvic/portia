@@ -2,10 +2,8 @@ use super::{
     activities::{DbtMaterializationPrepareActivityInput, JobActivities},
     dbt_materialization_activity_options, dbt_runner_activity_options,
 };
-use crate::application::{
-    dbt_materialization::DbtMaterializationCommand,
-    ports::dbt_runner::{DbtRunRequest, DbtRunResult},
-};
+use crate::modules::dbt::DbtMaterializationCommand;
+use crate::shared::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{activity_definitions, workflow, workflow_methods};
