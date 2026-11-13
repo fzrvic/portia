@@ -68,6 +68,38 @@ mod tests {
     }
 
     #[test]
+    fn split_repository_contracts_are_independent() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/modules");
+        for feature in ["lake", "raw_assets", "datasets", "query_execution"] {
+            let dir = root.join(feature).join("repository");
+            assert!(dir.join("mod.rs").exists());
+            assert!(!dir.with_extension("rs").exists());
+            let files: Vec<_> = collect_rs_files(&dir)
+                .into_iter()
+                .filter(|p| {
+                    let name = p.file_stem().unwrap().to_str().unwrap();
+                    name != "mod"
+                        && !["pg_", "duckdb_", "local_"]
+                            .iter()
+                            .any(|prefix| name.starts_with(prefix))
+                })
+                .collect();
+            assert!(!files.is_empty());
+            assert_no_violations(
+                &files,
+                &[
+                    "sqlx::",
+                    "super::*",
+                    "shared::storage",
+                    "shared::sql_engine",
+                    "Postgres",
+                ],
+                "repository contracts",
+            );
+        }
+    }
+
+    #[test]
     fn modules_do_not_own_delivery() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/modules");
         let files = collect_rs_files(&dir);

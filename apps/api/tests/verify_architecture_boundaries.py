@@ -50,6 +50,16 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         violations = find_violations(list(MODULES_DIR.rglob("*.rs")), ["crate::routes", "crate::mcp", "axum::", "rmcp::"])
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_split_repository_contracts(self):
+        for feature in ("lake", "raw_assets", "datasets", "query_execution"):
+            folder = MODULES_DIR / feature / "repository"
+            self.assertFalse(folder.with_suffix(".rs").exists())
+            self.assertTrue((folder / "mod.rs").exists())
+            contracts = [p for p in folder.glob("*.rs") if p.stem != "mod" and not p.stem.startswith(("pg_", "duckdb_", "local_"))]
+            self.assertTrue(contracts)
+            violations = find_violations(contracts, ["sqlx::", "super::*", "shared::storage", "shared::sql_engine", "Postgres"])
+            self.assertEqual(violations, [], "\n".join(violations))
+
     def test_legacy_ddd_directories_removed(self):
         for legacy in ("domain", "application", "infrastructure"):
             self.assertFalse(

@@ -1,86 +1,11 @@
+use super::super::model::CancellationOutcome;
+use super::super::model::QueryExecution;
+use super::super::model::QueryExecutionTask;
+use super::*;
 use chrono::Utc;
-use sqlx::{FromRow, PgPool};
+use sqlx::FromRow;
+use sqlx::PgPool;
 use uuid::Uuid;
-
-use super::model::{
-    CancellationOutcome, QueryEngineError, QueryExecution, QueryExecutionTask, QueryOutput,
-};
-
-pub(crate) type QueryExecutionRow = QueryExecution;
-
-#[async_trait::async_trait]
-#[cfg_attr(test, mockall::automock)]
-pub trait QueryExecutionRepository: Send + Sync {
-    async fn list(&self, workspace_id: Uuid) -> Result<Vec<QueryExecution>, String>;
-    async fn get(
-        &self,
-        workspace_id: Uuid,
-        job_id: Uuid,
-    ) -> Result<Option<QueryExecution>, String>;
-    async fn result(
-        &self,
-        workspace_id: Uuid,
-        job_id: Uuid,
-    ) -> Result<Option<(String, Option<serde_json::Value>, Option<String>)>, String>;
-    async fn cancel(
-        &self,
-        workspace_id: Uuid,
-        job_id: Uuid,
-    ) -> Result<Option<QueryExecution>, String>;
-    async fn submit(
-        &self,
-        workspace_id: Uuid,
-        environment_id: Uuid,
-        provider: &str,
-        db_path: &str,
-        sql: &str,
-        purpose: &str,
-    ) -> Result<QueryExecution, String>;
-    async fn find_task(
-        &self,
-        execution_id: Uuid,
-    ) -> Result<Option<QueryExecutionTask>, String>;
-    async fn get_result_value(
-        &self,
-        execution_id: Uuid,
-    ) -> Result<Option<serde_json::Value>, String>;
-    async fn start_execution(&self, execution_id: Uuid) -> Result<(), String>;
-    async fn complete_execution(
-        &self,
-        execution_id: Uuid,
-        status: &str,
-        result: Option<serde_json::Value>,
-        error_message: Option<&str>,
-    ) -> Result<(), String>;
-    async fn cancel_execution(&self, execution_id: Uuid) -> Result<(), String>;
-    async fn fail_execution(&self, execution_id: Uuid, error_message: &str) -> Result<(), String>;
-    async fn prune_historical(&self, workspace_id: Uuid) -> Result<(), String>;
-}
-
-#[async_trait::async_trait]
-pub trait QueryWorkflowLauncher: Send + Sync {
-    async fn start_query_execution(
-        &self,
-        execution_id: Uuid,
-        workspace_id: Uuid,
-        environment_provider: String,
-        environment_db_path: String,
-        sql_text: String,
-        purpose: String,
-    ) -> Result<(), String>;
-}
-
-#[async_trait::async_trait]
-#[cfg_attr(test, mockall::automock)]
-pub trait QueryEngineExecutor: Send + Sync {
-    async fn execute_query(
-        &self,
-        provider: &str,
-        db_path: &str,
-        sql: &str,
-        cancellation: Option<Box<dyn crate::shared::temporal::TaskCancellation>>,
-    ) -> Result<QueryOutput, QueryEngineError>;
-}
 
 #[derive(Clone)]
 pub struct PostgresQueryExecutionRepository {
@@ -220,10 +145,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         Ok(row)
     }
 
-    async fn find_task(
-        &self,
-        execution_id: Uuid,
-    ) -> Result<Option<QueryExecutionTask>, String> {
+    async fn find_task(&self, execution_id: Uuid) -> Result<Option<QueryExecutionTask>, String> {
         #[derive(Debug, FromRow)]
         struct TaskRow {
             id: Uuid,
@@ -345,19 +267,4 @@ async fn notify_query(pool: &PgPool, execution_id: Uuid) {
         .bind(execution_id.to_string())
         .execute(pool)
         .await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{QueryEngineExecutor, QueryExecutionRepository, QueryWorkflowLauncher};
-
-    #[test]
-    fn repository_contract_supports_trait_object_injection() {
-        fn accepts_repo(_: Option<&dyn QueryExecutionRepository>) {}
-        fn accepts_launcher(_: Option<&dyn QueryWorkflowLauncher>) {}
-        fn accepts_executor(_: Option<&dyn QueryEngineExecutor>) {}
-        accepts_repo(None);
-        accepts_launcher(None);
-        accepts_executor(None);
-    }
 }
