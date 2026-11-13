@@ -6,11 +6,11 @@ use super::{
         LakeChangeEvent, LakeChangeType, LakeImportJob as LakeImportJobRecord, LakeProducer,
         LakeProducerType, LakeTable,
     },
-    repository::{
-        LakeCatalogManager, LakeJobRepository, LakeRepository, LakeWorkflowLauncher,
-    },
+    repository::{LakeJobRepository, LakeRepository},
     save_query_result::SaveQueryResultToLake,
 };
+use crate::modules::lake::catalog::LakeCatalogManager;
+use crate::modules::lake::workflow::LakeWorkflowLauncher;
 use crate::modules::{
     datasets::DatasetRepository,
     environments::EnvironmentRepository,
@@ -303,20 +303,15 @@ impl LakeApplicationService {
             .await?;
 
         if let Some(outbox) = &self.workflow_dispatch_outbox {
-            let command = LakeIngestionCommand::new(
+            let command =
+                LakeIngestionCommand::new(job_id, workspace_id, raw_file_ids, table_names)?;
+            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
+                DurableTaskKind::LakeIngestion,
                 job_id,
                 workspace_id,
-                raw_file_ids,
-                table_names,
+                workflow_id,
+                &command,
             )?;
-            let dispatch_envelope =
-                WorkflowDispatchEnvelope::from_command(
-                    DurableTaskKind::LakeIngestion,
-                    job_id,
-                    workspace_id,
-                    workflow_id,
-                    &command,
-                )?;
             if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
                 let _ = job_repo.fail_lake_import_job(job_id, &error).await;
                 return Err(error);
@@ -368,7 +363,9 @@ impl LakeApplicationService {
         if let Some(outbox) = &self.lake_change_outbox {
             save_service = save_service.with_outbox(outbox.clone());
         }
-        save_service.save(workspace_id, raw_name, execution_id).await
+        save_service
+            .save(workspace_id, raw_name, execution_id)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -452,9 +449,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use uuid::Uuid;
 
-    use super::super::model::{ImportedLakeTable, LakeProducer, LakeTable, LakeTableName, LakeTableStatus};
-    use super::super::repository::{LakeCatalogManager, LakePromotionReceipt, LakeRepository};
+    use super::super::model::{
+        ImportedLakeTable, LakeProducer, LakeTable, LakeTableName, LakeTableStatus,
+    };
+    use super::super::repository::LakeRepository;
     use super::LakeApplicationService;
+    use crate::modules::lake::catalog::LakeCatalogManager;
+    use crate::modules::lake::catalog::LakePromotionReceipt;
     use crate::{
         modules::{datasets::repository::MockDatasetRepository, raw_assets::RawFile},
         shared::schema::RelationSchema,
@@ -716,12 +717,7 @@ mod tests {
             _raw_file: &RawFile,
             _table_name: &LakeTableName,
         ) -> Result<ImportedLakeTable, String> {
-            ImportedLakeTable::new(
-                LakeTableName::new("query_table")?,
-                10,
-                vec![],
-                None,
-            )
+            ImportedLakeTable::new(LakeTableName::new("query_table")?, 10, vec![], None)
         }
 
         async fn import_file(
@@ -747,12 +743,7 @@ mod tests {
             _run_id: Uuid,
         ) -> Result<LakePromotionReceipt, String> {
             Ok(LakePromotionReceipt::new(
-                ImportedLakeTable::new(
-                    LakeTableName::new("table")?,
-                    10,
-                    vec![],
-                    None,
-                )?,
+                ImportedLakeTable::new(LakeTableName::new("table")?, 10, vec![], None)?,
                 None,
             ))
         }

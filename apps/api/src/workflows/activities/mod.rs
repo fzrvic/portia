@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use temporalio_macros::activities;
+
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
+
 use uuid::Uuid;
 
 use super::{
@@ -9,7 +11,9 @@ use super::{
     google_drive_import::GoogleDriveImportOutput, kaggle_import::KaggleImportOutput,
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
 };
-use crate::shared::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
+
+use crate::modules::dbt::runner::DbtRunRequest;
+use crate::modules::dbt::runner::DbtRunResult;
 
 mod dataset_reconciliation;
 mod dbt_materialization;
@@ -59,11 +63,17 @@ pub(super) fn activity_error(error: impl ToString) -> ActivityError {
 }
 
 pub use dataset_reconciliation::DatasetReconciliationActivityInput;
+
 pub use dbt_materialization::DbtMaterializationPrepareActivityInput;
+
 pub use google_drive_import::GoogleDriveImportActivityInput;
+
 pub use kaggle_import::KaggleImportActivityInput;
+
 pub use lake_ingestion::LakeIngestionActivityInput;
+
 pub use query_execution::QueryExecutionActivityInput;
+
 pub use workspace_lake_refresh::WorkspaceLakeRefreshActivityInput;
 
 /// Temporal requires one activity registration host. Keep its public methods

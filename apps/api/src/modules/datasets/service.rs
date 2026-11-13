@@ -3,8 +3,9 @@ use uuid::Uuid;
 
 use super::{
     model::{validate_name, Dataset, DatasetReconciliationJob as DatasetReconciliationJobRecord},
-    repository::{DatasetJobRepository, DatasetRepository, DatasetWorkflowLauncher},
+    repository::{DatasetJobRepository, DatasetRepository},
 };
+use crate::modules::datasets::workflow::DatasetWorkflowLauncher;
 use crate::modules::lake::LakeRepository;
 use crate::shared::temporal::{
     commands::DatasetReconciliationCommand,
@@ -312,14 +313,13 @@ impl DatasetApplicationService {
                 description,
                 table_ids,
             )?;
-            let dispatch_envelope =
-                WorkflowDispatchEnvelope::from_command(
-                    DurableTaskKind::DatasetReconciliation,
-                    job_id,
-                    workspace_id,
-                    workflow_id,
-                    &command,
-                )?;
+            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
+                DurableTaskKind::DatasetReconciliation,
+                job_id,
+                workspace_id,
+                workflow_id,
+                &command,
+            )?;
             if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
                 let _ = self
                     .dataset_job_repo
@@ -341,6 +341,7 @@ mod tests {
         Dataset, DatasetName, DatasetReconciliationJob as DatasetReconciliationJobRecord,
     };
     use super::super::repository::{DatasetJobRepository, DatasetRepository};
+
     use super::DatasetApplicationService;
     use crate::modules::lake::{LakeProducer, LakeRepository, LakeTable};
 
@@ -455,10 +456,7 @@ mod tests {
             Ok(false)
         }
 
-        async fn list_lake_tables(
-            &self,
-            _workspace_id: Uuid,
-        ) -> Result<Vec<LakeTable>, String> {
+        async fn list_lake_tables(&self, _workspace_id: Uuid) -> Result<Vec<LakeTable>, String> {
             Ok(vec![])
         }
         async fn find_lake_table(
@@ -698,7 +696,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl super::super::repository::DatasetWorkflowLauncher for MockDatasetLauncher {
+    impl crate::modules::datasets::workflow::DatasetWorkflowLauncher for MockDatasetLauncher {
         async fn start_reconciliation(
             &self,
             workspace_id: Uuid,

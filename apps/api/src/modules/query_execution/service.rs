@@ -2,7 +2,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::model::{validate_sql, QueryExecution};
-use super::repository::{QueryExecutionRepository, QueryWorkflowLauncher};
+use super::repository::QueryExecutionRepository;
+use crate::modules::query_execution::workflow::QueryWorkflowLauncher;
 
 #[derive(Clone)]
 pub struct QueryExecutionService {
@@ -67,10 +68,7 @@ impl QueryExecutionService {
         Ok(job)
     }
 
-    pub async fn list_executions(
-        &self,
-        workspace_id: Uuid,
-    ) -> Result<Vec<QueryExecution>, String> {
+    pub async fn list_executions(&self, workspace_id: Uuid) -> Result<Vec<QueryExecution>, String> {
         self.query_execution_repo.list(workspace_id).await
     }
 
@@ -117,9 +115,8 @@ mod tests {
 
     use super::QueryExecutionService;
     use crate::modules::query_execution::model::{QueryExecution, QueryExecutionTask};
-    use crate::modules::query_execution::repository::{
-        QueryExecutionRepository, QueryWorkflowLauncher,
-    };
+    use crate::modules::query_execution::repository::QueryExecutionRepository;
+    use crate::modules::query_execution::workflow::QueryWorkflowLauncher;
 
     #[derive(Default)]
     struct MockQueryExecutionRepository {
@@ -217,8 +214,10 @@ mod tests {
             execution_id: Uuid,
         ) -> Result<Option<QueryExecutionTask>, String> {
             let executions = self.executions.lock().unwrap();
-            Ok(executions.iter().find(|e| e.id == execution_id).map(|e| {
-                QueryExecutionTask {
+            Ok(executions
+                .iter()
+                .find(|e| e.id == execution_id)
+                .map(|e| QueryExecutionTask {
                     id: e.id,
                     workspace_id: e.workspace_id,
                     environment_provider: Some("duckdb".to_string()),
@@ -226,8 +225,7 @@ mod tests {
                     sql_text: e.sql_text.clone(),
                     status: e.status.clone(),
                     cancel_requested: e.cancel_requested,
-                }
-            }))
+                }))
         }
 
         async fn get_result_value(

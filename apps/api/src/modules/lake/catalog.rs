@@ -1,5 +1,5 @@
-use super::super::model::ImportedLakeTable;
-use super::super::model::LakeTableName;
+use super::model::ImportedLakeTable;
+use super::model::LakeTableName;
 use crate::modules::raw_assets::model::RawFile;
 use std::path::Path;
 use uuid::Uuid;

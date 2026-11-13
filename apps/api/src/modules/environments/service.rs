@@ -5,9 +5,9 @@ use super::model::{
     validate_environment_name, CreateEnvironmentInput, DataEnvironment, ProviderType, TableSchema,
 };
 use super::provisioning::EnvironmentProvisioningService;
-use super::repository::{
-    EnvironmentDatabaseProvisioner, EnvironmentRepository, EnvironmentSchemaInspector,
-};
+use super::repository::EnvironmentRepository;
+use crate::modules::environments::provisioning::EnvironmentDatabaseProvisioner;
+use crate::modules::environments::schema::EnvironmentSchemaInspector;
 
 #[derive(Clone)]
 pub struct EnvironmentService {
@@ -140,9 +140,8 @@ mod tests {
     use crate::modules::environments::model::{
         ColumnSchema, CreateEnvironmentInput, DataEnvironment, ProviderType, TableSchema,
     };
-    use crate::modules::environments::repository::{
-        EnvironmentRepository, EnvironmentSchemaInspector,
-    };
+    use crate::modules::environments::repository::EnvironmentRepository;
+    use crate::modules::environments::schema::EnvironmentSchemaInspector;
 
     #[derive(Default)]
     struct MockEnvironmentRepository {

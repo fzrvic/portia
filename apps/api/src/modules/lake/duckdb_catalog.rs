@@ -1,6 +1,6 @@
-use super::super::model::ImportedLakeTable;
-use super::super::model::LakeTableName;
-use super::*;
+use super::catalog::{LakeCatalogManager, LakePromotionReceipt};
+use super::model::ImportedLakeTable;
+use super::model::LakeTableName;
 use crate::modules::environments::model::ProviderType;
 use crate::modules::raw_assets::model::RawFile;
 use crate::shared::sql_engine::lake::EnvironmentDatabase;

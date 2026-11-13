@@ -7,11 +7,11 @@ use super::{
         validate_project_name, DbtMaterializationRun, DbtModel, DbtModelMutation,
         DbtModelMutationResult, DbtProject, ModelDefinition,
     },
-    repository::{
-        project_prefix, revision_prefix, DbtMaterializationRepository, DbtProjectRepository,
-        DbtProjectStore,
-    },
+    repository::{DbtMaterializationRepository, DbtProjectRepository},
 };
+use crate::modules::dbt::storage::project_prefix;
+use crate::modules::dbt::storage::revision_prefix;
+use crate::modules::dbt::storage::DbtProjectStore;
 use crate::shared::temporal::{
     commands::DbtMaterializationCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
@@ -439,15 +439,14 @@ impl DbtProjectApplicationService {
             )
             .map_err(StartMaterializationError::Other)?;
 
-            let dispatch_envelope =
-                WorkflowDispatchEnvelope::from_command(
-                    DurableTaskKind::DbtMaterialization,
-                    run_id,
-                    workspace_id,
-                    workflow_id,
-                    &command,
-                )
-                .map_err(StartMaterializationError::Other)?;
+            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
+                DurableTaskKind::DbtMaterialization,
+                run_id,
+                workspace_id,
+                workflow_id,
+                &command,
+            )
+            .map_err(StartMaterializationError::Other)?;
 
             if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
                 let _ = materialization_repo.fail(run_id, &error).await;
@@ -461,16 +460,18 @@ impl DbtProjectApplicationService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use chrono::Utc;
+    use std::sync::Arc;
     use uuid::Uuid;
 
     use super::super::model::{
         DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectName,
         DbtProjectRevision, ModelDefinition, RevisionStatus,
     };
-    use super::super::repository::{MockDbtProjectRepository, MockDbtProjectStore};
+    use super::super::repository::MockDbtProjectRepository;
     use super::*;
+    #[cfg(test)]
+    use crate::modules::dbt::storage::MockDbtProjectStore;
 
     #[tokio::test]
     async fn create_model_orchestrates_storage_and_mutation_publishing() {
@@ -504,7 +505,10 @@ mod tests {
         .unwrap();
 
         repo.expect_find_project()
-            .with(mockall::predicate::eq(ws_id), mockall::predicate::eq(proj_id))
+            .with(
+                mockall::predicate::eq(ws_id),
+                mockall::predicate::eq(proj_id),
+            )
             .returning(move |_, _| {
                 let project = project.clone();
                 Box::pin(async move { Ok(Some(project)) })
@@ -518,7 +522,10 @@ mod tests {
             });
 
         repo.expect_list_models()
-            .with(mockall::predicate::eq(ws_id), mockall::predicate::eq(proj_id))
+            .with(
+                mockall::predicate::eq(ws_id),
+                mockall::predicate::eq(proj_id),
+            )
             .returning(|_, _| Box::pin(async move { Ok(vec![]) }));
 
         repo.expect_create_draft_revision()
@@ -563,13 +570,9 @@ mod tests {
             });
 
         let service = DbtProjectApplicationService::new(Arc::new(repo), Arc::new(store));
-        let def = ModelDefinition::validate(
-            "orders",
-            "models/orders.sql",
-            "orders",
-            "SELECT 1 as id",
-        )
-        .unwrap();
+        let def =
+            ModelDefinition::validate("orders", "models/orders.sql", "orders", "SELECT 1 as id")
+                .unwrap();
 
         let result = service.create_model(ws_id, proj_id, def).await;
         assert!(result.is_ok());
@@ -622,27 +625,26 @@ mod tests {
         )
         .unwrap();
 
-        repo.expect_find_project()
-            .returning(move |_, _| {
-                let project = project.clone();
-                Box::pin(async move { Ok(Some(project)) })
-            });
-        repo.expect_current_revision()
-            .returning(move |_| {
-                let revision = revision.clone();
-                Box::pin(async move { Ok(Some(revision)) })
-            });
-        repo.expect_list_models()
-            .returning(move |_, _| {
-                let existing_model = existing_model.clone();
-                Box::pin(async move { Ok(vec![existing_model]) })
-            });
+        repo.expect_find_project().returning(move |_, _| {
+            let project = project.clone();
+            Box::pin(async move { Ok(Some(project)) })
+        });
+        repo.expect_current_revision().returning(move |_| {
+            let revision = revision.clone();
+            Box::pin(async move { Ok(Some(revision)) })
+        });
+        repo.expect_list_models().returning(move |_, _| {
+            let existing_model = existing_model.clone();
+            Box::pin(async move { Ok(vec![existing_model]) })
+        });
         repo.expect_has_active_materialization()
             .returning(|_, _, _| Box::pin(async move { Ok(true) }));
 
         let service = DbtProjectApplicationService::new(Arc::new(repo), Arc::new(store));
         let result = service.delete_model(ws_id, proj_id, model_id).await;
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("cannot delete a dbt model while its materialization is active"));
+        assert!(result
+            .unwrap_err()
+            .contains("cannot delete a dbt model while its materialization is active"));
     }
 }

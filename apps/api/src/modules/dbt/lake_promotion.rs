@@ -4,8 +4,9 @@ use uuid::Uuid;
 
 use super::{
     model::MaterializationStatus,
-    repository::{runner::DbtRunResult, DbtMaterializationRepository, DbtProjectRepository},
+    repository::{DbtMaterializationRepository, DbtProjectRepository},
 };
+use crate::modules::dbt::runner::DbtRunResult;
 use crate::modules::{
     jobs::LakeChangeOutboxRepository,
     lake::{

@@ -68,6 +68,16 @@ mod tests {
     }
 
     #[test]
+    fn repositories_only_own_record_persistence() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/modules");
+        let files: Vec<_> = collect_rs_files(&root).into_iter().filter(|p| p.file_name().unwrap() == "repository.rs" || p.components().any(|c| c.as_os_str() == "repository")).collect();
+        for file in &files {
+            assert!(!["workflow", "executor", "importer", "catalog", "duckdb_catalog", "storage", "store", "runner", "local_object_storage"].contains(&file.file_stem().unwrap().to_str().unwrap()));
+        }
+        assert_no_violations(&files, &["pub trait DatasetWorkflowLauncher", "pub trait LakeWorkflowLauncher", "pub trait QueryWorkflowLauncher", "pub trait QueryEngineExecutor", "pub trait RawStorageManager", "pub trait LakeCatalogManager", "pub trait DbtProjectStore", "pub trait WorkspaceStorageCleaner", "pub trait EnvironmentSchemaInspector", "pub trait EnvironmentDatabaseProvisioner"], "record persistence");
+    }
+
+    #[test]
     fn split_repository_contracts_are_independent() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/modules");
         for feature in ["lake", "raw_assets", "datasets", "query_execution"] {

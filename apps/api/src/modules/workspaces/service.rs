@@ -8,7 +8,8 @@ use crate::modules::environments::{
 use super::model::{
     validate_workspace_name, User, Workspace, WorkspaceDeletionInventory, WorkspaceDetails,
 };
-use super::repository::{WorkspaceRepository, WorkspaceStorageCleaner};
+use super::repository::WorkspaceRepository;
+use crate::modules::workspaces::cleanup::WorkspaceStorageCleaner;
 
 #[derive(Clone)]
 pub struct WorkspaceService {
@@ -63,10 +64,7 @@ impl WorkspaceService {
         self.workspace_repo.list().await
     }
 
-    pub async fn list_workspaces_for_user(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Vec<Workspace>, String> {
+    pub async fn list_workspaces_for_user(&self, user_id: Uuid) -> Result<Vec<Workspace>, String> {
         self.workspace_repo.list_for_user(user_id).await
     }
 
@@ -177,11 +175,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::WorkspaceService;
+    use crate::modules::workspaces::cleanup::WorkspaceStorageCleaner;
     use crate::modules::workspaces::model::{
-        QueryEngine, StorageLocation, User, Workspace, WorkspaceDeletionInventory,
-        WorkspaceDetails,
+        QueryEngine, StorageLocation, User, Workspace, WorkspaceDeletionInventory, WorkspaceDetails,
     };
-    use crate::modules::workspaces::repository::{WorkspaceRepository, WorkspaceStorageCleaner};
+    use crate::modules::workspaces::repository::WorkspaceRepository;
 
     struct MockWorkspaceRepository {
         user: Mutex<Option<User>>,

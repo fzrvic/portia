@@ -1,9 +1,9 @@
 use crate::modules::environments::ProviderType;
-use crate::modules::raw_assets::RawFile;
 pub use crate::modules::lake::model::{
     normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
 };
 use crate::modules::lake::{ImportedLakeTable, LakeTableName};
+use crate::modules::raw_assets::RawFile;
 use crate::shared::schema::RelationColumn;
 use crate::shared::storage::{
     local_raw::{raw_dir, ROOT},
@@ -261,7 +261,7 @@ impl LakeCatalog {
         relation_name: &str,
         lake_table_name: &LakeTableName,
         run_id: Uuid,
-    ) -> Result<crate::modules::lake::repository::LakePromotionReceipt, String> {
+    ) -> Result<crate::modules::lake::catalog::LakePromotionReceipt, String> {
         let temporary_parquet =
             std::env::temp_dir().join(format!("learnsql-dbt-{}.parquet", Uuid::new_v4()));
         let source = Connection::open(database_path).map_err(|error| error.to_string())?;
@@ -301,7 +301,7 @@ impl LakeCatalog {
         }
         let details = table.details(&lake, Some(relation_name.to_string()))?;
         let _ = std::fs::remove_file(temporary_parquet);
-        Ok(crate::modules::lake::repository::LakePromotionReceipt::new(
+        Ok(crate::modules::lake::catalog::LakePromotionReceipt::new(
             details,
             has_existing.then_some(backup_name),
         ))
@@ -440,7 +440,8 @@ mod tests {
     fn dbt_promotion_uses_duckdb_catalog_for_attached_lake_tables() {
         let connection = Connection::open_in_memory().unwrap();
         let catalog = LakeCatalog::new(uuid::Uuid::new_v4());
-        let table = catalog.table(&crate::modules::lake::LakeTableName::new("nonexistent").unwrap());
+        let table =
+            catalog.table(&crate::modules::lake::LakeTableName::new("nonexistent").unwrap());
         // duckdb_tables exists in duckdb
         let exists = table.exists(&connection);
         assert!(exists.is_ok());

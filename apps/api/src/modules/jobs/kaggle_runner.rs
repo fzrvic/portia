@@ -83,7 +83,10 @@ impl KaggleRawImportService {
         match self.run_command_inner(command.clone(), context).await {
             Ok(result) => Ok(result),
             Err(error) => {
-                let _ = self.jobs.fail_kaggle_import_job(command.job_id, &error).await;
+                let _ = self
+                    .jobs
+                    .fail_kaggle_import_job(command.job_id, &error)
+                    .await;
                 Err(error)
             }
         }
@@ -98,7 +101,9 @@ impl KaggleRawImportService {
         if context.is_cancelled() {
             return Err("Kaggle dataset import cancelled".to_string());
         }
-        if let Ok(Some((raw_asset_id, files_imported))) = self.jobs.get_imported_file_count(job_id).await {
+        if let Ok(Some((raw_asset_id, files_imported))) =
+            self.jobs.get_imported_file_count(job_id).await
+        {
             return Ok(KaggleRawImportResult {
                 job_id,
                 raw_asset_id,
@@ -108,7 +113,9 @@ impl KaggleRawImportService {
         let _ = self.jobs.start_kaggle_import_job(job_id).await;
         context.heartbeat();
         let raw_asset_id = Uuid::new_v4();
-        let original = self.storage.original_path(raw_asset_id, &command.file_name)?;
+        let original = self
+            .storage
+            .original_path(raw_asset_id, &command.file_name)?;
         let progress = KaggleProgress {
             jobs: self.jobs.clone(),
             job_id,
@@ -284,11 +291,13 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
+    #[cfg(test)]
+    use crate::modules::raw_assets::importer::MockKaggleImporter;
+    #[cfg(test)]
+    use crate::modules::raw_assets::storage::MockRawStorageManager;
     use crate::modules::raw_assets::{
         model::KaggleImportJob as DatasetImportJobRecord,
-        repository::{
-            MockKaggleImporter, MockRawJobRepository, MockRawRepository, MockRawStorageManager,
-        },
+        repository::{MockRawJobRepository, MockRawRepository},
     };
     use crate::shared::temporal::{TaskContext, UncancellableTask};
     use crate::shared::workload::{
@@ -525,10 +534,60 @@ mod tests {
         assert!(pwd_cmd.is_err());
 
         // Reject empty or nil fields
-        assert!(KaggleRawImportCommand::new(Uuid::nil(), ws_id, "ref", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(KaggleRawImportCommand::new(job_id, Uuid::nil(), "ref", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(KaggleRawImportCommand::new(job_id, ws_id, "", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(KaggleRawImportCommand::new(job_id, ws_id, "ref", "", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(KaggleRawImportCommand::new(job_id, ws_id, "ref", "file", "", None, serde_json::json!({}), 1024).is_err());
+        assert!(KaggleRawImportCommand::new(
+            Uuid::nil(),
+            ws_id,
+            "ref",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(KaggleRawImportCommand::new(
+            job_id,
+            Uuid::nil(),
+            "ref",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(KaggleRawImportCommand::new(
+            job_id,
+            ws_id,
+            "",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(KaggleRawImportCommand::new(
+            job_id,
+            ws_id,
+            "ref",
+            "",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(KaggleRawImportCommand::new(
+            job_id,
+            ws_id,
+            "ref",
+            "file",
+            "",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
     }
 }

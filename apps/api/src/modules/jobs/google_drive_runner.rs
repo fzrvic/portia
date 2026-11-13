@@ -83,7 +83,10 @@ impl GoogleDriveRawImportService {
         match self.run_command_inner(command.clone(), context).await {
             Ok(result) => Ok(result),
             Err(error) => {
-                let _ = self.jobs.fail_google_drive_import_job(command.job_id, &error).await;
+                let _ = self
+                    .jobs
+                    .fail_google_drive_import_job(command.job_id, &error)
+                    .await;
                 Err(error)
             }
         }
@@ -98,7 +101,9 @@ impl GoogleDriveRawImportService {
         if context.is_cancelled() {
             return Err("Google Drive import cancelled".to_string());
         }
-        if let Ok(Some((raw_asset_id, files_imported))) = self.jobs.get_imported_file_count(job_id).await {
+        if let Ok(Some((raw_asset_id, files_imported))) =
+            self.jobs.get_imported_file_count(job_id).await
+        {
             return Ok(GoogleDriveRawImportResult {
                 job_id,
                 raw_asset_id,
@@ -108,7 +113,9 @@ impl GoogleDriveRawImportService {
         let _ = self.jobs.start_google_drive_import_job(job_id).await;
         context.heartbeat();
         let raw_asset_id = Uuid::new_v4();
-        let original = self.storage.original_path(raw_asset_id, &command.file_name)?;
+        let original = self
+            .storage
+            .original_path(raw_asset_id, &command.file_name)?;
         let progress = GoogleDriveProgress {
             jobs: self.jobs.clone(),
             job_id,
@@ -241,12 +248,13 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
+    #[cfg(test)]
+    use crate::modules::raw_assets::importer::MockGoogleDriveImporter;
+    #[cfg(test)]
+    use crate::modules::raw_assets::storage::MockRawStorageManager;
     use crate::modules::raw_assets::{
         model::GoogleDriveImportJob as GoogleDriveImportJobRecord,
-        repository::{
-            MockGoogleDriveImporter, MockGoogleDriveJobRepository, MockRawRepository,
-            MockRawStorageManager,
-        },
+        repository::{MockGoogleDriveJobRepository, MockRawRepository},
     };
     use crate::shared::temporal::{TaskContext, UncancellableTask};
     use crate::shared::workload::{
@@ -467,10 +475,60 @@ mod tests {
         assert!(secret_cmd.is_err());
 
         // Reject empty or nil fields
-        assert!(GoogleDriveRawImportCommand::new(Uuid::nil(), ws_id, "id", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(GoogleDriveRawImportCommand::new(job_id, Uuid::nil(), "id", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "", "file", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "id", "", "name", None, serde_json::json!({}), 1024).is_err());
-        assert!(GoogleDriveRawImportCommand::new(job_id, ws_id, "id", "file", "", None, serde_json::json!({}), 1024).is_err());
+        assert!(GoogleDriveRawImportCommand::new(
+            Uuid::nil(),
+            ws_id,
+            "id",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(GoogleDriveRawImportCommand::new(
+            job_id,
+            Uuid::nil(),
+            "id",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(GoogleDriveRawImportCommand::new(
+            job_id,
+            ws_id,
+            "",
+            "file",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(GoogleDriveRawImportCommand::new(
+            job_id,
+            ws_id,
+            "id",
+            "",
+            "name",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
+        assert!(GoogleDriveRawImportCommand::new(
+            job_id,
+            ws_id,
+            "id",
+            "file",
+            "",
+            None,
+            serde_json::json!({}),
+            1024
+        )
+        .is_err());
     }
 }

@@ -60,6 +60,14 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             violations = find_violations(contracts, ["sqlx::", "super::*", "shared::storage", "shared::sql_engine", "Postgres"])
             self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_repositories_only_own_record_persistence(self):
+        files = list(MODULES_DIR.glob("*/repository.rs")) + list(MODULES_DIR.glob("*/repository/*.rs"))
+        non_persistence = {"workflow", "executor", "importer", "catalog", "duckdb_catalog", "storage", "store", "runner", "local_object_storage"}
+        for path in files:
+            self.assertNotIn(path.stem, non_persistence)
+        violations = find_violations(files, ["pub trait " + name for name in ("DatasetWorkflowLauncher", "LakeWorkflowLauncher", "QueryWorkflowLauncher", "QueryEngineExecutor", "KaggleImporter", "GoogleDriveImporter", "RawStorageManager", "LakeCatalogManager", "DbtProjectStore", "WorkspaceStorageCleaner", "EnvironmentSchemaInspector", "EnvironmentDatabaseProvisioner")])
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_legacy_ddd_directories_removed(self):
         for legacy in ("domain", "application", "infrastructure"):
             self.assertFalse(

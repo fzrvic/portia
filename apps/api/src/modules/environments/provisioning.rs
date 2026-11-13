@@ -3,7 +3,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::model::{CreateEnvironmentInput, DataEnvironment, ProviderType};
-use super::repository::{EnvironmentDatabaseProvisioner, EnvironmentRepository};
+use super::repository::EnvironmentRepository;
 
 #[derive(Clone)]
 pub struct EnvironmentProvisioningService {
@@ -249,7 +249,10 @@ mod tests {
             Arc::new(SuccessfulProvisioner),
         );
 
-        let removed = service.reconcile_legacy_environments(&[ws_id]).await.unwrap();
+        let removed = service
+            .reconcile_legacy_environments(&[ws_id])
+            .await
+            .unwrap();
         assert_eq!(removed, 0);
 
         let envs = repository.list(ws_id).await.unwrap();
@@ -257,4 +260,13 @@ mod tests {
         assert!(envs.iter().any(|e| e.provider_type == ProviderType::DuckDb));
         assert!(envs.iter().any(|e| e.provider_type == ProviderType::Sqlite));
     }
+}
+
+#[async_trait::async_trait]
+pub trait EnvironmentDatabaseProvisioner: Send + Sync {
+    async fn provision(
+        &self,
+        environment_id: Uuid,
+        provider: ProviderType,
+    ) -> Result<String, String>;
 }

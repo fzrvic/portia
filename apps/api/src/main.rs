@@ -79,7 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dbt_project_repo = Arc::new(
         modules::dbt::PostgresDbtProjectRepository::new(pool.clone()),
     );
-    let dbt_project_store = modules::dbt::repository::configured_store();
+    let dbt_project_store = modules::dbt::storage::configured_store();
     let dbt_materialization_repo = Arc::new(
         modules::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
     );

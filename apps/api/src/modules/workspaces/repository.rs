@@ -1,4 +1,5 @@
 use sqlx::PgPool;
+
 use uuid::Uuid;
 
 use super::model::{
@@ -34,16 +35,10 @@ pub trait WorkspaceRepository: Send + Sync {
         config: serde_json::Value,
     ) -> Result<StorageLocation, String>;
     async fn details(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDetails>, String>;
-    async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDeletionInventory>, String>;
-}
-
-#[async_trait::async_trait]
-pub trait WorkspaceStorageCleaner: Send + Sync {
-    async fn cleanup_workspace_storage(
+    async fn delete(
         &self,
         workspace_id: Uuid,
-        files: &WorkspaceDeletionInventory,
-    ) -> Result<(), String>;
+    ) -> Result<Option<WorkspaceDeletionInventory>, String>;
 }
 
 #[derive(Clone)]
@@ -180,7 +175,10 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
         }))
     }
 
-    async fn delete(&self, workspace_id: Uuid) -> Result<Option<WorkspaceDeletionInventory>, String> {
+    async fn delete(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Option<WorkspaceDeletionInventory>, String> {
         let raw_asset_ids = sqlx::query_scalar("SELECT id FROM raw_assets WHERE workspace_id = $1")
             .bind(workspace_id)
             .fetch_all(&self.pool)
@@ -207,7 +205,8 @@ impl WorkspaceRepository for PostgresWorkspaceRepository {
 
 #[cfg(test)]
 mod tests {
-    use super::{WorkspaceRepository, WorkspaceStorageCleaner};
+    use super::WorkspaceRepository;
+    use crate::modules::workspaces::cleanup::WorkspaceStorageCleaner;
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {

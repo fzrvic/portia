@@ -106,7 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(learnsql_api::modules::dbt::PostgresDbtProjectRepository::new(
             pool.clone(),
         )),
-        learnsql_api::modules::dbt::repository::configured_store(),
+        learnsql_api::modules::dbt::storage::configured_store(),
         Arc::new(learnsql_api::shared::storage::S3ObjectStore::new()),
     );
     tokio::spawn(async move {

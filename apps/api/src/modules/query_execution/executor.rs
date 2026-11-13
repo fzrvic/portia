@@ -1,5 +1,5 @@
-use super::super::model::QueryEngineError;
-use super::super::model::QueryOutput;
+use super::model::QueryEngineError;
+use super::model::QueryOutput;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]

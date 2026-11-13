@@ -5,7 +5,8 @@ use uuid::Uuid;
 use crate::modules::lake::LakeRepository;
 
 use super::model::{safe_file_name, RawAsset, RawFile};
-use super::repository::{RawRepository, RawStorageManager};
+use super::repository::RawRepository;
+use crate::modules::raw_assets::storage::RawStorageManager;
 
 #[derive(Clone)]
 pub struct RawAssetApplicationService {
@@ -232,9 +233,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::super::model::{ImportProvider, RawAsset, RawAssetFormat, RawAssetName, RawFile};
-    use super::super::repository::{RawRepository, RawStorageManager};
+    use super::super::repository::RawRepository;
     use super::RawAssetApplicationService;
     use crate::modules::lake::repository::MockLakeRepository;
+    use crate::modules::raw_assets::storage::RawStorageManager;
 
     #[derive(Default)]
     struct MockRawRepository {

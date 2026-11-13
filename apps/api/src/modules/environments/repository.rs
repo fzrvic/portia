@@ -1,8 +1,10 @@
 use chrono::{DateTime, Utc};
+
 use sqlx::{FromRow, PgPool};
+
 use uuid::Uuid;
 
-use super::model::{CreateEnvironmentInput, DataEnvironment, ProviderType, TableSchema};
+use super::model::{CreateEnvironmentInput, DataEnvironment, ProviderType};
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -27,24 +29,6 @@ pub trait EnvironmentRepository: Send + Sync {
     async fn list_all(&self) -> Result<Vec<DataEnvironment>, String>;
     async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String>;
     async fn delete_legacy(&self, workspace_id: Uuid) -> Result<u64, String>;
-}
-
-#[async_trait::async_trait]
-pub trait EnvironmentSchemaInspector: Send + Sync {
-    async fn inspect_schema(
-        &self,
-        provider_type: ProviderType,
-        db_path: String,
-    ) -> Result<Vec<TableSchema>, String>;
-}
-
-#[async_trait::async_trait]
-pub trait EnvironmentDatabaseProvisioner: Send + Sync {
-    async fn provision(
-        &self,
-        environment_id: Uuid,
-        provider: ProviderType,
-    ) -> Result<String, String>;
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -206,12 +190,11 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
+
     use uuid::Uuid;
 
-    use super::{
-        DataEnvironment, DataEnvironmentRow, EnvironmentRepository, EnvironmentSchemaInspector,
-        ProviderType,
-    };
+    use super::{DataEnvironment, DataEnvironmentRow, EnvironmentRepository, ProviderType};
+    use crate::modules::environments::schema::EnvironmentSchemaInspector;
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {
@@ -245,7 +228,10 @@ mod tests {
         assert_eq!(record.provider_type, ProviderType::DuckDb);
         assert_eq!(record.engine_type, "DUCKDB_FILE");
         assert_eq!(record.storage_type, "BACKEND_FILE");
-        assert_eq!(record.config, serde_json::json!({"db_path": "/tmp/duck.db"}));
+        assert_eq!(
+            record.config,
+            serde_json::json!({"db_path": "/tmp/duck.db"})
+        );
         assert_eq!(record.created_at, now);
     }
 }

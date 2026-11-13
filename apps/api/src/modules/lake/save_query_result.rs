@@ -5,7 +5,8 @@ use uuid::Uuid;
 use super::model::{
     LakeChangeEvent, LakeChangeType, LakeProducer, LakeProducerType, LakeTable, LakeTableName,
 };
-use super::repository::{LakeCatalogManager, LakeRepository};
+use super::repository::LakeRepository;
+use crate::modules::lake::catalog::LakeCatalogManager;
 use crate::modules::{
     environments::EnvironmentRepository,
     jobs::LakeChangeOutboxRepository,
@@ -190,13 +191,15 @@ impl SaveQueryResultToLake {
         {
             Ok(table) => table,
             Err(error) => {
-                self.compensate(workspace_id, asset_id, None, &table_name).await;
+                self.compensate(workspace_id, asset_id, None, &table_name)
+                    .await;
                 return Err(error);
             }
         };
 
         if let Err(error) = self.raw_storage.upload_asset(asset_id).await {
-            self.compensate(workspace_id, asset_id, Some(table.id), &table_name).await;
+            self.compensate(workspace_id, asset_id, Some(table.id), &table_name)
+                .await;
             return Err(error);
         }
 
@@ -239,19 +242,18 @@ impl SaveQueryResultToLake {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::model::{ImportedLakeTable, LakeTableStatus};
-    use super::super::repository::{MockLakeCatalogManager, MockLakeRepository};
+    use super::super::repository::MockLakeRepository;
+    use super::*;
+    #[cfg(test)]
+    use crate::modules::lake::catalog::MockLakeCatalogManager;
+    #[cfg(test)]
+    use crate::modules::raw_assets::storage::MockRawStorageManager;
     use crate::modules::{
-        environments::{
-            repository::MockEnvironmentRepository, DataEnvironment, ProviderType,
-        },
-        query_execution::{
-            repository::MockQueryExecutionRepository, QueryExecution,
-        },
+        environments::{repository::MockEnvironmentRepository, DataEnvironment, ProviderType},
+        query_execution::{repository::MockQueryExecutionRepository, QueryExecution},
         raw_assets::{
-            repository::{MockRawRepository, MockRawStorageManager},
-            ImportProvider, RawAsset, RawAssetFormat, RawAssetName,
+            repository::MockRawRepository, ImportProvider, RawAsset, RawAssetFormat, RawAssetName,
         },
     };
     use crate::shared::schema::RelationSchema;
@@ -350,12 +352,10 @@ mod tests {
         )
         .unwrap();
         let exec_clone = exec.clone();
-        query_repo
-            .expect_get()
-            .returning(move |_, _| {
-                let val = exec_clone.clone();
-                Box::pin(async move { Ok(Some(val)) })
-            });
+        query_repo.expect_get().returning(move |_, _| {
+            let val = exec_clone.clone();
+            Box::pin(async move { Ok(Some(val)) })
+        });
 
         let env_repo = MockEnvironmentRepository::new();
 
@@ -385,9 +385,8 @@ mod tests {
         lake_repo
             .expect_lake_table_name_exists()
             .returning(|_, _| Box::pin(async { Ok(false) }));
-        lake_repo
-            .expect_create_lake_table()
-            .returning(move |ws, name, src, _rf, origin, row_count, schema| {
+        lake_repo.expect_create_lake_table().returning(
+            move |ws, name, src, _rf, origin, row_count, schema| {
                 let tname = LakeTableName::new(name).unwrap();
                 let rschema = RelationSchema::from_lake_schema(name, row_count, &schema).unwrap();
                 let _ = src;
@@ -403,7 +402,8 @@ mod tests {
                         Utc::now(),
                     ))
                 })
-            });
+            },
+        );
 
         let mut raw_repo = MockRawRepository::new();
         raw_repo
@@ -453,9 +453,7 @@ mod tests {
             .expect_import_parquet_file()
             .returning(|_, _, name| {
                 let tname = name.clone();
-                Box::pin(async move {
-                    ImportedLakeTable::new(tname, 1, vec![], None)
-                })
+                Box::pin(async move { ImportedLakeTable::new(tname, 1, vec![], None) })
             });
 
         let mut raw_storage = MockRawStorageManager::new();
@@ -489,12 +487,10 @@ mod tests {
         )
         .unwrap();
         let exec_clone2 = exec.clone();
-        query_repo
-            .expect_get()
-            .returning(move |_, _| {
-                let val = exec_clone2.clone();
-                Box::pin(async move { Ok(Some(val)) })
-            });
+        query_repo.expect_get().returning(move |_, _| {
+            let val = exec_clone2.clone();
+            Box::pin(async move { Ok(Some(val)) })
+        });
 
         let mut env_repo = MockEnvironmentRepository::new();
         let env = DataEnvironment {
@@ -508,12 +504,10 @@ mod tests {
             created_at: Utc::now(),
         };
         let env_clone = env.clone();
-        env_repo
-            .expect_find()
-            .returning(move |_, _| {
-                let val = env_clone.clone();
-                Box::pin(async move { Ok(Some(val)) })
-            });
+        env_repo.expect_find().returning(move |_, _| {
+            let val = env_clone.clone();
+            Box::pin(async move { Ok(Some(val)) })
+        });
 
         let service = SaveQueryResultToLake::new(
             Arc::new(lake_repo),

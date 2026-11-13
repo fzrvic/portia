@@ -12,7 +12,8 @@ use std::{
 use chrono::{DateTime, Duration, Utc};
 use tracing::{info, warn};
 
-use super::repository::{DbtMaterializationRepository, DbtProjectRepository, DbtProjectStore};
+use super::repository::{DbtMaterializationRepository, DbtProjectRepository};
+use crate::modules::dbt::storage::DbtProjectStore;
 use crate::shared::storage::ObjectStore;
 
 pub const DBT_RETENTION_DAYS: i64 = 7;
@@ -181,11 +182,7 @@ impl DbtRetentionService {
             "purged",
             summary.revisions_purged as u64,
         );
-        crate::shared::observability::METRICS.retention(
-            "all",
-            "failed",
-            summary.failures as u64,
-        );
+        crate::shared::observability::METRICS.retention("all", "failed", summary.failures as u64);
         Ok(summary)
     }
 }
@@ -199,17 +196,18 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
-    use super::{
-        artifact_prefix, retention_interval_from, DbtRetentionPolicy, DbtRetentionService,
-        DBT_RETENTION_DAYS,
-    };
     use super::super::model::{
         DbtMaterializationRun, DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject,
         DbtProjectRevision, MaterializationStatus, RevisionStatus,
     };
     use super::super::repository::{
-        DbtMaterializationRepository, DbtProjectRepository, DbtProjectStore, DbtRepositoryError,
+        DbtMaterializationRepository, DbtProjectRepository, DbtRepositoryError,
     };
+    use super::{
+        artifact_prefix, retention_interval_from, DbtRetentionPolicy, DbtRetentionService,
+        DBT_RETENTION_DAYS,
+    };
+    use crate::modules::dbt::storage::DbtProjectStore;
     use crate::shared::storage::ObjectStore;
 
     #[derive(Default)]

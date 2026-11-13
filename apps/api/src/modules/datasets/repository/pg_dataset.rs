@@ -1,10 +1,17 @@
 use super::super::model::Dataset;
+
 use super::super::model::DatasetName;
+
 use super::*;
+
 use chrono::DateTime;
+
 use chrono::Utc;
+
 use sqlx::FromRow;
+
 use sqlx::PgPool;
+
 use uuid::Uuid;
 
 #[derive(Debug, Clone, FromRow)]
@@ -212,9 +219,11 @@ impl DatasetRepository for PostgresDatasetRepository {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
+
     use uuid::Uuid;
 
-    use super::{DatasetJobRepository, DatasetRepository, DatasetRow, DatasetWorkflowLauncher};
+    use super::{DatasetJobRepository, DatasetRepository, DatasetRow};
+    use crate::modules::datasets::workflow::DatasetWorkflowLauncher;
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {

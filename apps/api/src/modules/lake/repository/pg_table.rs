@@ -1,14 +1,25 @@
 use super::super::model::LakeProducer;
+
 use super::super::model::LakeProducerType;
+
 use super::super::model::LakeTable;
+
 use super::super::model::LakeTableName;
+
 use super::super::model::LakeTableStatus;
+
 use super::*;
+
 use crate::shared::schema::RelationSchema;
+
 use chrono::DateTime;
+
 use chrono::Utc;
+
 use sqlx::FromRow;
+
 use sqlx::PgPool;
+
 use uuid::Uuid;
 
 #[derive(Debug, Clone, FromRow)]
@@ -387,13 +398,13 @@ impl LakeRepository for PostgresLakeRepository {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
+
     use uuid::Uuid;
 
-    use super::{
-        LakeCatalogManager, LakeJobRepository, LakeRepository, LakeTableOriginRow, LakeTableRow,
-        LakeWorkflowLauncher,
-    };
+    use super::{LakeJobRepository, LakeRepository, LakeTableOriginRow, LakeTableRow};
+    use crate::modules::lake::catalog::LakeCatalogManager;
     use crate::modules::lake::model::LakeProducerType;
+    use crate::modules::lake::workflow::LakeWorkflowLauncher;
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {

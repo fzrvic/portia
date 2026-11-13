@@ -97,7 +97,10 @@ impl LakeIngestionService {
         match self.run_command_inner(command.clone(), context).await {
             Ok(result) => Ok(result),
             Err(error) => {
-                let _ = self.job_repo.fail_lake_import_job(command.job_id, &error).await;
+                let _ = self
+                    .job_repo
+                    .fail_lake_import_job(command.job_id, &error)
+                    .await;
                 Err(error)
             }
         }
@@ -112,8 +115,8 @@ impl LakeIngestionService {
         let workspace_id = command.workspace_id;
         if let Ok(Some(job)) = self.job_repo.find_lake_import_job_by_id(job_id).await {
             if job.status == "COMPLETED" {
-                let ids: Vec<Uuid> =
-                    serde_json::from_value(job.created_table_ids).map_err(|error| error.to_string())?;
+                let ids: Vec<Uuid> = serde_json::from_value(job.created_table_ids)
+                    .map_err(|error| error.to_string())?;
                 return Ok(LakeIngestionResult {
                     job_id,
                     workspace_id: job.workspace_id,
@@ -142,13 +145,17 @@ impl LakeIngestionService {
                 self.compensate(workspace_id, &created).await;
                 return Err(error);
             }
-            let requested = command.table_names.get(&file.id).cloned().unwrap_or_else(|| {
-                std::path::Path::new(&file.original_file_name)
-                    .file_stem()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or("table")
-                    .to_string()
-            });
+            let requested = command
+                .table_names
+                .get(&file.id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    std::path::Path::new(&file.original_file_name)
+                        .file_stem()
+                        .and_then(|value| value.to_str())
+                        .unwrap_or("table")
+                        .to_string()
+                });
             let requested = LakeTableName::new(&requested)?;
             let imports = match self
                 .catalog
@@ -191,10 +198,7 @@ impl LakeIngestionService {
                         created.push((record.id, imported.name));
                     }
                     Err(error) => {
-                        let _ = self
-                            .catalog
-                            .drop_table(workspace_id, &imported.name)
-                            .await;
+                        let _ = self.catalog.drop_table(workspace_id, &imported.name).await;
                         self.compensate(workspace_id, &created).await;
                         return Err(error);
                     }
@@ -344,12 +348,16 @@ impl LakeIngestionService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(test)]
+    use crate::modules::lake::catalog::MockLakeCatalogManager;
+    #[cfg(test)]
+    use crate::modules::raw_assets::storage::MockRawStorageManager;
     use crate::modules::{
         lake::{
             model::LakeImportJob as LakeImportJobRecord,
-            repository::{MockLakeCatalogManager, MockLakeJobRepository, MockLakeRepository},
+            repository::{MockLakeJobRepository, MockLakeRepository},
         },
-        raw_assets::repository::{MockRawRepository, MockRawStorageManager},
+        raw_assets::repository::MockRawRepository,
     };
     use crate::shared::temporal::TaskContext;
     use crate::shared::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
@@ -435,16 +443,15 @@ mod tests {
         let ws_id = Uuid::new_v4();
         let file_id = Uuid::new_v4();
 
-        let valid = LakeIngestionCommand::new(
-            job_id,
-            ws_id,
-            vec![file_id],
-            HashMap::new(),
-        );
+        let valid = LakeIngestionCommand::new(job_id, ws_id, vec![file_id], HashMap::new());
         assert!(valid.is_ok());
 
-        assert!(LakeIngestionCommand::new(Uuid::nil(), ws_id, vec![file_id], HashMap::new()).is_err());
-        assert!(LakeIngestionCommand::new(job_id, Uuid::nil(), vec![file_id], HashMap::new()).is_err());
+        assert!(
+            LakeIngestionCommand::new(Uuid::nil(), ws_id, vec![file_id], HashMap::new()).is_err()
+        );
+        assert!(
+            LakeIngestionCommand::new(job_id, Uuid::nil(), vec![file_id], HashMap::new()).is_err()
+        );
         assert!(LakeIngestionCommand::new(job_id, ws_id, vec![], HashMap::new()).is_err());
     }
 
@@ -455,12 +462,7 @@ mod tests {
         let file_id = Uuid::new_v4();
         let table_id = Uuid::new_v4();
 
-        let cmd = LakeIngestionCommand::new(
-            job_id,
-            ws_id,
-            vec![file_id],
-            HashMap::new(),
-        ).unwrap();
+        let cmd = LakeIngestionCommand::new(job_id, ws_id, vec![file_id], HashMap::new()).unwrap();
 
         let mut job_repo = MockLakeJobRepository::new();
         job_repo
@@ -499,4 +501,3 @@ mod tests {
         assert_eq!(res.created_tables, 1);
     }
 }
-

@@ -7,7 +7,8 @@ use crate::shared::workload::LimitedWorkloadService;
 pub use crate::shared::temporal::commands::QueryExecutionCommand;
 
 use super::model::QueryOutput;
-use super::repository::{QueryEngineExecutor, QueryExecutionRepository};
+use super::repository::QueryExecutionRepository;
+use crate::modules::query_execution::executor::QueryEngineExecutor;
 
 #[derive(Debug, Clone)]
 pub struct QueryExecutionRunResult {
@@ -142,7 +143,10 @@ impl QueryExecutionRunnerService {
         match self.run_command_inner(command.clone(), context).await {
             Ok(output) => Ok(output),
             Err(error) => {
-                let _ = self.executions.fail_execution(command.execution_id, &error).await;
+                let _ = self
+                    .executions
+                    .fail_execution(command.execution_id, &error)
+                    .await;
                 Err(error)
             }
         }
@@ -242,11 +246,13 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use crate::shared::temporal::{TaskContext, UncancellableTask};
-    use crate::modules::query_execution::model::{QueryEngineError, QueryExecutionTask, QueryOutput};
-    use crate::modules::query_execution::repository::{
-        MockQueryEngineExecutor, MockQueryExecutionRepository,
+    #[cfg(test)]
+    use crate::modules::query_execution::executor::MockQueryEngineExecutor;
+    use crate::modules::query_execution::model::{
+        QueryEngineError, QueryExecutionTask, QueryOutput,
     };
+    use crate::modules::query_execution::repository::MockQueryExecutionRepository;
+    use crate::shared::temporal::{TaskContext, UncancellableTask};
     use crate::shared::workload::{
         LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
     };
@@ -436,12 +442,38 @@ mod tests {
         );
         assert!(valid.is_ok());
 
-        assert!(QueryExecutionCommand::new(Uuid::nil(), ws_id, "DUCKDB", "/tmp/db", "SELECT 1", "EDITOR").is_err());
-        assert!(QueryExecutionCommand::new(exec_id, Uuid::nil(), "DUCKDB", "/tmp/db", "SELECT 1", "EDITOR").is_err());
-        assert!(QueryExecutionCommand::new(exec_id, ws_id, "", "/tmp/db", "SELECT 1", "EDITOR").is_err());
-        assert!(QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "", "SELECT 1", "EDITOR").is_err());
-        assert!(QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "/tmp/db", "", "EDITOR").is_err());
-        assert!(QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "/tmp/db", "SELECT 1", "").is_err());
+        assert!(QueryExecutionCommand::new(
+            Uuid::nil(),
+            ws_id,
+            "DUCKDB",
+            "/tmp/db",
+            "SELECT 1",
+            "EDITOR"
+        )
+        .is_err());
+        assert!(QueryExecutionCommand::new(
+            exec_id,
+            Uuid::nil(),
+            "DUCKDB",
+            "/tmp/db",
+            "SELECT 1",
+            "EDITOR"
+        )
+        .is_err());
+        assert!(
+            QueryExecutionCommand::new(exec_id, ws_id, "", "/tmp/db", "SELECT 1", "EDITOR")
+                .is_err()
+        );
+        assert!(
+            QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "", "SELECT 1", "EDITOR").is_err()
+        );
+        assert!(
+            QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "/tmp/db", "", "EDITOR").is_err()
+        );
+        assert!(
+            QueryExecutionCommand::new(exec_id, ws_id, "DUCKDB", "/tmp/db", "SELECT 1", "")
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -459,10 +491,14 @@ mod tests {
         .unwrap();
 
         let mut repo = MockQueryExecutionRepository::new();
-        repo.expect_find_task().returning(|_| Box::pin(async { Ok(None) }));
-        repo.expect_start_execution().returning(|_| Box::pin(async { Ok(()) }));
-        repo.expect_complete_execution().returning(|_, _, _, _| Box::pin(async { Ok(()) }));
-        repo.expect_prune_historical().returning(|_| Box::pin(async { Ok(()) }));
+        repo.expect_find_task()
+            .returning(|_| Box::pin(async { Ok(None) }));
+        repo.expect_start_execution()
+            .returning(|_| Box::pin(async { Ok(()) }));
+        repo.expect_complete_execution()
+            .returning(|_, _, _, _| Box::pin(async { Ok(()) }));
+        repo.expect_prune_historical()
+            .returning(|_| Box::pin(async { Ok(()) }));
 
         let mut engine = MockQueryEngineExecutor::new();
         engine.expect_execute_query().returning(|_, _, _, _| {

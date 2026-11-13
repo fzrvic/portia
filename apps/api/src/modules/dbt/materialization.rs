@@ -8,11 +8,13 @@ use super::{
     model::MaterializationStatus,
     repository::{DbtMaterializationRepository, DbtProjectRepository},
 };
+
 use crate::shared::temporal::TaskContext;
 
 pub use crate::shared::temporal::commands::DbtMaterializationCommand;
 
-pub use super::repository::runner::{DbtRunRequest, DbtRunResult};
+pub use crate::modules::dbt::runner::DbtRunRequest;
+pub use crate::modules::dbt::runner::DbtRunResult;
 
 #[async_trait::async_trait]
 pub trait DbtLakePromoter: Send + Sync {
@@ -162,6 +164,7 @@ mod tests {
 
     use super::super::model::{DbtMaterializationRun, DbtModel, MaterializationStatus};
     use super::super::repository::{MockDbtMaterializationRepository, MockDbtProjectRepository};
+
     use crate::shared::temporal::{TaskContext, UncancellableTask};
 
     use super::{DbtLakePromoter, DbtMaterializationService, DbtRunResult};
@@ -304,19 +307,23 @@ mod tests {
         let model_id = Uuid::new_v4();
         let rev_id = Uuid::new_v4();
 
-        let valid = DbtMaterializationCommand::new(
-            run_id,
-            ws_id,
-            proj_id,
-            model_id,
-            rev_id,
-        );
+        let valid = DbtMaterializationCommand::new(run_id, ws_id, proj_id, model_id, rev_id);
         assert!(valid.is_ok());
 
-        assert!(DbtMaterializationCommand::new(Uuid::nil(), ws_id, proj_id, model_id, rev_id).is_err());
-        assert!(DbtMaterializationCommand::new(run_id, Uuid::nil(), proj_id, model_id, rev_id).is_err());
-        assert!(DbtMaterializationCommand::new(run_id, ws_id, Uuid::nil(), model_id, rev_id).is_err());
-        assert!(DbtMaterializationCommand::new(run_id, ws_id, proj_id, Uuid::nil(), rev_id).is_err());
-        assert!(DbtMaterializationCommand::new(run_id, ws_id, proj_id, model_id, Uuid::nil()).is_err());
+        assert!(
+            DbtMaterializationCommand::new(Uuid::nil(), ws_id, proj_id, model_id, rev_id).is_err()
+        );
+        assert!(
+            DbtMaterializationCommand::new(run_id, Uuid::nil(), proj_id, model_id, rev_id).is_err()
+        );
+        assert!(
+            DbtMaterializationCommand::new(run_id, ws_id, Uuid::nil(), model_id, rev_id).is_err()
+        );
+        assert!(
+            DbtMaterializationCommand::new(run_id, ws_id, proj_id, Uuid::nil(), rev_id).is_err()
+        );
+        assert!(
+            DbtMaterializationCommand::new(run_id, ws_id, proj_id, model_id, Uuid::nil()).is_err()
+        );
     }
 }

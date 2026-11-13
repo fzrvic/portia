@@ -1,14 +1,25 @@
 use super::super::model::ImportProvider;
+
 use super::super::model::RawAsset;
+
 use super::super::model::RawAssetFormat;
+
 use super::super::model::RawAssetName;
+
 use super::super::model::RawFile;
+
 use super::*;
+
 use chrono::DateTime;
+
 use chrono::Utc;
+
 use sqlx::FromRow;
+
 use sqlx::PgPool;
+
 use std::path::Path;
+
 use uuid::Uuid;
 
 #[derive(Debug, Clone, FromRow)]
@@ -270,12 +281,15 @@ impl RawRepository for PostgresRawRepository {
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
+
     use uuid::Uuid;
 
     use super::{
-        GoogleDriveImporter, GoogleDriveJobRepository, KaggleImporter, RawAssetRow, RawFileRow,
-        RawJobRepository, RawRepository, RawStorageManager,
+        GoogleDriveJobRepository, RawAssetRow, RawFileRow, RawJobRepository, RawRepository,
     };
+    use crate::modules::raw_assets::importer::GoogleDriveImporter;
+    use crate::modules::raw_assets::importer::KaggleImporter;
+    use crate::modules::raw_assets::storage::RawStorageManager;
 
     #[test]
     fn repository_contracts_support_trait_object_injection() {
