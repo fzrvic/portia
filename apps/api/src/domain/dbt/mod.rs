@@ -1,11 +1,8 @@
-pub mod execution_policy;
-pub mod materialization_run;
-pub mod model;
-pub mod project;
-pub mod status;
+//! dbt domain models (re-export).
 
-pub use execution_policy::{validate_model_template, APPROVED_PACKAGES};
-pub use materialization_run::DbtMaterializationRun;
-pub use model::{DbtModel, DbtModelMutation, DbtModelMutationResult, DbtTestDefinition, ModelDefinition};
-pub use project::{validate_project_name, DbtProject, DbtProjectName, DbtProjectRevision};
-pub use status::{MaterializationStatus, RevisionStatus};
+pub use crate::modules::dbt::model::{
+    execution_policy, materialization_run, model, project, status, validate_model_template,
+    validate_project_name, DbtMaterializationRun, DbtModel, DbtModelMutation,
+    DbtModelMutationResult, DbtProject, DbtProjectName, DbtProjectRevision, DbtTestDefinition,
+    MaterializationStatus, ModelDefinition, RevisionStatus, APPROVED_PACKAGES,
+};

@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -5,22 +8,17 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::{
-    application::{
-        ports::{
-            dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
-            lake::LakeImportJobRecord as LakeImportJob,
-            workspace_lake_refresh::EnvironmentLakeRefreshState,
-        },
-        LakeApplicationService,
-    },
-    domain::lake::{LakeProducer, LakeTable},
-    routes::{internal_error_string, ApiResult},
-    AppState,
+use crate::application::ports::{
+    dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
+    workspace_lake_refresh::EnvironmentLakeRefreshState,
 };
+use crate::routes::{internal_error_string, ApiResult};
+use crate::AppState;
+
+use super::model::{LakeImportJob, LakeProducer, LakeTable};
+use super::service::LakeApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeTableFromQueryReq {
@@ -38,7 +36,7 @@ pub struct CreateLakeTableFromQueryRes {
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeImportReq {
     pub raw_file_ids: Vec<Uuid>,
-    pub table_names: std::collections::HashMap<Uuid, String>,
+    pub table_names: HashMap<Uuid, String>,
 }
 
 fn lake_service(state: &AppState) -> LakeApplicationService {
@@ -200,11 +198,7 @@ pub async fn create_table_from_query(
     };
 
     let lake_table = lake_service(&state)
-        .create_lake_table_from_query(
-            workspace_id,
-            payload.name,
-            payload.execution_id,
-        )
+        .create_lake_table_from_query(workspace_id, payload.name, payload.execution_id)
         .await
         .map_err(|err| {
             if err.contains("already exists") {

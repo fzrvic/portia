@@ -1,15 +1,13 @@
-//! Application-owned repository contracts for the dbt bounded context.
+//! Application-owned repository contracts for dbt (re-export).
 
-mod error;
-mod materialization;
-mod project;
-
-pub use crate::domain::dbt::{DbtMaterializationRun, DbtModel, DbtProject, DbtProjectRevision};
-pub use error::DbtRepositoryError;
-pub use materialization::DbtMaterializationRepository;
-pub use project::DbtProjectRepository;
+pub use crate::modules::dbt::model::{
+    DbtMaterializationRun, DbtModel, DbtProject, DbtProjectRevision,
+};
+pub use crate::modules::dbt::repository::{
+    DbtMaterializationRepository, DbtProjectRepository, DbtRepositoryError,
+};
 
 #[cfg(test)]
-pub use materialization::MockDbtMaterializationRepository;
-#[cfg(test)]
-pub use project::MockDbtProjectRepository;
+pub use crate::modules::dbt::repository::{
+    MockDbtMaterializationRepository, MockDbtProjectRepository,
+};

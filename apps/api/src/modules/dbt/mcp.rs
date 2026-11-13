@@ -1,17 +1,12 @@
-use super::super::{
-    error::{invalid, mcp_error, structured},
-    types::{
-        CancelDbtMaterializationInput, CreateDbtProjectInput, DbtMaterializationRunResult,
-        DbtModelInput, DbtModelResult, DbtProjectResult, DeleteDbtModelInput,
-        DeleteDbtProjectInput, GetDbtMaterializationInput, StartDbtMaterializationInput,
-        UpdateDbtProjectInput,
-    },
-    McpServer,
+use crate::mcp::types::{
+    CancelDbtMaterializationInput, CreateDbtProjectInput, DbtMaterializationRunResult,
+    DbtModelInput, DbtModelResult, DbtProjectResult, DeleteDbtModelInput, DeleteDbtProjectInput,
+    GetDbtMaterializationInput, StartDbtMaterializationInput, UpdateDbtProjectInput,
 };
-use crate::{
-    application::dbt::{DbtProjectApplicationService, StartMaterializationError},
-    domain::dbt::{DbtTestDefinition, ModelDefinition},
-};
+use crate::mcp::McpServer;
+use crate::shared::error::{mcp_error, mcp_invalid as invalid, mcp_structured as structured};
+use super::model::{DbtTestDefinition, ModelDefinition};
+use super::service::{DbtProjectApplicationService, StartMaterializationError};
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 
 fn service(server: &McpServer) -> DbtProjectApplicationService {
@@ -25,7 +20,7 @@ fn service(server: &McpServer) -> DbtProjectApplicationService {
     )
 }
 impl McpServer {
-    pub(super) async fn cancel_dbt_materialization_impl(
+    pub(crate) async fn cancel_dbt_materialization_impl(
         &self,
         Parameters(input): Parameters<CancelDbtMaterializationInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -58,7 +53,7 @@ impl McpServer {
                 .ok_or_else(|| invalid("dbt materialization run not found"))?,
         ))
     }
-    pub(super) async fn create_dbt_project_impl(
+    pub(crate) async fn create_dbt_project_impl(
         &self,
         Parameters(input): Parameters<CreateDbtProjectInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -69,7 +64,7 @@ impl McpServer {
                 .map_err(mcp_error)?,
         ))
     }
-    pub(super) async fn create_dbt_model_impl(
+    pub(crate) async fn create_dbt_model_impl(
         &self,
         Parameters(input): Parameters<DbtModelInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -96,7 +91,7 @@ impl McpServer {
                 .map_err(mcp_error)?,
         ))
     }
-    pub(super) async fn delete_dbt_project_impl(
+    pub(crate) async fn delete_dbt_project_impl(
         &self,
         Parameters(input): Parameters<DeleteDbtProjectInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -129,7 +124,7 @@ impl McpServer {
             .map_err(mcp_error)?;
         structured(serde_json::json!({"deleted": deleted, "projectId": input.project_id}))
     }
-    pub(super) async fn update_dbt_project_impl(
+    pub(crate) async fn update_dbt_project_impl(
         &self,
         Parameters(input): Parameters<UpdateDbtProjectInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -145,7 +140,7 @@ impl McpServer {
             .ok_or_else(|| invalid("dbt project not found"))?;
         structured(DbtProjectResult::from(project))
     }
-    pub(super) async fn update_dbt_model_impl(
+    pub(crate) async fn update_dbt_model_impl(
         &self,
         Parameters(input): Parameters<DbtModelInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -175,7 +170,7 @@ impl McpServer {
             .ok_or_else(|| invalid("dbt model not found"))?;
         structured(DbtModelResult::from(model))
     }
-    pub(super) async fn delete_dbt_model_impl(
+    pub(crate) async fn delete_dbt_model_impl(
         &self,
         Parameters(input): Parameters<DeleteDbtModelInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -209,7 +204,7 @@ impl McpServer {
         structured(serde_json::json!({"deleted": deleted, "modelId": input.model_id}))
     }
 
-    pub(super) async fn start_dbt_materialization_impl(
+    pub(crate) async fn start_dbt_materialization_impl(
         &self,
         Parameters(input): Parameters<StartDbtMaterializationInput>,
     ) -> Result<CallToolResult, McpError> {
@@ -251,7 +246,7 @@ impl McpServer {
         structured(DbtMaterializationRunResult::from(run))
     }
 
-    pub(super) async fn get_dbt_materialization_impl(
+    pub(crate) async fn get_dbt_materialization_impl(
         &self,
         Parameters(input): Parameters<GetDbtMaterializationInput>,
     ) -> Result<CallToolResult, McpError> {

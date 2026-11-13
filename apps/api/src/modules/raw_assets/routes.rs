@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     extract::{Multipart, Path, Query, State},
     http::StatusCode,
@@ -5,24 +7,18 @@ use axum::{
     Json, Router,
 };
 use serde::Deserialize;
-use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::valid_name;
-use crate::{
-    application::{
-        ports::{
-            google_drive_job::GoogleDriveImportJobRecord as GoogleDriveImportJob,
-            raw::KaggleSearchResultRecord as KaggleSearchResult,
-            raw_job::DatasetImportJobRecord as DatasetImportJob,
-        },
-        RawAssetApplicationService,
-    },
-    domain::raw_assets::{RawAsset, RawFile},
-    routes::{bad, bad_request, internal_error_string, io, kaggle_error, service, ApiResult},
-    AppState,
+use crate::routes::{
+    bad, bad_request, internal_error_string, io, kaggle_error, service, valid_name, ApiResult,
 };
+use crate::AppState;
+
+use super::model::{
+    safe_file_name, GoogleDriveImportJob, KaggleImportJob, KaggleSearchResult, RawAsset, RawFile,
+};
+use super::service::RawAssetApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateKaggleImportReq {
@@ -119,7 +115,7 @@ pub async fn upload_raw(
                         )
                     })?
                     .to_string();
-                crate::domain::raw_assets::safe_file_name(&file_name).map_err(service)?;
+                safe_file_name(&file_name).map_err(service)?;
                 let target = state
                     .raw_storage
                     .original_path(asset_id, &file_name)
@@ -230,7 +226,7 @@ pub async fn create_kaggle_import(
     State(state): State<Arc<AppState>>,
     Path(workspace_id): Path<Uuid>,
     Json(payload): Json<CreateKaggleImportReq>,
-) -> ApiResult<(StatusCode, Json<DatasetImportJob>)> {
+) -> ApiResult<(StatusCode, Json<KaggleImportJob>)> {
     if !state.kaggle_imports.configured() {
         return Err((
             StatusCode::NOT_IMPLEMENTED,
@@ -280,7 +276,7 @@ pub async fn create_kaggle_import(
 pub async fn get_kaggle_import(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<DatasetImportJob>> {
+) -> ApiResult<Json<KaggleImportJob>> {
     let job = state
         .kaggle_imports
         .get(workspace_id, job_id)

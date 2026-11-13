@@ -1,8 +1,4 @@
-mod datasets;
-mod dbt;
 mod error;
-pub(crate) mod lake;
-mod raw;
 
 pub use error::{
     bad, bad_request, internal, internal_error, internal_error_string, io, kaggle_error, service,
@@ -21,10 +17,10 @@ pub fn router(state: Arc<AppState>) -> Router {
     let rest = Router::new()
         .route("/metrics", get(metrics))
         .merge(crate::modules::workspaces::router())
-        .merge(raw::router())
-        .merge(lake::router())
-        .merge(datasets::router())
-        .merge(dbt::router())
+        .merge(crate::modules::raw_assets::router())
+        .merge(crate::modules::lake::router())
+        .merge(crate::modules::datasets::router())
+        .merge(crate::modules::dbt::router())
         .merge(crate::modules::environments::router())
         .merge(crate::modules::query_execution::router())
         .layer(

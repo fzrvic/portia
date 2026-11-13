@@ -3,7 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
-use crate::domain::dbt::{
+use crate::modules::dbt::model::{
     DbtModel, DbtModelMutation, DbtModelMutationResult, DbtProject, DbtProjectRevision,
 };
 
@@ -144,7 +144,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::DbtProjectRepository;
-    use crate::domain::dbt::{
+    use crate::modules::dbt::model::{
         DbtModel, DbtProject, DbtProjectName, DbtProjectRevision, RevisionStatus,
     };
 

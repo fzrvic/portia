@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::error::DbtRepositoryError;
-use crate::domain::dbt::DbtMaterializationRun;
+use crate::modules::dbt::model::DbtMaterializationRun;
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -57,7 +57,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::DbtMaterializationRepository;
-    use crate::domain::dbt::{DbtMaterializationRun, MaterializationStatus};
+    use crate::modules::dbt::model::{DbtMaterializationRun, MaterializationStatus};
 
     #[test]
     fn repository_contract_supports_trait_object_injection() {

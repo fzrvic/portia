@@ -1,21 +1,18 @@
+use std::sync::Arc;
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::{
-    application::{
-        ports::dataset::DatasetReconciliationJobRecord as DatasetReconciliationJob,
-        DatasetApplicationService,
-    },
-    domain::datasets::Dataset,
-    routes::{internal_error_string, ApiResult},
-    AppState,
-};
+use crate::routes::{internal_error_string, ApiResult};
+use crate::AppState;
+
+use super::model::{Dataset, DatasetReconciliationJob};
+use super::service::DatasetApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateDatasetReq {
