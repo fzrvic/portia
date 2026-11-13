@@ -106,3 +106,9 @@ Architecture boundaries are verified automatically in both Rust and Python:
 ## Delivery adapter organization
 
 HTTP adapters live in `apps/api/src/routes/<feature>.rs`; MCP handlers live in `apps/api/src/mcp/tools/`. Feature modules own models, repositories, services, and business helpers only. This supersedes earlier instructions to co-locate routes.rs and mcp.rs inside feature modules. Delivery depends on feature modules; feature modules must not depend on routes or MCP.
+
+Repository organization: lake, raw_assets, datasets, and query_execution use feature-owned repository/ directories with private contract and adapter modules and stable public re-exports. Contracts must not import SQLx or concrete infrastructure adapters.
+
+Repository files and directories contain record persistence contracts, database adapters, row mappings, and persistence errors only. Workflow launchers, execution, importers, catalog management, artifact storage, cleanup, and provisioning belong to named feature-level capability files.
+
+Background work is feature-owned: raw_assets owns provider imports, lake owns ingestion and change outbox persistence, lake_refresh owns refresh coordination and state, query_execution owns query jobs and notifications. Shared JobStatus lives in shared/job_status.rs. modules/jobs is retired.
