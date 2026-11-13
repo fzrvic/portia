@@ -5,7 +5,7 @@ use crate::mcp::types::{CreateWorkspaceInput, DeleteWorkspaceInput};
 use crate::mcp::McpServer;
 use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
 
-use crate::modules::workspaces::service::WorkspaceService;
+use crate::workspaces::service::WorkspaceService;
 
 fn workspace_service(server: &McpServer) -> WorkspaceService {
     WorkspaceService::with_dependencies(

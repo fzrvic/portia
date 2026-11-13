@@ -15,8 +15,8 @@ use uuid::Uuid;
 use crate::shared::error::{internal_error, internal_error_string, ApiResult};
 use crate::AppState;
 
-use crate::modules::query_execution::model::{QueryExecution, QueryOutput};
-use crate::modules::query_execution::service::QueryExecutionService;
+use crate::query_execution::model::{QueryExecution, QueryOutput};
+use crate::query_execution::service::QueryExecutionService;
 
 fn service(state: &AppState) -> QueryExecutionService {
     QueryExecutionService::new(state.query_execution_repo.clone())

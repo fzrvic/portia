@@ -1,5 +1,5 @@
-pub use crate::modules::dbt::runner::DbtRunRequest;
-pub use crate::modules::dbt::runner::DbtRunResult;
+pub use crate::dbt::runner::DbtRunRequest;
+pub use crate::dbt::runner::DbtRunResult;
 
 #[cfg(test)]
 mod tests {

@@ -4,8 +4,8 @@ use crate::mcp::types::{
     GetDbtMaterializationInput, StartDbtMaterializationInput, UpdateDbtProjectInput,
 };
 use crate::mcp::McpServer;
-use crate::modules::dbt::model::{DbtTestDefinition, ModelDefinition};
-use crate::modules::dbt::service::{DbtProjectApplicationService, StartMaterializationError};
+use crate::dbt::model::{DbtTestDefinition, ModelDefinition};
+use crate::dbt::service::{DbtProjectApplicationService, StartMaterializationError};
 use crate::shared::error::{mcp_error, mcp_invalid as invalid, mcp_structured as structured};
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 

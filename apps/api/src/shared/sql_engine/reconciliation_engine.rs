@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::{lake::EnvironmentDatabase, reconciliation};
-use crate::modules::{
+use crate::{
     environments::ProviderType,
     lake::DatasetTableMembership,
     lake_refresh::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},

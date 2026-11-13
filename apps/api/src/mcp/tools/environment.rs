@@ -4,8 +4,8 @@ use crate::mcp::types::{CreateEnvironmentInput as McpCreateEnvironmentInput, Exe
 use crate::mcp::McpServer;
 use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
 
-use crate::modules::environments::model::CreateEnvironmentInput;
-use crate::modules::environments::service::EnvironmentService;
+use crate::environments::model::CreateEnvironmentInput;
+use crate::environments::service::EnvironmentService;
 
 impl McpServer {
     pub(super) async fn create_environment_impl(

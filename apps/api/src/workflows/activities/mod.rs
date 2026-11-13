@@ -12,8 +12,8 @@ use super::{
     lake_ingestion::LakeIngestionOutput, query_execution::QueryExecutionOutput,
 };
 
-use crate::modules::dbt::runner::DbtRunRequest;
-use crate::modules::dbt::runner::DbtRunResult;
+use crate::dbt::runner::DbtRunRequest;
+use crate::dbt::runner::DbtRunResult;
 
 mod dataset_reconciliation;
 mod dbt_materialization;
@@ -26,28 +26,28 @@ mod workspace_lake_refresh;
 
 pub struct JobActivities {
     pub(super) workspace_lake_refresh_service:
-        crate::modules::lake_refresh::service::WorkspaceLakeRefreshService,
-    pub(super) dbt_materialization_service: crate::modules::dbt::DbtMaterializationService,
-    pub(super) lake_ingestion_service: crate::modules::lake::ingestion::LakeIngestionService,
+        crate::lake_refresh::service::WorkspaceLakeRefreshService,
+    pub(super) dbt_materialization_service: crate::dbt::DbtMaterializationService,
+    pub(super) lake_ingestion_service: crate::lake::ingestion::LakeIngestionService,
     pub(super) dataset_reconciliation_service:
-        crate::modules::datasets::reconciliation::DatasetReconciliationService,
+        crate::datasets::reconciliation::DatasetReconciliationService,
     pub(super) kaggle_raw_import_service:
-        crate::modules::raw_assets::kaggle::runner::KaggleRawImportService,
+        crate::raw_assets::kaggle::runner::KaggleRawImportService,
     pub(super) google_drive_raw_import_service:
-        crate::modules::raw_assets::google_drive::runner::GoogleDriveRawImportService,
+        crate::raw_assets::google_drive::runner::GoogleDriveRawImportService,
     pub(super) query_execution_runner_service:
-        crate::modules::query_execution::runner::QueryExecutionRunnerService,
+        crate::query_execution::runner::QueryExecutionRunnerService,
 }
 
 impl JobActivities {
     pub fn new(
-        workspace_lake_refresh_service: crate::modules::lake_refresh::service::WorkspaceLakeRefreshService,
-        dbt_materialization_service: crate::modules::dbt::DbtMaterializationService,
-        lake_ingestion_service: crate::modules::lake::ingestion::LakeIngestionService,
-        dataset_reconciliation_service: crate::modules::datasets::reconciliation::DatasetReconciliationService,
-        kaggle_raw_import_service: crate::modules::raw_assets::kaggle::runner::KaggleRawImportService,
-        google_drive_raw_import_service: crate::modules::raw_assets::google_drive::runner::GoogleDriveRawImportService,
-        query_execution_runner_service: crate::modules::query_execution::runner::QueryExecutionRunnerService,
+        workspace_lake_refresh_service: crate::lake_refresh::service::WorkspaceLakeRefreshService,
+        dbt_materialization_service: crate::dbt::DbtMaterializationService,
+        lake_ingestion_service: crate::lake::ingestion::LakeIngestionService,
+        dataset_reconciliation_service: crate::datasets::reconciliation::DatasetReconciliationService,
+        kaggle_raw_import_service: crate::raw_assets::kaggle::runner::KaggleRawImportService,
+        google_drive_raw_import_service: crate::raw_assets::google_drive::runner::GoogleDriveRawImportService,
+        query_execution_runner_service: crate::query_execution::runner::QueryExecutionRunnerService,
     ) -> Self {
         Self {
             workspace_lake_refresh_service,

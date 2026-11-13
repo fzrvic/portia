@@ -6,7 +6,7 @@ use crate::mcp::types::{DatasetCreateInput, DatasetUpdateInput, EntityDeleteInpu
 use crate::mcp::McpServer;
 use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
 
-use crate::modules::datasets::service::DatasetApplicationService;
+use crate::datasets::service::DatasetApplicationService;
 
 fn dataset_service(server: &McpServer) -> DatasetApplicationService {
     DatasetApplicationService::with_launcher(

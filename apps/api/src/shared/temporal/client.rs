@@ -7,7 +7,7 @@ use temporalio_client::{
 };
 use temporalio_sdk_core::Url;
 
-use crate::modules::lake_refresh::WorkspaceLakeRefreshStarter;
+use crate::lake_refresh::WorkspaceLakeRefreshStarter;
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
     dbt_materialization::{DbtMaterializationInput, DbtMaterializationWorkflow},
@@ -170,7 +170,7 @@ impl WorkspaceLakeRefreshStarter for TemporalClient {
 }
 
 #[async_trait::async_trait]
-impl crate::modules::datasets::workflow::DatasetWorkflowLauncher for TemporalClient {
+impl crate::datasets::workflow::DatasetWorkflowLauncher for TemporalClient {
     async fn start_reconciliation(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
         self.start_dataset_reconciliation(
             crate::workflows::dataset_reconciliation::DatasetReconciliationInput::legacy(
@@ -184,7 +184,7 @@ impl crate::modules::datasets::workflow::DatasetWorkflowLauncher for TemporalCli
 }
 
 #[async_trait::async_trait]
-impl crate::modules::lake::workflow::LakeWorkflowLauncher for TemporalClient {
+impl crate::lake::workflow::LakeWorkflowLauncher for TemporalClient {
     async fn start_ingestion(&self, workspace_id: Uuid, job_id: Uuid) -> Result<(), String> {
         self.start_lake_ingestion(
             crate::workflows::lake_ingestion::LakeIngestionInput::legacy(job_id, workspace_id),
@@ -282,7 +282,7 @@ impl crate::shared::temporal::task_dispatch::WorkflowLauncher for TemporalClient
 }
 
 #[async_trait::async_trait]
-impl crate::modules::query_execution::workflow::QueryWorkflowLauncher for TemporalClient {
+impl crate::query_execution::workflow::QueryWorkflowLauncher for TemporalClient {
     async fn start_query_execution(
         &self,
         execution_id: Uuid,

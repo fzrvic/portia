@@ -12,8 +12,8 @@ use uuid::Uuid;
 use crate::shared::error::{internal_error_string, ApiResult};
 use crate::AppState;
 
-use crate::modules::workspaces::model::{Workspace, WorkspaceDetails};
-use crate::modules::workspaces::service::WorkspaceService;
+use crate::workspaces::model::{Workspace, WorkspaceDetails};
+use crate::workspaces::service::WorkspaceService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateWorkspaceReq {

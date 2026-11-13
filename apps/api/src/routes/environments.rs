@@ -13,10 +13,10 @@ use uuid::Uuid;
 use crate::shared::error::{bad, internal_error_string, service_error, ApiResult};
 use crate::AppState;
 
-use crate::modules::environments::model::{
+use crate::environments::model::{
     validate_environment_name, CreateEnvironmentInput, DataEnvironment, ProviderType, TableSchema,
 };
-use crate::modules::environments::service::EnvironmentService;
+use crate::environments::service::EnvironmentService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateEnvironmentReq {
@@ -107,8 +107,8 @@ pub async fn schema(
 
 fn query_service(
     state: &AppState,
-) -> crate::modules::query_execution::QueryExecutionApplicationService {
-    crate::modules::query_execution::QueryExecutionApplicationService::with_launcher(
+) -> crate::query_execution::QueryExecutionApplicationService {
+    crate::query_execution::QueryExecutionApplicationService::with_launcher(
         state.query_execution_repo.clone(),
         Arc::new(state.temporal.clone()),
     )
@@ -123,7 +123,7 @@ pub async fn query(
         Ok(environment) => environment,
         Err(error) => return error.into_response(),
     };
-    let valid_sql = match crate::modules::query_execution::validate_sql(&payload.sql_text) {
+    let valid_sql = match crate::query_execution::validate_sql(&payload.sql_text) {
         Ok(sql) => sql,
         Err(_) => return (StatusCode::BAD_REQUEST, "SQL text cannot be empty").into_response(),
     };
@@ -131,7 +131,7 @@ pub async fn query(
         .purpose
         .as_deref()
         .unwrap_or("EDITOR")
-        .parse::<crate::modules::query_execution::QueryPurpose>()
+        .parse::<crate::query_execution::QueryPurpose>()
     {
         Ok(purpose) => purpose,
         Err(_) => {

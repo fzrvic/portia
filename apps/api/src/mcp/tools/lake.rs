@@ -8,7 +8,7 @@ use crate::mcp::types::{EntityDeleteInput, LakeImportInput, SaveQueryInput};
 use crate::mcp::McpServer;
 use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
 
-use crate::modules::lake::service::LakeApplicationService;
+use crate::lake::service::LakeApplicationService;
 
 fn lake_service(server: &McpServer) -> LakeApplicationService {
     LakeApplicationService::with_dependencies(
@@ -90,7 +90,7 @@ impl McpServer {
         let reconciliation_job = if let Some(mut dataset) = target_dataset {
             dataset.attach_table(lake_table.id);
             let dataset_service =
-                crate::modules::datasets::DatasetApplicationService::with_launcher(
+                crate::datasets::DatasetApplicationService::with_launcher(
                     self.state.dataset_repo.clone(),
                     self.state.lake_repo.clone(),
                     self.state.dataset_job_repo.clone(),

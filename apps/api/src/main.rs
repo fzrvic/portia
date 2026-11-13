@@ -4,12 +4,11 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    modules,
-    modules::{
-        query_execution::manager::QueryJobManager,
-        raw_assets::{
-            google_drive::service::GoogleDriveImportManager, kaggle::service::KaggleImportManager,
-        },
+    datasets, dbt, environments, lake, lake_refresh, query_execution,
+    query_execution::manager::QueryJobManager,
+    raw_assets,
+    raw_assets::{
+        google_drive::service::GoogleDriveImportManager, kaggle::service::KaggleImportManager,
     },
     routes,
     shared::{
@@ -18,7 +17,7 @@ use learnsql_api::{
         storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner,
         temporal::TemporalClient,
     },
-    AppState,
+    workspaces, AppState,
 };
 
 #[tokio::main]
@@ -51,61 +50,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(std::io::Error::other)?;
     shared::sql_engine::reconciliation::remove_legacy_warehouse_files()?;
-    let workspace_repo = Arc::new(modules::workspaces::PostgresWorkspaceRepository::new(
+    let workspace_repo = Arc::new(workspaces::PostgresWorkspaceRepository::new(pool.clone()));
+    let environment_repo = Arc::new(environments::PostgresEnvironmentRepository::new(
         pool.clone(),
     ));
-    let environment_repo = Arc::new(modules::environments::PostgresEnvironmentRepository::new(
+    let query_execution_repo = Arc::new(query_execution::PostgresQueryExecutionRepository::new(
         pool.clone(),
     ));
-    let query_execution_repo =
-        Arc::new(modules::query_execution::PostgresQueryExecutionRepository::new(pool.clone()));
-    let raw_repo = Arc::new(modules::raw_assets::PostgresRawRepository::new(
+    let raw_repo = Arc::new(raw_assets::PostgresRawRepository::new(pool.clone()));
+    let lake_repo = Arc::new(lake::PostgresLakeRepository::new(pool.clone()));
+    let dataset_repo = Arc::new(datasets::PostgresDatasetRepository::new(pool.clone()));
+    let raw_job_repo = Arc::new(raw_assets::PostgresRawJobRepository::new(pool.clone()));
+    let lake_job_repo = Arc::new(lake::PostgresLakeJobRepository::new(pool.clone()));
+    let dataset_job_repo = Arc::new(datasets::PostgresDatasetJobRepository::new(pool.clone()));
+    let google_drive_job_repo = Arc::new(raw_assets::PostgresGoogleDriveJobRepository::new(
         pool.clone(),
     ));
-    let lake_repo = Arc::new(modules::lake::PostgresLakeRepository::new(pool.clone()));
-    let dataset_repo = Arc::new(modules::datasets::PostgresDatasetRepository::new(
-        pool.clone(),
-    ));
-    let raw_job_repo = Arc::new(modules::raw_assets::PostgresRawJobRepository::new(
-        pool.clone(),
-    ));
-    let lake_job_repo = Arc::new(modules::lake::PostgresLakeJobRepository::new(pool.clone()));
-    let dataset_job_repo = Arc::new(modules::datasets::PostgresDatasetJobRepository::new(
-        pool.clone(),
-    ));
-    let google_drive_job_repo = Arc::new(
-        modules::raw_assets::PostgresGoogleDriveJobRepository::new(pool.clone()),
-    );
-    let dbt_project_repo = Arc::new(modules::dbt::PostgresDbtProjectRepository::new(
-        pool.clone(),
-    ));
-    let dbt_project_store = modules::dbt::storage::configured_store();
-    let dbt_materialization_repo = Arc::new(
-        modules::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
-    );
+    let dbt_project_repo = Arc::new(dbt::PostgresDbtProjectRepository::new(pool.clone()));
+    let dbt_project_store = dbt::storage::configured_store();
+    let dbt_materialization_repo =
+        Arc::new(dbt::PostgresDbtMaterializationRepository::new(pool.clone()));
     let lake_change_outbox_repo = Arc::new(
-        modules::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(
-            pool.clone(),
-        ),
+        lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
     let workflow_dispatch_outbox_repo =
         Arc::new(shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()));
     let workspace_lake_refresh_repo = Arc::new(
-        modules::lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
+        lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
             pool.clone(),
         ),
     );
     let workspace_cleaner = Arc::new(LocalAndObjectWorkspaceCleaner::new());
-    let lake_catalog_manager = Arc::new(modules::lake::DuckDbLakeCatalogEngine::new());
-    let raw_storage = Arc::new(modules::raw_assets::LocalAndObjectRawStorage::new());
+    let lake_catalog_manager = Arc::new(lake::DuckDbLakeCatalogEngine::new());
+    let raw_storage = Arc::new(raw_assets::LocalAndObjectRawStorage::new());
     let environment_schema_inspector = Arc::new(DuckDbEnvironmentSchemaInspector::new());
     let environment_database_provisioner = Arc::new(DuckDbEnvironmentDatabaseProvisioner);
-    let environment_provisioning = modules::environments::EnvironmentProvisioningService::new(
+    let environment_provisioning = environments::EnvironmentProvisioningService::new(
         environment_repo.clone(),
         environment_database_provisioner.clone(),
     );
 
-    let workspace_service = modules::workspaces::WorkspaceApplicationService::with_dependencies(
+    let workspace_service = workspaces::WorkspaceApplicationService::with_dependencies(
         workspace_repo.clone(),
         workspace_cleaner.clone(),
         environment_repo.clone(),

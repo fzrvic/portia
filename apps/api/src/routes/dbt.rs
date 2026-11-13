@@ -1,4 +1,4 @@
-use crate::modules::dbt::{
+use crate::dbt::{
     model::{DbtMaterializationRun, DbtModel, DbtProject, DbtTestDefinition, ModelDefinition},
     service::{DbtProjectApplicationService, StartMaterializationError},
 };
@@ -451,7 +451,7 @@ mod tests {
     use serde_json::Value;
     use uuid::Uuid;
 
-    use crate::modules::dbt::model::{
+    use crate::dbt::model::{
         DbtMaterializationRun, DbtModel, DbtProject, DbtProjectName, MaterializationStatus,
     };
 

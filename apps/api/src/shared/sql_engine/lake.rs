@@ -1,9 +1,9 @@
-use crate::modules::environments::ProviderType;
-pub use crate::modules::lake::model::{
+use crate::environments::ProviderType;
+pub use crate::lake::model::{
     normalized_table_name as normalized_lake_table_name, quoted_table_name as sql_name,
 };
-use crate::modules::lake::{ImportedLakeTable, LakeTableName};
-use crate::modules::raw_assets::RawFile;
+use crate::lake::{ImportedLakeTable, LakeTableName};
+use crate::raw_assets::RawFile;
 use crate::shared::schema::RelationColumn;
 use crate::shared::storage::{
     local_raw::{raw_dir, ROOT},
@@ -170,16 +170,16 @@ impl LakeCatalog {
         let connection = Connection::open_in_memory().map_err(|e| e.to_string())?;
         self.attach(&connection)?;
         match file.format() {
-            Some(crate::modules::raw_assets::RawAssetFormat::Csv) => {
+            Some(crate::raw_assets::RawAssetFormat::Csv) => {
                 self.import_duckdb_file(&connection, &path, requested_name, "read_csv_auto")
             }
-            Some(crate::modules::raw_assets::RawAssetFormat::Jsonl) => {
+            Some(crate::raw_assets::RawAssetFormat::Jsonl) => {
                 self.import_duckdb_file(&connection, &path, requested_name, "read_json_auto")
             }
-            Some(crate::modules::raw_assets::RawAssetFormat::Parquet) => {
+            Some(crate::raw_assets::RawAssetFormat::Parquet) => {
                 self.import_duckdb_file(&connection, &path, requested_name, "read_parquet")
             }
-            Some(crate::modules::raw_assets::RawAssetFormat::Sqlite) => {
+            Some(crate::raw_assets::RawAssetFormat::Sqlite) => {
                 self.import_sqlite(&connection, &path, requested_name)
             }
             _ => Err("Unsupported raw file format".to_string()),
@@ -261,7 +261,7 @@ impl LakeCatalog {
         relation_name: &str,
         lake_table_name: &LakeTableName,
         run_id: Uuid,
-    ) -> Result<crate::modules::lake::catalog::LakePromotionReceipt, String> {
+    ) -> Result<crate::lake::catalog::LakePromotionReceipt, String> {
         let temporary_parquet =
             std::env::temp_dir().join(format!("learnsql-dbt-{}.parquet", Uuid::new_v4()));
         let source = Connection::open(database_path).map_err(|error| error.to_string())?;
@@ -301,7 +301,7 @@ impl LakeCatalog {
         }
         let details = table.details(&lake, Some(relation_name.to_string()))?;
         let _ = std::fs::remove_file(temporary_parquet);
-        Ok(crate::modules::lake::catalog::LakePromotionReceipt::new(
+        Ok(crate::lake::catalog::LakePromotionReceipt::new(
             details,
             has_existing.then_some(backup_name),
         ))
@@ -441,7 +441,7 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         let catalog = LakeCatalog::new(uuid::Uuid::new_v4());
         let table =
-            catalog.table(&crate::modules::lake::LakeTableName::new("nonexistent").unwrap());
+            catalog.table(&crate::lake::LakeTableName::new("nonexistent").unwrap());
         // duckdb_tables exists in duckdb
         let exists = table.exists(&connection);
         assert!(exists.is_ok());

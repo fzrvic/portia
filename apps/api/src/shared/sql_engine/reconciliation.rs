@@ -1,5 +1,5 @@
-use crate::modules::environments::ProviderType;
-use crate::modules::lake::DatasetTableMembership;
+use crate::environments::ProviderType;
+use crate::lake::DatasetTableMembership;
 use duckdb::Connection;
 use std::collections::BTreeSet;
 use std::fs;

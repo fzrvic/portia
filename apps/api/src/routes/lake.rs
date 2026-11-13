@@ -10,14 +10,14 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::modules::{
+use crate::{
     datasets::model::DatasetReconciliationJob, lake_refresh::EnvironmentLakeRefreshState,
 };
 use crate::routes::{internal_error_string, ApiResult};
 use crate::AppState;
 
-use crate::modules::lake::model::{LakeImportJob, LakeProducer, LakeTable};
-use crate::modules::lake::service::LakeApplicationService;
+use crate::lake::model::{LakeImportJob, LakeProducer, LakeTable};
+use crate::lake::service::LakeApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeTableFromQueryReq {
@@ -215,7 +215,7 @@ pub async fn create_table_from_query(
 
     let reconciliation_job = if let Some(mut dataset) = target_dataset {
         dataset.attach_table(lake_table.id);
-        let dataset_service = crate::modules::datasets::DatasetApplicationService::with_launcher(
+        let dataset_service = crate::datasets::DatasetApplicationService::with_launcher(
             state.dataset_repo.clone(),
             state.lake_repo.clone(),
             state.dataset_job_repo.clone(),

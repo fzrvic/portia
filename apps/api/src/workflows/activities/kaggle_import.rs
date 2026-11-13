@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
 use crate::{
-    modules::raw_assets::kaggle::runner::KaggleRawImportCommand,
+    raw_assets::kaggle::runner::KaggleRawImportCommand,
     workflows::kaggle_import::KaggleImportOutput,
 };
 

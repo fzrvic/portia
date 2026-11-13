@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-pub use crate::modules::raw_assets::{safe_file_name as safe_name, supported_format as format_for};
+pub use crate::raw_assets::{safe_file_name as safe_name, supported_format as format_for};
 
 use super::object_storage;
 

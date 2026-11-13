@@ -4,7 +4,7 @@ use rmcp::{model::CallToolResult, ErrorData as McpError};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::modules::query_execution::{ExecutionStatus, QueryExecutionRepository};
+use crate::query_execution::{ExecutionStatus, QueryExecutionRepository};
 
 use super::{
     error::{invalid, mcp_error},
@@ -38,7 +38,7 @@ pub(super) async fn submit(
     if input.sql.trim().is_empty() {
         return Err(invalid("SQL text cannot be empty"));
     }
-    let env_service = crate::modules::environments::EnvironmentApplicationService::new(
+    let env_service = crate::environments::EnvironmentApplicationService::new(
         server.state.environment_repo.clone(),
     );
     let environment = env_service
@@ -51,7 +51,7 @@ pub(super) async fn submit(
         .get("db_path")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let query_service = crate::modules::query_execution::QueryExecutionApplicationService::with_launcher(
+    let query_service = crate::query_execution::QueryExecutionApplicationService::with_launcher(
         server.state.query_execution_repo.clone(),
         Arc::new(server.state.temporal.clone()),
     );

@@ -2,7 +2,7 @@ use super::{
     activities::{DbtMaterializationPrepareActivityInput, JobActivities},
     dbt_materialization_activity_options, dbt_runner_activity_options,
 };
-use crate::modules::dbt::DbtMaterializationCommand;
+use crate::dbt::DbtMaterializationCommand;
 use crate::shared::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 use serde::{Deserialize, Serialize};

@@ -20,7 +20,7 @@ impl EngineInterrupt {
     }
 }
 
-use crate::modules::environments::ProviderType;
+use crate::environments::ProviderType;
 
 pub trait SqlEngineDriver: Send + Sync {
     fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String>;
@@ -100,8 +100,8 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
         sql: String,
         register_interrupt: F,
     ) -> Result<
-        crate::modules::query_execution::QueryOutput,
-        crate::modules::query_execution::QueryEngineError,
+        crate::query_execution::QueryOutput,
+        crate::query_execution::QueryEngineError,
     >
     where
         D: Clone + 'static,
@@ -120,7 +120,7 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
 
         match result {
             Ok((columns, rows, truncated)) => {
-                Ok(crate::modules::query_execution::QueryOutput {
+                Ok(crate::query_execution::QueryOutput {
                     row_count: rows.len(),
                     columns,
                     rows,
@@ -129,7 +129,7 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
                 })
             }
             Err(error) => Err(
-                crate::modules::query_execution::QueryEngineError::new(
+                crate::query_execution::QueryEngineError::new(
                     error,
                     execution_time_ms,
                 ),
@@ -185,19 +185,19 @@ impl DuckDbEnvironmentSchemaInspector {
 }
 
 #[async_trait::async_trait]
-impl crate::modules::environments::EnvironmentSchemaInspector
+impl crate::environments::EnvironmentSchemaInspector
     for DuckDbEnvironmentSchemaInspector
 {
     async fn inspect_schema(
         &self,
         provider_type: ProviderType,
         db_path: String,
-    ) -> Result<Vec<crate::modules::environments::TableSchema>, String> {
+    ) -> Result<Vec<crate::environments::TableSchema>, String> {
         let engine = SqlEngine::for_provider(provider_type);
         let tables = engine.inspect_schema(db_path).await?;
         Ok(tables
             .into_iter()
-            .map(|t| crate::modules::environments::TableSchema {
+            .map(|t| crate::environments::TableSchema {
                 name: t.name,
                 columns: t.columns,
             })
@@ -215,7 +215,7 @@ impl DuckDbSqlEngine {
 }
 
 #[async_trait::async_trait]
-impl crate::modules::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
+impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
     async fn execute_query(
         &self,
         provider: &str,
@@ -223,8 +223,8 @@ impl crate::modules::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
         sql: &str,
         cancellation: Option<Box<dyn crate::shared::temporal::TaskCancellation>>,
     ) -> Result<
-        crate::modules::query_execution::QueryOutput,
-        crate::modules::query_execution::QueryEngineError,
+        crate::query_execution::QueryOutput,
+        crate::query_execution::QueryEngineError,
     > {
         let interrupt = Arc::new(std::sync::Mutex::new(None::<EngineInterrupt>));
         let cancel_interrupt = interrupt.clone();
@@ -252,7 +252,7 @@ impl crate::modules::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
                     .await
             }
             Err(err) => {
-                Err(crate::modules::query_execution::QueryEngineError::new(err, 0.0))
+                Err(crate::query_execution::QueryEngineError::new(err, 0.0))
             }
         };
 

@@ -4,7 +4,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use uuid::Uuid;
 
 use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
-use crate::modules::dbt::DbtMaterializationCommand;
+use crate::dbt::DbtMaterializationCommand;
 use crate::shared::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

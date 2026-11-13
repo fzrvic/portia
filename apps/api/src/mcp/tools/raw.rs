@@ -7,7 +7,7 @@ use crate::mcp::types::{
 use crate::mcp::McpServer;
 use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
 
-use crate::modules::raw_assets::service::RawAssetApplicationService;
+use crate::raw_assets::service::RawAssetApplicationService;
 
 fn raw_service(server: &McpServer) -> RawAssetApplicationService {
     RawAssetApplicationService::with_storage(
@@ -47,7 +47,7 @@ impl McpServer {
             .map(|x| x.0)
             .unwrap_or(&p.file_name)
             .to_string();
-        let name = crate::modules::datasets::model::validate_name(&p.name.unwrap_or(default_name))
+        let name = crate::datasets::model::validate_name(&p.name.unwrap_or(default_name))
             .map_err(mcp_invalid)?;
         let job = self
             .state
@@ -88,7 +88,7 @@ impl McpServer {
             .map(|x| x.0)
             .unwrap_or(&p.file_name)
             .to_string();
-        let name = crate::modules::datasets::model::validate_name(&p.name.unwrap_or(default_name))
+        let name = crate::datasets::model::validate_name(&p.name.unwrap_or(default_name))
             .map_err(mcp_invalid)?;
         let job = self
             .state

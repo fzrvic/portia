@@ -2,7 +2,7 @@ use super::{
     activities::{JobActivities, KaggleImportActivityInput},
     job_activity_options,
 };
-use crate::modules::raw_assets::kaggle::runner::KaggleRawImportCommand;
+use crate::raw_assets::kaggle::runner::KaggleRawImportCommand;
 use serde::{Deserialize, Serialize};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{WorkflowContext, WorkflowResult};

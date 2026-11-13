@@ -11,8 +11,8 @@ use uuid::Uuid;
 use crate::routes::{internal_error_string, ApiResult};
 use crate::AppState;
 
-use crate::modules::datasets::model::{Dataset, DatasetReconciliationJob};
-use crate::modules::datasets::service::DatasetApplicationService;
+use crate::datasets::model::{Dataset, DatasetReconciliationJob};
+use crate::datasets::service::DatasetApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateDatasetReq {

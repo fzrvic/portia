@@ -158,8 +158,8 @@ pub(crate) struct DbtProjectResult {
     pub(crate) updated_at: chrono::DateTime<chrono::Utc>,
 }
 
-impl From<crate::modules::dbt::model::DbtProject> for DbtProjectResult {
-    fn from(project: crate::modules::dbt::model::DbtProject) -> Self {
+impl From<crate::dbt::model::DbtProject> for DbtProjectResult {
+    fn from(project: crate::dbt::model::DbtProject) -> Self {
         Self {
             id: project.id,
             workspace_id: project.workspace_id,
@@ -184,8 +184,8 @@ pub(crate) struct DbtProjectRevisionResult {
     pub(crate) storage_purged_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-impl From<crate::modules::dbt::model::DbtProjectRevision> for DbtProjectRevisionResult {
-    fn from(revision: crate::modules::dbt::model::DbtProjectRevision) -> Self {
+impl From<crate::dbt::model::DbtProjectRevision> for DbtProjectRevisionResult {
+    fn from(revision: crate::dbt::model::DbtProjectRevision) -> Self {
         Self {
             id: revision.id,
             project_id: revision.project_id,
@@ -213,8 +213,8 @@ pub(crate) struct DbtModelResult {
     pub(crate) updated_at: chrono::DateTime<chrono::Utc>,
 }
 
-impl From<crate::modules::dbt::model::DbtModel> for DbtModelResult {
-    fn from(model: crate::modules::dbt::model::DbtModel) -> Self {
+impl From<crate::dbt::model::DbtModel> for DbtModelResult {
+    fn from(model: crate::dbt::model::DbtModel) -> Self {
         Self {
             id: model.id,
             project_id: model.project_id,
@@ -251,8 +251,8 @@ pub(crate) struct DbtMaterializationRunResult {
     pub(crate) artifacts_purged_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-impl From<crate::modules::dbt::model::DbtMaterializationRun> for DbtMaterializationRunResult {
-    fn from(run: crate::modules::dbt::model::DbtMaterializationRun) -> Self {
+impl From<crate::dbt::model::DbtMaterializationRun> for DbtMaterializationRunResult {
+    fn from(run: crate::dbt::model::DbtMaterializationRun) -> Self {
         Self {
             id: run.id,
             workspace_id: run.workspace_id,

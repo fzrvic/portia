@@ -54,5 +54,5 @@ async fn metrics() -> impl IntoResponse {
 }
 
 pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {
-    crate::modules::datasets::model::validate_name(&value).map_err(bad)
+    crate::datasets::model::validate_name(&value).map_err(bad)
 }

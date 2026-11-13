@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
 use crate::{
-    modules::datasets::reconciliation::DatasetReconciliationCommand,
+    datasets::reconciliation::DatasetReconciliationCommand,
     workflows::dataset_reconciliation::DatasetReconciliationOutput,
 };
 
