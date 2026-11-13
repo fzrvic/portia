@@ -1,10 +1,8 @@
 pub mod lake_promotion;
 pub mod materialization;
-pub mod mcp;
 pub mod model;
 pub mod repository;
 pub mod retention;
-pub mod routes;
 pub mod service;
 
 pub use lake_promotion::DbtLakePromotionService;
@@ -23,5 +21,4 @@ pub use retention::{
     configured_retention_interval, retention_interval_from, DbtRetentionPolicy,
     DbtRetentionService, DbtRetentionSummary, DBT_RETENTION_DAYS,
 };
-pub use routes::router;
 pub use service::{DbtProjectApplicationService, StartMaterializationError};

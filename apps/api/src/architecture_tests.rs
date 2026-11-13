@@ -68,6 +68,23 @@ mod tests {
     }
 
     #[test]
+    fn modules_do_not_own_delivery() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/modules");
+        let files = collect_rs_files(&dir);
+        for file in &files {
+            assert!(!file.components().any(|c| matches!(
+                c.as_os_str().to_str(),
+                Some("routes" | "mcp" | "routes.rs" | "mcp.rs")
+            )));
+        }
+        assert_no_violations(
+            &files,
+            &["crate::routes", "crate::mcp", "axum::", "rmcp::"],
+            "feature modules",
+        );
+    }
+
+    #[test]
     fn legacy_ddd_directories_do_not_exist() {
         let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         for legacy in ["domain", "application", "infrastructure"] {
@@ -112,7 +129,10 @@ mod tests {
             .into_iter()
             .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("service.rs"))
             .collect();
-        assert!(!files.is_empty(), "src/modules must contain service.rs files");
+        assert!(
+            !files.is_empty(),
+            "src/modules must contain service.rs files"
+        );
 
         assert_no_violations(
             &files,

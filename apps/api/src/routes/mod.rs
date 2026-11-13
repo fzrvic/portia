@@ -1,4 +1,11 @@
+mod datasets;
+mod dbt;
+mod environments;
 mod error;
+mod lake;
+mod query_execution;
+mod raw_assets;
+mod workspaces;
 
 pub use error::{
     bad, bad_request, internal, internal_error, internal_error_string, io, kaggle_error, service,
@@ -16,13 +23,13 @@ use crate::AppState;
 pub fn router(state: Arc<AppState>) -> Router {
     let rest = Router::new()
         .route("/metrics", get(metrics))
-        .merge(crate::modules::workspaces::router())
-        .merge(crate::modules::raw_assets::router())
-        .merge(crate::modules::lake::router())
-        .merge(crate::modules::datasets::router())
-        .merge(crate::modules::dbt::router())
-        .merge(crate::modules::environments::router())
-        .merge(crate::modules::query_execution::router())
+        .merge(workspaces::router())
+        .merge(raw_assets::router())
+        .merge(lake::router())
+        .merge(datasets::router())
+        .merge(dbt::router())
+        .merge(environments::router())
+        .merge(query_execution::router())
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)

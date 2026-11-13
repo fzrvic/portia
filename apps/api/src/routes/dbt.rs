@@ -1,4 +1,4 @@
-use super::{
+use crate::modules::dbt::{
     model::{DbtMaterializationRun, DbtModel, DbtProject, DbtTestDefinition, ModelDefinition},
     service::{DbtProjectApplicationService, StartMaterializationError},
 };
@@ -451,11 +451,13 @@ mod tests {
     use serde_json::Value;
     use uuid::Uuid;
 
-    use super::super::model::{
+    use crate::modules::dbt::model::{
         DbtMaterializationRun, DbtModel, DbtProject, DbtProjectName, MaterializationStatus,
     };
 
-    use super::{DbtMaterializationRunResponse, DbtModelResponse, DbtProjectResponse};
+    use super::{
+        DbtMaterializationRunResponse, DbtModelResponse, DbtProjectResponse,
+    };
 
     #[test]
     fn dbt_project_response_serializes_expected_fields() {
@@ -487,18 +489,21 @@ mod tests {
         let project_id: Uuid = "11111111-1111-1111-1111-111111111111".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let response = DbtModelResponse::from(DbtModel::new(
-            model_id,
-            project_id,
-            None,
-            "orders",
-            "models/orders.sql",
-            "orders",
-            true,
-            serde_json::json!([]),
-            now,
-            now,
-        ).unwrap());
+        let response = DbtModelResponse::from(
+            DbtModel::new(
+                model_id,
+                project_id,
+                None,
+                "orders",
+                "models/orders.sql",
+                "orders",
+                true,
+                serde_json::json!([]),
+                now,
+                now,
+            )
+            .unwrap(),
+        );
 
         let json = serde_json::to_value(response).unwrap();
         let obj = json.as_object().unwrap();
@@ -517,25 +522,28 @@ mod tests {
         let model_id: Uuid = "33333333-3333-3333-3333-333333333333".parse().unwrap();
         let now = Utc.with_ymd_and_hms(2026, 8, 28, 12, 0, 0).unwrap();
 
-        let response = DbtMaterializationRunResponse::from(DbtMaterializationRun::new(
-            id,
-            workspace_id,
-            project_id,
-            revision_id,
-            model_id,
-            "dbt-materialization-1",
-            MaterializationStatus::Completed,
-            Some("orders".to_string()),
-            None,
-            None,
-            None,
-            None,
-            None,
-            now,
-            None,
-            None,
-            None,
-        ).unwrap());
+        let response = DbtMaterializationRunResponse::from(
+            DbtMaterializationRun::new(
+                id,
+                workspace_id,
+                project_id,
+                revision_id,
+                model_id,
+                "dbt-materialization-1",
+                MaterializationStatus::Completed,
+                Some("orders".to_string()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                now,
+                None,
+                None,
+                None,
+            )
+            .unwrap(),
+        );
 
         let json = serde_json::to_value(response).unwrap();
         let obj = json.as_object().unwrap();

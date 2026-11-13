@@ -11,14 +11,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::modules::{
-    datasets::model::DatasetReconciliationJob,
-    jobs::EnvironmentLakeRefreshState,
+    datasets::model::DatasetReconciliationJob, jobs::EnvironmentLakeRefreshState,
 };
 use crate::routes::{internal_error_string, ApiResult};
 use crate::AppState;
 
-use super::model::{LakeImportJob, LakeProducer, LakeTable};
-use super::service::LakeApplicationService;
+use crate::modules::lake::model::{LakeImportJob, LakeProducer, LakeTable};
+use crate::modules::lake::service::LakeApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLakeTableFromQueryReq {

@@ -44,6 +44,12 @@ def find_violations(
 
 
 class ArchitectureBoundaryTests(unittest.TestCase):
+    def test_modules_do_not_own_delivery(self):
+        for path in MODULES_DIR.rglob("*"):
+            self.assertNotIn(path.name, {"routes.rs", "mcp.rs", "routes", "mcp"})
+        violations = find_violations(list(MODULES_DIR.rglob("*.rs")), ["crate::routes", "crate::mcp", "axum::", "rmcp::"])
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_legacy_ddd_directories_removed(self):
         for legacy in ("domain", "application", "infrastructure"):
             self.assertFalse(

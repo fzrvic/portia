@@ -13,10 +13,10 @@ use uuid::Uuid;
 use crate::shared::error::{bad, internal_error_string, service_error, ApiResult};
 use crate::AppState;
 
-use super::model::{
+use crate::modules::environments::model::{
     validate_environment_name, CreateEnvironmentInput, DataEnvironment, ProviderType, TableSchema,
 };
-use super::service::EnvironmentService;
+use crate::modules::environments::service::EnvironmentService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateEnvironmentReq {

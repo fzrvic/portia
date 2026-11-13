@@ -1,8 +1,6 @@
-pub mod mcp;
 pub mod model;
 pub mod provisioning;
 pub mod repository;
-pub mod routes;
 pub mod service;
 
 pub use model::{
@@ -14,5 +12,4 @@ pub use repository::{
     EnvironmentDatabaseProvisioner, EnvironmentRepository, EnvironmentSchemaInspector,
     PostgresEnvironmentRepository,
 };
-pub use routes::router;
 pub use service::{EnvironmentApplicationService, EnvironmentService};

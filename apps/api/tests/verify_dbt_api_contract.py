@@ -39,7 +39,7 @@ class DbtApiContractTests(unittest.TestCase):
         for field in expected_fields:
             self.assertIn(f"pub {field}:", REST_MODELS)
         for field in ("name", "path", "lake_table_name", "sql", "tests"):
-            self.assertIn(f"pub(super) {field}:", MCP_TYPES)
+            self.assertIn(f"pub(crate) {field}:", MCP_TYPES)
 
         test_schema = OPENAPI["components"]["schemas"]["DbtModelTest"]
         self.assertEqual(test_schema["properties"]["type"]["enum"], ["not_null", "unique", "accepted_values"])

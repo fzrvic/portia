@@ -15,10 +15,10 @@ use crate::routes::{
 };
 use crate::AppState;
 
-use super::model::{
+use crate::modules::raw_assets::model::{
     safe_file_name, GoogleDriveImportJob, KaggleImportJob, KaggleSearchResult, RawAsset, RawFile,
 };
-use super::service::RawAssetApplicationService;
+use crate::modules::raw_assets::service::RawAssetApplicationService;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateKaggleImportReq {
