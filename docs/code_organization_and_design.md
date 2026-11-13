@@ -1,173 +1,108 @@
-# Code Organization, Domain-Driven Design (DDD), and Hexagonal Architecture Guidelines
+# Code Organization and Modular Architecture Guidelines
 
-This document defines the architectural guidelines, module boundaries, and design patterns required for the LearnSQL monorepo codebase. Every developer and AI coding agent working on this codebase **MUST** follow this documentation for every feature and code implementation.
+This document defines the architectural guidelines, module boundaries, and design patterns required for the LearnSQL backend (`apps/api`). Every developer and AI coding agent working on this codebase **MUST** follow this documentation for every feature and code implementation.
 
 ---
 
-## 1. Architectural Overview & Layer Decoupling
+## 1. Architectural Overview
 
-The backend is built in Rust (`apps/api`) following **Domain-Driven Design (DDD)** and **Hexagonal (Ports and Adapters)** architecture. Dependencies point strictly inward toward the Domain and Application layers:
+The backend is built in Rust (`apps/api`) as a single crate (`learnsql-api`) organized into **vertical feature modules** (`src/modules/`) and **shared cross-cutting utilities** (`src/shared/`):
 
 ```mermaid
 graph TD
-    subgraph Delivery & Orchestration Layer
-        HTTPRoutes[Axum HTTP Routes]
-        MCPServer[MCP Server Tools & Resources]
-        TemporalActivities[Temporal Workflow Activities]
+    subgraph Entrypoints & Delivery
+        Routes[src/routes/mod.rs - Router Composition]
+        MCP[src/mcp/ - MCP Server & Tool Router]
+        Workflows[src/workflows/ - Temporal Workflows & Activities]
     end
 
-    subgraph Application Layer
-        AppServices[Application Use-Case Services]
-        AppPorts[Application Ports & Traits]
+    subgraph Feature Modules [src/modules/<feature>/]
+        ModDelivery[routes.rs & mcp.rs]
+        ModService[service.rs - Use-Case Services]
+        ModModel[model.rs - Entities, Value Objects & Invariants]
+        ModRepo[repository.rs - Repository Traits & Postgres Adapters]
     end
 
-    subgraph Domain Layer
-        DomainEntities[Entities, Value Objects & Invariants]
+    subgraph Shared [src/shared/]
+        SharedError[error.rs]
+        SharedObs[observability.rs]
+        SharedSchema[schema.rs]
+        SharedSql[sql_engine/]
+        SharedStorage[storage/]
+        SharedTemporal[temporal/]
+        SharedWorkload[workload.rs]
     end
 
-    subgraph Infrastructure Layer
-        PostgresAdapters[Postgres SQLx Repositories]
-        DuckDbAdapters[DuckDB / SQLite SQL Engines]
-        StorageAdapters[S3 Object Store & Local Raw Storage]
-        ObservabilityAdapters[Prometheus Telemetry Recorder]
-        TemporalAdapters[Temporal Client & Workflow Starters]
-    end
-
-    HTTPRoutes --> AppServices
-    MCPServer --> AppServices
-    TemporalActivities --> AppPorts
-
-    AppServices --> DomainEntities
-    AppServices --> AppPorts
-
-    PostgresAdapters -.->|implements| AppPorts
-    DuckDbAdapters -.->|implements| AppPorts
-    StorageAdapters -.->|implements| AppPorts
-    ObservabilityAdapters -.->|implements| AppPorts
-    TemporalAdapters -.->|implements| AppPorts
+    Routes --> ModDelivery
+    MCP --> ModDelivery
+    Workflows --> ModService
+    ModDelivery --> ModService
+    ModService --> ModModel
+    ModService --> ModRepo
+    ModService --> Shared
+    ModRepo --> Shared
 ```
 
 ---
 
-## 2. Layer Responsibilities & Rules
+## 2. Directory Layout & Responsibilities
 
-### A. Domain Layer (`apps/api/src/domain/`)
-- Contains pure business models, entities, value objects, and domain invariants (e.g., dbt models, revision status, dataset naming, raw asset formats, lake refresh scopes).
-- **Rule**: The domain layer has **zero external dependencies** (no Axum, SQLx, RMCP, Temporal, S3, filesystem, DuckDB, or SQLite).
+### A. Feature Modules (`apps/api/src/modules/`)
+Current feature modules: `workspaces`, `environments`, `query_execution`, `raw_assets`, `lake`, `datasets`, `dbt`, `jobs`.
 
-### B. Application Layer (`apps/api/src/application/`)
-- **Use-Case Services**: Coordinate business use cases (e.g., `WorkspaceService`, `RawAssetService`, `LakeService`, `QueryExecutionService`, `DbtRetentionService`, `LakeChangeDispatcher`).
-- **Application Ports (`apps/api/src/application/ports/`)**:
-  - Define interfaces/traits for repositories, storage, query execution, import drivers, and telemetry.
-  - Port trait methods return persistence-agnostic domain/application types (e.g. `Result<T, String>` or `Result<T, DbtRepositoryError>`), **never `sqlx::Error` or vendor SDK types**.
+Each feature module follows a consistent internal layout:
+- `mod.rs`: Public API surface re-exporting the module's models, repository traits/impls, services, and `router()`.
+- `model.rs` (or `model/`): Domain entities, value objects, validation helpers, and invariants. Must **not** depend on Axum, RMCP, `sqlx::query*`, `sqlx::PgPool`, or Temporal SDK.
+- `repository.rs` (or `repository/`): Co-located repository trait(s) (with `#[cfg_attr(test, mockall::automock)]`) and concrete `Postgres*Repository` implementation(s). Trait methods return persistence-agnostic types (`Result<T, String>` or domain error enums), never `sqlx::Error`.
+- `service.rs`: Application use-case services coordinating models, repository trait objects (`Arc<dyn ...>`), and shared utilities. Must **not** depend on Axum, RMCP, `sqlx::query*`, or `sqlx::PgPool`.
+- `routes.rs`: Axum HTTP route handlers translating HTTP payloads to service calls. Must **not** execute `sqlx::query*`.
+- `mcp.rs`: MCP tool/resource handler functions delegating from `src/mcp/tools/`. Must **not** execute `sqlx::query*`.
 
-### C. Infrastructure Layer (`apps/api/src/infrastructure/`)
-- Concrete adapters implementing application ports:
-  - `infrastructure/postgres/`: SQLx database persistence and row mappings (`FromRow` on private row structs only).
-  - `infrastructure/duckdb/`: DuckDB catalog management, SQLite schema inspection, query execution, and database reconciliation.
-  - `infrastructure/storage/`: S3 object storage (`S3ObjectStore`), local raw storage, and dbt project stores.
-  - `infrastructure/imports/`: Kaggle and Google Drive import drivers.
-  - `infrastructure/observability.rs`: Prometheus metrics recording.
-  - `infrastructure/temporal/`: Temporal client and workflow starters.
+### B. Shared Utilities (`apps/api/src/shared/`)
+- `error.rs`: Shared HTTP/MCP error conversion helpers.
+- `observability.rs`: Prometheus metrics and HTTP request telemetry middleware.
+- `schema.rs`: Shared relation/column schema types.
+- `sql_engine/`: DuckDB and SQLite query drivers, lake catalog engine, database provisioner, and reconciliation engine.
+- `storage/`: S3 object storage (`S3ObjectStore`), local raw file storage, and workspace storage cleanup.
+- `temporal/`: Temporal client, durable task identity/status/commands/projections, workflow dispatch outbox, and cancellation/reconciliation services.
+- `workload.rs`: Concurrency workload limiter and permit abstractions.
 
-### D. Delivery & Workflow Layers (`routes/`, `mcp/`, `workflows/activities/`)
-- **Strict Decoupling Rule**: Route handlers, MCP tools, and Temporal activities **MUST NOT import from `crate::infrastructure`**.
-- Delivery handlers translate HTTP / MCP protocol requests to application commands and invoke application services.
-- Temporal activities receive injected trait objects via `JobActivities`.
+### C. Delivery & Workflow Entrypoints
+- `src/routes/mod.rs`: Shared `ApiError`/`ApiResult` helpers and top-level router composing each module's `router()`.
+- `src/mcp/`: MCP server setup, transport, shared types, and `tools/` delegating to module `mcp.rs` handlers.
+- `src/workflows/`: Temporal workflow definitions and `activities/` delegating to module services and `TaskContext`.
 
 ---
 
-## 3. Reference Implementations
+## 3. Reference Implementation Pattern
 
-### A. Application Port Declaration (`apps/api/src/application/ports/workspace.rs`)
-```rust
-use uuid::Uuid;
-
-#[async_trait::async_trait]
-pub trait WorkspaceRepository: Send + Sync {
-    async fn list(&self) -> Result<Vec<WorkspaceRecord>, String>;
-    async fn find(&self, id: Uuid) -> Result<Option<WorkspaceRecord>, String>;
-    async fn create(&self, id: Uuid, name: &str, description: Option<&str>) -> Result<WorkspaceRecord, String>;
-    async fn delete(&self, id: Uuid) -> Result<Option<WorkspaceFilesRecord>, String>;
-}
-```
-
-### B. Concrete PostgreSQL Implementation (`apps/api/src/infrastructure/postgres/workspace.rs`)
+### Co-located Repository Trait & Postgres Implementation (`modules/<feature>/repository.rs`)
 ```rust
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
-use crate::application::ports::workspace::{WorkspaceRecord, WorkspaceRepository};
 
-#[derive(FromRow)]
-struct WorkspaceRow {
-    id: Uuid,
-    name: String,
-    description: Option<String>,
+#[cfg_attr(test, mockall::automock)]
+#[async_trait::async_trait]
+pub trait WorkspaceRepository: Send + Sync {
+    async fn list(&self) -> Result<Vec<Workspace>, String>;
+    async fn find(&self, id: Uuid) -> Result<Option<Workspace>, String>;
 }
 
-impl From<WorkspaceRow> for WorkspaceRecord {
-    fn from(row: WorkspaceRow) -> Self {
-        Self { id: row.id, name: row.name, description: row.description }
-    }
-}
-
+#[derive(Clone)]
 pub struct PostgresWorkspaceRepository {
     pool: PgPool,
-}
-
-#[async_trait::async_trait]
-impl WorkspaceRepository for PostgresWorkspaceRepository {
-    async fn list(&self) -> Result<Vec<WorkspaceRecord>, String> {
-        let rows = sqlx::query_as::<_, WorkspaceRow>("SELECT * FROM workspaces ORDER BY created_at DESC")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(rows.into_iter().map(Into::into).collect())
-    }
-}
-```
-
-### C. Application Service (`apps/api/src/application/workspace.rs`)
-```rust
-use std::sync::Arc;
-use uuid::Uuid;
-use crate::application::ports::workspace::{WorkspaceRecord, WorkspaceRepository, WorkspaceStorageCleaner};
-
-pub struct WorkspaceService {
-    workspace_repo: Arc<dyn WorkspaceRepository>,
-    storage_cleaner: Arc<dyn WorkspaceStorageCleaner>,
-}
-
-impl WorkspaceService {
-    pub async fn create_workspace(&self, name: &str, description: Option<&str>) -> Result<WorkspaceRecord, String> {
-        if name.trim().is_empty() {
-            return Err("Workspace name cannot be empty".to_string());
-        }
-        self.workspace_repo.create(Uuid::new_v4(), name.trim(), description).await
-    }
-}
-```
-
-### D. Axum Route Handler (`apps/api/src/routes/workspace.rs`)
-```rust
-use axum::{extract::State, Json};
-use std::sync::Arc;
-use crate::{AppState, application::workspace::WorkspaceService};
-
-pub async fn list_workspaces(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<WorkspaceResponse>>, (StatusCode, String)> {
-    let service = WorkspaceService::new(state.workspace_repo.clone(), state.workspace_cleaner.clone());
-    let workspaces = service.list_workspaces().await.map_err(internal_error)?;
-    Ok(Json(workspaces.into_iter().map(Into::into).collect()))
 }
 ```
 
 ---
 
-## 4. Key Architectural Invariants
+## 4. Boundary Enforcement
 
-*   **Testability / Mockability**: Application services and routes are 100% unit-testable in-memory without live databases or S3 buckets by injecting trait mock implementations.
-*   **Enforced Boundaries**: Automated boundary tests (`architecture_tests.rs` and `verify_architecture_boundaries.py`) continuously verify that inner layers have zero infrastructure dependencies.
-*   **Uniform Composition Roots**: Concrete adapter construction is strictly confined to `main.rs` and `bin/worker.rs`.
+Architecture boundaries are verified automatically in both Rust and Python:
+- Rust unit tests: `apps/api/src/architecture_tests.rs` (run via `cargo test` in `apps/api`)
+- Python verifier: `python3 apps/api/tests/verify_architecture_boundaries.py`
 
+
+## Delivery adapter organization
+
+HTTP adapters live in `apps/api/src/routes/<feature>.rs`; MCP handlers live in `apps/api/src/mcp/tools/`. Feature modules own models, repositories, services, and business helpers only. This supersedes earlier instructions to co-locate routes.rs and mcp.rs inside feature modules. Delivery depends on feature modules; feature modules must not depend on routes or MCP.
