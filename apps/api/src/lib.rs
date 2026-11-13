@@ -5,6 +5,7 @@ pub mod domain;
 pub mod infrastructure;
 pub mod mcp;
 pub mod routes;
+pub mod shared;
 pub mod workflows;
 
 #[cfg(test)]
