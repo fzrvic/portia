@@ -10,10 +10,10 @@ use crate::{
     },
     raw_assets::{RawRepository, RawStorageManager},
 };
-use crate::shared::temporal::TaskContext;
-use crate::shared::workload::LimitedWorkloadService;
+use crate::temporal::TaskContext;
+use crate::workload::LimitedWorkloadService;
 
-pub use crate::shared::temporal::commands::LakeIngestionCommand;
+pub use crate::temporal::commands::LakeIngestionCommand;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LakeIngestionResult {
@@ -359,8 +359,8 @@ mod tests {
         },
         raw_assets::repository::MockRawRepository,
     };
-    use crate::shared::temporal::TaskContext;
-    use crate::shared::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
+    use crate::temporal::TaskContext;
+    use crate::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
     use chrono::Utc;
 
     struct TestPermit;

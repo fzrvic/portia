@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tracing::{info, warn};
 
-use crate::shared::temporal::{
+use crate::temporal::{
     status::TaskProjectionStatus,
     task_identity::DurableTaskId,
     task_projection::TaskProjectionRepository,
@@ -104,7 +104,7 @@ mod tests {
     use chrono::Utc;
     use uuid::Uuid;
 
-    use crate::shared::temporal::{
+    use crate::temporal::{
         projection::{TaskProjection, TaskProjectionRecord},
         task_identity::DurableTaskKind,
         task_projection::MockTaskProjectionRepository,

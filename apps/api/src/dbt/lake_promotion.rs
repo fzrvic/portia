@@ -14,7 +14,7 @@ use crate::{
         LakeTableName,
     },
 };
-use crate::shared::{observability::TelemetryRecorder, storage::ObjectStore};
+use crate::{observability::TelemetryRecorder, storage::ObjectStore};
 
 #[derive(Clone)]
 pub struct DbtLakePromotionService {

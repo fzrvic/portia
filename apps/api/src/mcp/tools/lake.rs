@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::mcp::types::{EntityDeleteInput, LakeImportInput, SaveQueryInput};
 use crate::mcp::McpServer;
-use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
+use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 
 use crate::lake::service::LakeApplicationService;
 

@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::shared::job_status::JobStatus;
-use crate::shared::schema::{RelationColumn, RelationSchema};
+use crate::job_status::JobStatus;
+use crate::schema::{RelationColumn, RelationSchema};
 
 /// Type-safe, validated Lake table identifier.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

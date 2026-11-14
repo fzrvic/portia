@@ -9,9 +9,9 @@ use super::{
     repository::{DbtMaterializationRepository, DbtProjectRepository},
 };
 
-use crate::shared::temporal::TaskContext;
+use crate::temporal::TaskContext;
 
-pub use crate::shared::temporal::commands::DbtMaterializationCommand;
+pub use crate::temporal::commands::DbtMaterializationCommand;
 
 pub use crate::dbt::runner::DbtRunRequest;
 pub use crate::dbt::runner::DbtRunResult;
@@ -165,7 +165,7 @@ mod tests {
     use super::super::model::{DbtMaterializationRun, DbtModel, MaterializationStatus};
     use super::super::repository::{MockDbtMaterializationRepository, MockDbtProjectRepository};
 
-    use crate::shared::temporal::{TaskContext, UncancellableTask};
+    use crate::temporal::{TaskContext, UncancellableTask};
 
     use super::{DbtLakePromoter, DbtMaterializationService, DbtRunResult};
 

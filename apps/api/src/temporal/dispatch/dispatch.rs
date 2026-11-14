@@ -2,7 +2,7 @@ use std::sync::Arc;
 use chrono::{Duration, Utc};
 use tracing::{error, info, warn};
 
-use crate::shared::temporal::task_dispatch::{
+use crate::temporal::task_dispatch::{
     WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository, WorkflowLaunchError,
     WorkflowLauncher,
 };
@@ -111,7 +111,7 @@ mod tests {
     use super::*;
     use uuid::Uuid;
 
-    use crate::shared::temporal::{
+    use crate::temporal::{
         status::DispatchStatus,
         task_dispatch::{MockWorkflowDispatchOutboxRepository, MockWorkflowLauncher},
         task_identity::DurableTaskKind,

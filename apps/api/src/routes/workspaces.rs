@@ -9,7 +9,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::shared::error::{internal_error_string, ApiResult};
+use crate::error::{internal_error_string, ApiResult};
 use crate::AppState;
 
 use crate::workspaces::model::{Workspace, WorkspaceDetails};

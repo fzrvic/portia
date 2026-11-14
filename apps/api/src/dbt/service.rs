@@ -12,7 +12,7 @@ use super::{
 use crate::dbt::storage::project_prefix;
 use crate::dbt::storage::revision_prefix;
 use crate::dbt::storage::DbtProjectStore;
-use crate::shared::temporal::{
+use crate::temporal::{
     commands::DbtMaterializationCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,

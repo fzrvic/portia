@@ -1,5 +1,5 @@
 use super::storage::RawStorageManager;
-use crate::shared::storage::local_raw as raw;
+use crate::storage::local_raw as raw;
 use std::path::Path;
 use std::path::PathBuf;
 use uuid::Uuid;

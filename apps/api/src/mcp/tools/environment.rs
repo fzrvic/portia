@@ -2,7 +2,7 @@ use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorDat
 
 use crate::mcp::types::{CreateEnvironmentInput as McpCreateEnvironmentInput, ExecuteSqlInput};
 use crate::mcp::McpServer;
-use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
+use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 
 use crate::environments::model::CreateEnvironmentInput;
 use crate::environments::service::EnvironmentService;

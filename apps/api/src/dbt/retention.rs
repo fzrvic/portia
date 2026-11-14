@@ -14,7 +14,7 @@ use tracing::{info, warn};
 
 use super::repository::{DbtMaterializationRepository, DbtProjectRepository};
 use crate::dbt::storage::DbtProjectStore;
-use crate::shared::storage::ObjectStore;
+use crate::storage::ObjectStore;
 
 pub const DBT_RETENTION_DAYS: i64 = 7;
 const DEFAULT_RETENTION_INTERVAL_SECONDS: u64 = 60 * 60 * 24;
@@ -172,17 +172,17 @@ impl DbtRetentionService {
             cutoff = %cutoff,
             "dbt retention cleanup pass completed"
         );
-        crate::shared::observability::METRICS.retention(
+        crate::observability::METRICS.retention(
             "artifact",
             "purged",
             summary.artifacts_purged as u64,
         );
-        crate::shared::observability::METRICS.retention(
+        crate::observability::METRICS.retention(
             "revision",
             "purged",
             summary.revisions_purged as u64,
         );
-        crate::shared::observability::METRICS.retention("all", "failed", summary.failures as u64);
+        crate::observability::METRICS.retention("all", "failed", summary.failures as u64);
         Ok(summary)
     }
 }
@@ -208,7 +208,7 @@ mod tests {
         DBT_RETENTION_DAYS,
     };
     use crate::dbt::storage::DbtProjectStore;
-    use crate::shared::storage::ObjectStore;
+    use crate::storage::ObjectStore;
 
     #[derive(Default)]
     struct FakeObjectStore {

@@ -195,13 +195,13 @@ impl crate::lake::workflow::LakeWorkflowLauncher for TemporalClient {
 }
 
 #[async_trait::async_trait]
-impl crate::shared::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
+impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
     async fn launch_workflow(
         &self,
-        envelope: &crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope,
-    ) -> Result<String, crate::shared::temporal::task_dispatch::WorkflowLaunchError> {
-        use crate::shared::temporal::task_dispatch::WorkflowLaunchError;
-        use crate::shared::temporal::task_identity::DurableTaskKind;
+        envelope: &crate::temporal::task_dispatch::WorkflowDispatchEnvelope,
+    ) -> Result<String, crate::temporal::task_dispatch::WorkflowLaunchError> {
+        use crate::temporal::task_dispatch::WorkflowLaunchError;
+        use crate::temporal::task_identity::DurableTaskKind;
 
         let res = match envelope.task_kind {
             DurableTaskKind::QueryExecution => {
@@ -306,19 +306,19 @@ impl crate::query_execution::workflow::QueryWorkflowLauncher for TemporalClient 
 }
 
 #[async_trait::async_trait]
-impl crate::shared::temporal::workflow_execution::WorkflowCanceller for TemporalClient {
+impl crate::temporal::workflow_execution::WorkflowCanceller for TemporalClient {
     async fn cancel_workflow(&self, workflow_id: &str) -> Result<(), String> {
         TemporalClient::cancel_workflow(self, workflow_id).await
     }
 }
 
 #[async_trait::async_trait]
-impl crate::shared::temporal::workflow_execution::WorkflowStatusDescriber for TemporalClient {
+impl crate::temporal::workflow_execution::WorkflowStatusDescriber for TemporalClient {
     async fn describe_workflow(
         &self,
         workflow_id: &str,
-    ) -> Result<crate::shared::temporal::workflow_execution::WorkflowExecutionDesc, String> {
-        use crate::shared::temporal::workflow_execution::{
+    ) -> Result<crate::temporal::workflow_execution::WorkflowExecutionDesc, String> {
+        use crate::temporal::workflow_execution::{
             WorkflowExecutionDesc, WorkflowExecutionStatus,
         };
         let handle = self

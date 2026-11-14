@@ -36,11 +36,203 @@ mod tests {
             .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| {
-                !["bin", "mcp", "routes", "shared", "workflows"].contains(&name.as_str())
+                ![
+                    "bin",
+                    "mcp",
+                    "routes",
+                    "sql_engine",
+                    "storage",
+                    "temporal",
+                    "workflows",
+                ]
+                .contains(&name.as_str())
             })
             .collect();
         directories.sort();
         assert_eq!(directories, FEATURES);
+    }
+
+    // Scan code rather than comments or example strings in the test module itself.
+    fn rust_tokens(source: &str) -> Vec<String> {
+        let bytes = source.as_bytes();
+        let mut tokens = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"//") {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            } else if bytes[i..].starts_with(b"/*") {
+                i += 2;
+                let mut depth = 1;
+                while i < bytes.len() && depth > 0 {
+                    if bytes[i..].starts_with(b"/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i..].starts_with(b"*/") {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+            } else if bytes[i] == b'r' && {
+                let mut end = i + 1;
+                while end < bytes.len() && bytes[end] == b'#' {
+                    end += 1;
+                }
+                end < bytes.len() && bytes[end] == b'"'
+            } {
+                let mut opening = i + 1;
+                while bytes[opening] == b'#' {
+                    opening += 1;
+                }
+                let suffix = format!("\"{}", "#".repeat(opening - i - 1));
+                i = source[opening + 1..]
+                    .find(&suffix)
+                    .map(|end| opening + 1 + end + suffix.len())
+                    .unwrap_or(bytes.len());
+            } else if bytes[i] == b'"' {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                    } else if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            } else if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                tokens.push(source[start..i].to_string());
+            } else if bytes[i..].starts_with(b"::") {
+                tokens.push("::".into());
+                i += 2;
+            } else {
+                if b"{}*,;".contains(&bytes[i]) {
+                    tokens.push((bytes[i] as char).to_string());
+                }
+                i += 1;
+            }
+        }
+        tokens
+    }
+
+    fn import_paths(tokens: &[String]) -> Vec<Vec<String>> {
+        fn tree(
+            tokens: &[String],
+            index: &mut usize,
+            prefix: &[String],
+            paths: &mut Vec<Vec<String>>,
+        ) {
+            while *index < tokens.len() && !["}", ";"].contains(&tokens[*index].as_str()) {
+                let mut path = prefix.to_vec();
+                while *index < tokens.len()
+                    && !["{", "}", ",", ";", "as"].contains(&tokens[*index].as_str())
+                {
+                    if tokens[*index] != "::" {
+                        path.push(tokens[*index].clone());
+                    }
+                    *index += 1;
+                }
+                if *index < tokens.len() && tokens[*index] == "{" {
+                    *index += 1;
+                    tree(tokens, index, &path, paths);
+                    *index += 1;
+                } else {
+                    paths.push(path);
+                }
+                if *index < tokens.len() && tokens[*index] == "as" {
+                    *index += 2;
+                }
+                if *index < tokens.len() && tokens[*index] == "," {
+                    *index += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        for (index, token) in tokens.iter().enumerate() {
+            if token == "use" {
+                tree(tokens, &mut (index + 1), &[], &mut paths);
+            }
+        }
+        paths
+    }
+
+    fn has_stale_namespace(source: &str) -> bool {
+        let tokens = rust_tokens(source);
+        tokens.windows(2).any(|pair| {
+            pair[0] == "shared" && pair[1] == "::" || pair[0] == "mod" && pair[1] == "shared"
+        }) || import_paths(&tokens)
+            .iter()
+            .any(|path| path.iter().any(|part| part == "shared"))
+    }
+
+    fn imports_root_adapter(source: &str) -> bool {
+        let tokens = rust_tokens(source);
+        tokens.windows(3).any(|parts| {
+            ["crate", "learnsql_api"].contains(&parts[0].as_str())
+                && parts[1] == "::"
+                && ["storage", "sql_engine"].contains(&parts[2].as_str())
+        }) || import_paths(&tokens).iter().any(|path| {
+            path.len() >= 2
+                && ["crate", "learnsql_api"].contains(&path[0].as_str())
+                && ["storage", "sql_engine"].contains(&path[1].as_str())
+        })
+    }
+
+    #[test]
+    fn reusable_modules_live_directly_under_src() {
+        let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        assert!(!src.join("shared").exists());
+        let lib = fs::read_to_string(src.join("lib.rs")).unwrap();
+        for module in ["error", "job_status", "observability", "schema", "workload"] {
+            assert!(src.join(format!("{module}.rs")).is_file());
+            assert!(lib.contains(&format!("pub mod {module};")));
+        }
+        for module in ["sql_engine", "storage", "temporal"] {
+            assert!(src.join(module).join("mod.rs").is_file());
+            assert!(lib.contains(&format!("pub mod {module};")));
+        }
+        for file in collect_rs_files(&src) {
+            assert!(
+                !has_stale_namespace(&fs::read_to_string(&file).unwrap()),
+                "stale namespace: {}",
+                file.display()
+            );
+        }
+    }
+
+    #[test]
+    fn import_checks_cover_groups_aliases_and_ignore_examples() {
+        for source in [
+            "use crate::{shared as legacy};",
+            "pub mod shared;",
+            "use learnsql_api::{shared::{schema::RelationSchema}};",
+            "let value: crate::shared::schema::RelationSchema;",
+        ] {
+            assert!(has_stale_namespace(source), "{source}");
+        }
+        assert!(!has_stale_namespace(
+            "// pub mod shared;\nlet example = r#\"use crate::shared::schema;\"#;"
+        ));
+        for source in [
+            "use crate::storage::ObjectStore;",
+            "use crate::{schema::RelationSchema, storage::{ObjectStore}};",
+            "use learnsql_api::{sql_engine as engine};",
+        ] {
+            assert!(imports_root_adapter(source), "{source}");
+        }
+        assert!(!imports_root_adapter(
+            "use crate::{raw_assets::{storage::RawStorageManager}, schema::RelationSchema};"
+        ));
     }
 
     fn collect_rs_files(dir: &Path) -> Vec<PathBuf> {
@@ -178,15 +370,16 @@ mod tests {
                 })
                 .collect();
             assert!(!files.is_empty());
+            for file in &files {
+                assert!(
+                    !imports_root_adapter(&fs::read_to_string(file).unwrap()),
+                    "adapter import: {}",
+                    file.display()
+                );
+            }
             assert_no_violations(
                 &files,
-                &[
-                    "sqlx::",
-                    "super::*",
-                    "shared::storage",
-                    "shared::sql_engine",
-                    "Postgres",
-                ],
+                &["sqlx::", "super::*", "Postgres"],
                 "repository contracts",
             );
         }

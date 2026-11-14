@@ -1,6 +1,6 @@
 use temporalio_sdk::activities::ActivityContext;
 
-use crate::shared::temporal::{TaskCancellation, TaskContext};
+use crate::temporal::{TaskCancellation, TaskContext};
 
 #[derive(Clone)]
 pub(super) struct TemporalTaskContext(ActivityContext);

@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::shared::error::{bad, internal_error_string, service_error, ApiResult};
+use crate::error::{bad, internal_error_string, service_error, ApiResult};
 use crate::AppState;
 
 use crate::environments::model::{

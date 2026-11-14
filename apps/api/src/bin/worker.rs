@@ -43,10 +43,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(10)
         .connect(&database_url)
         .await?;
-    learnsql_api::shared::storage::object_storage::ensure_bucket()
+    learnsql_api::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    let dispatcher_client = learnsql_api::shared::temporal::TemporalClient::connect(
+    let dispatcher_client = learnsql_api::temporal::TemporalClient::connect(
         &temporal_address,
         &temporal_namespace,
     )
@@ -62,7 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(dispatcher_client.clone()),
     )
     .with_workflow_outbox(Arc::new(
-        learnsql_api::shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
+        learnsql_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
     ));
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -73,9 +73,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let outbox_dispatch_service = learnsql_api::shared::temporal::DurableTaskDispatchService::new(
+    let outbox_dispatch_service = learnsql_api::temporal::DurableTaskDispatchService::new(
         Arc::new(
-            learnsql_api::shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(
+            learnsql_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(
                 pool.clone(),
             ),
         ),
@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         Arc::new(learnsql_api::dbt::PostgresDbtProjectRepository::new(pool.clone())),
         learnsql_api::dbt::storage::configured_store(),
-        Arc::new(learnsql_api::shared::storage::S3ObjectStore::new()),
+        Arc::new(learnsql_api::storage::S3ObjectStore::new()),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(retention_interval);
@@ -144,7 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let app = Router::new().route(
             "/metrics",
-            get(|| async { learnsql_api::shared::observability::encode() }),
+            get(|| async { learnsql_api::observability::encode() }),
         );
         if let Err(error) = axum::serve(application_metrics_listener, app).await {
             error!(%error, "application Prometheus metrics server stopped");
@@ -204,8 +204,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lake_catalog_manager =
         Arc::new(learnsql_api::lake::DuckDbLakeCatalogEngine::new());
     let lake_environment_reconciler =
-        Arc::new(learnsql_api::shared::sql_engine::DuckDbEnvironmentDatabaseReconciler);
-    let object_store = Arc::new(learnsql_api::shared::storage::S3ObjectStore::new());
+        Arc::new(learnsql_api::sql_engine::DuckDbEnvironmentDatabaseReconciler);
+    let object_store = Arc::new(learnsql_api::storage::S3ObjectStore::new());
     let raw_storage = Arc::new(learnsql_api::raw_assets::LocalAndObjectRawStorage::new());
     let workspace_lock_manager = Arc::new(
         learnsql_api::lake_refresh::pg_locking::PostgresWorkspaceLockManager::new(
@@ -221,16 +221,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         learnsql_api::raw_assets::kaggle::service::KaggleDownloadProvider::new()
             .map_err(std::io::Error::other)?,
     );
-    let query_engine_executor = Arc::new(learnsql_api::shared::sql_engine::DuckDbSqlEngine::new());
+    let query_engine_executor = Arc::new(learnsql_api::sql_engine::DuckDbSqlEngine::new());
     let telemetry_recorder =
-        Arc::new(learnsql_api::shared::observability::PrometheusTelemetryRecorder::new());
+        Arc::new(learnsql_api::observability::PrometheusTelemetryRecorder::new());
 
-    let workload_limiter: Arc<dyn learnsql_api::shared::workload::WorkloadLimiter> =
-        Arc::new(learnsql_api::shared::workload::TokioWorkloadLimiter::with_current_limits());
+    let workload_limiter: Arc<dyn learnsql_api::workload::WorkloadLimiter> =
+        Arc::new(learnsql_api::workload::TokioWorkloadLimiter::with_current_limits());
     let repository_workload = || {
-        learnsql_api::shared::workload::LimitedWorkloadService::new(
+        learnsql_api::workload::LimitedWorkloadService::new(
             workload_limiter.clone(),
-            learnsql_api::shared::workload::WorkloadClass::Repository,
+            learnsql_api::workload::WorkloadClass::Repository,
         )
     };
     let workspace_lake_refresh_service =
@@ -280,9 +280,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         learnsql_api::query_execution::QueryExecutionRunnerService::new(
             query_execution_repo,
             query_engine_executor,
-            learnsql_api::shared::workload::LimitedWorkloadService::new(
+            learnsql_api::workload::LimitedWorkloadService::new(
                 workload_limiter.clone(),
-                learnsql_api::shared::workload::WorkloadClass::Query,
+                learnsql_api::workload::WorkloadClass::Query,
             ),
         );
     let kaggle_raw_import_service =
@@ -291,9 +291,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             raw_repo.clone(),
             raw_storage.clone(),
             kaggle_importer,
-            learnsql_api::shared::workload::LimitedWorkloadService::new(
+            learnsql_api::workload::LimitedWorkloadService::new(
                 workload_limiter.clone(),
-                learnsql_api::shared::workload::WorkloadClass::ExternalRawImport,
+                learnsql_api::workload::WorkloadClass::ExternalRawImport,
             ),
         );
     let google_drive_raw_import_service =
@@ -302,9 +302,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             raw_repo,
             raw_storage,
             google_drive_importer,
-            learnsql_api::shared::workload::LimitedWorkloadService::new(
+            learnsql_api::workload::LimitedWorkloadService::new(
                 workload_limiter,
-                learnsql_api::shared::workload::WorkloadClass::ExternalRawImport,
+                learnsql_api::workload::WorkloadClass::ExternalRawImport,
             ),
         );
 

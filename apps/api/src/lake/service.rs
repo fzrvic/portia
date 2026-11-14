@@ -18,7 +18,7 @@ use crate::{
     query_execution::QueryExecutionRepository,
     raw_assets::{RawRepository, RawStorageManager},
 };
-use crate::shared::temporal::{
+use crate::temporal::{
     commands::LakeIngestionCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,
@@ -458,7 +458,7 @@ mod tests {
     use crate::lake::catalog::LakePromotionReceipt;
     use crate::{
         datasets::repository::MockDatasetRepository, raw_assets::RawFile,
-        shared::schema::RelationSchema,
+        schema::RelationSchema,
     };
 
     #[derive(Default)]

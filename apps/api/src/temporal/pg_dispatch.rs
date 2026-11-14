@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::shared::temporal::{
+use crate::temporal::{
     status::DispatchStatus,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,

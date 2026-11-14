@@ -7,10 +7,10 @@ use crate::raw_assets::progress::ImportProgress;
 use crate::raw_assets::{
     GoogleDriveImporter, GoogleDriveJobRepository, RawRepository, RawStorageManager,
 };
-use crate::shared::temporal::TaskContext;
-use crate::shared::workload::LimitedWorkloadService;
+use crate::temporal::TaskContext;
+use crate::workload::LimitedWorkloadService;
 
-pub use crate::shared::temporal::commands::GoogleDriveRawImportCommand;
+pub use crate::temporal::commands::GoogleDriveRawImportCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoogleDriveRawImportResult {
@@ -256,8 +256,8 @@ mod tests {
         model::GoogleDriveImportJob as GoogleDriveImportJobRecord,
         repository::{MockGoogleDriveJobRepository, MockRawRepository},
     };
-    use crate::shared::temporal::{TaskContext, UncancellableTask};
-    use crate::shared::workload::{
+    use crate::temporal::{TaskContext, UncancellableTask};
+    use crate::workload::{
         LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
     };
 

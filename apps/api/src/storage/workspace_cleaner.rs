@@ -3,10 +3,9 @@ use uuid::Uuid;
 use crate::workspaces::cleanup::WorkspaceStorageCleaner;
 use crate::{
     workspaces::model::WorkspaceDeletionInventory as WorkspaceFilesRecord,
-    shared::{
+
         sql_engine::lake,
         storage::{local_raw as raw, object_storage},
-    },
 };
 
 #[derive(Default, Clone)]

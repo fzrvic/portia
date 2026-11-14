@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::raw_assets::{
     KaggleImportJob as DatasetImportJob, KaggleSearchResult, RawRepository,
 };
-use crate::shared::temporal::WorkflowDispatchOutboxRepository;
+use crate::temporal::WorkflowDispatchOutboxRepository;
 
 pub use crate::raw_assets::{
     KaggleRemoteFile as KaggleFileRecord, KaggleSearchResult as KaggleSearchResultRecord,
@@ -89,7 +89,7 @@ impl KaggleImportManager {
             .map_err(|error| error.to_string())?;
 
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::shared::temporal::commands::KaggleRawImportCommand::new(
+            let command = crate::temporal::commands::KaggleRawImportCommand::new(
                 job.id,
                 workspace_id,
                 &job.dataset_ref,
@@ -100,11 +100,11 @@ impl KaggleImportManager {
                 job.max_bytes as u64,
             )?;
             let workflow_id =
-                crate::shared::temporal::task_identity::DurableTaskKind::KaggleRawImport
+                crate::temporal::task_identity::DurableTaskKind::KaggleRawImport
                     .format_workflow_id(job.id);
             let dispatch_envelope =
-                crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::shared::temporal::task_identity::DurableTaskKind::KaggleRawImport,
+                crate::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::temporal::task_identity::DurableTaskKind::KaggleRawImport,
                     job.id,
                     workspace_id,
                     workflow_id,

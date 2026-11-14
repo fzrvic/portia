@@ -10,7 +10,7 @@ use super::super::model::LakeTableStatus;
 
 use super::*;
 
-use crate::shared::schema::RelationSchema;
+use crate::schema::RelationSchema;
 
 use chrono::DateTime;
 

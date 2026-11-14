@@ -1,1 +1,1 @@
-pub use crate::shared::temporal::ExpectedTaskKind;
+pub use crate::temporal::ExpectedTaskKind;

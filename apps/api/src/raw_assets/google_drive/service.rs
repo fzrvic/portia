@@ -5,7 +5,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::raw_assets::{GoogleDriveImportJob, RawRepository};
-use crate::shared::temporal::WorkflowDispatchOutboxRepository;
+use crate::temporal::WorkflowDispatchOutboxRepository;
 
 
 pub use super::client::*;
@@ -96,7 +96,7 @@ impl GoogleDriveImportManager {
             .map_err(|error| error.to_string())?;
 
         if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::shared::temporal::commands::GoogleDriveRawImportCommand::new(
+            let command = crate::temporal::commands::GoogleDriveRawImportCommand::new(
                 job.id,
                 workspace_id,
                 &job.file_id,
@@ -107,11 +107,11 @@ impl GoogleDriveImportManager {
                 job.max_bytes as u64,
             )?;
             let workflow_id =
-                crate::shared::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport
+                crate::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport
                     .format_workflow_id(job.id);
             let dispatch_envelope =
-                crate::shared::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::shared::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport,
+                crate::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
+                    crate::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport,
                     job.id,
                     workspace_id,
                     workflow_id,

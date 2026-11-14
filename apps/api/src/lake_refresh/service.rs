@@ -9,7 +9,7 @@ use crate::{
     environments::EnvironmentRepository,
     lake::{DatasetTableMembership, LakeRepository},
 };
-use crate::shared::{observability::TelemetryRecorder, temporal::TaskContext};
+use crate::{observability::TelemetryRecorder, temporal::TaskContext};
 use crate::{
     lake::repository::change_outbox::LakeChangeOutboxRepository,
     lake_refresh::scope::LakeRefreshScope,
@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub use crate::lake_refresh::WorkspaceLakeRefreshInput;
-pub use crate::shared::temporal::commands::WorkspaceLakeRefreshCommand;
+pub use crate::temporal::commands::WorkspaceLakeRefreshCommand;
 
 impl From<WorkspaceLakeRefreshCommand> for WorkspaceLakeRefreshInput {
     fn from(cmd: WorkspaceLakeRefreshCommand) -> Self {
@@ -226,7 +226,7 @@ mod tests {
             MockWorkspaceLockManager,
         },
     };
-    use crate::shared::temporal::UncancellableTask;
+    use crate::temporal::UncancellableTask;
     use uuid::Uuid;
 
     struct NoOpTelemetry;

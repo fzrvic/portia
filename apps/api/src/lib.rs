@@ -3,14 +3,21 @@ use std::sync::Arc;
 pub mod datasets;
 pub mod dbt;
 pub mod environments;
+pub mod error;
+pub mod job_status;
 pub mod lake;
 pub mod lake_refresh;
 pub mod mcp;
+pub mod observability;
 pub mod query_execution;
 pub mod raw_assets;
 pub mod routes;
-pub mod shared;
+pub mod schema;
+pub mod sql_engine;
+pub mod storage;
+pub mod temporal;
 pub mod workflows;
+pub mod workload;
 pub mod workspaces;
 
 #[cfg(test)]
@@ -21,7 +28,7 @@ pub struct AppState {
     pub query_jobs: query_execution::manager::QueryJobManager,
     pub kaggle_imports: raw_assets::kaggle::service::KaggleImportManager,
     pub google_drive_imports: raw_assets::google_drive::service::GoogleDriveImportManager,
-    pub temporal: shared::temporal::TemporalClient,
+    pub temporal: temporal::TemporalClient,
     pub workspace_repo: Arc<dyn workspaces::WorkspaceRepository>,
 
     pub environment_repo: Arc<dyn environments::EnvironmentRepository>,
@@ -38,7 +45,7 @@ pub struct AppState {
     pub dbt_materialization_repo: Arc<dyn dbt::DbtMaterializationRepository>,
     pub lake_change_outbox_repo:
         Arc<dyn lake::repository::change_outbox::LakeChangeOutboxRepository>,
-    pub workflow_dispatch_outbox_repo: Arc<dyn shared::temporal::WorkflowDispatchOutboxRepository>,
+    pub workflow_dispatch_outbox_repo: Arc<dyn temporal::WorkflowDispatchOutboxRepository>,
     pub workspace_lake_refresh_repo: Arc<dyn lake_refresh::WorkspaceLakeRefreshRepository>,
     pub workspace_cleaner: Arc<dyn workspaces::WorkspaceStorageCleaner>,
     pub lake_catalog_manager: Arc<dyn lake::LakeCatalogManager>,

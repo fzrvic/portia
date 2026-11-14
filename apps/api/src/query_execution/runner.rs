@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::shared::temporal::TaskContext;
-use crate::shared::workload::LimitedWorkloadService;
+use crate::temporal::TaskContext;
+use crate::workload::LimitedWorkloadService;
 
-pub use crate::shared::temporal::commands::QueryExecutionCommand;
+pub use crate::temporal::commands::QueryExecutionCommand;
 
 use super::model::QueryOutput;
 use super::repository::QueryExecutionRepository;
@@ -252,8 +252,8 @@ mod tests {
         QueryEngineError, QueryExecutionTask, QueryOutput,
     };
     use crate::query_execution::repository::MockQueryExecutionRepository;
-    use crate::shared::temporal::{TaskContext, UncancellableTask};
-    use crate::shared::workload::{
+    use crate::temporal::{TaskContext, UncancellableTask};
+    use crate::workload::{
         LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
     };
 

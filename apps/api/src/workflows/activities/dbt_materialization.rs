@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{activity_error, task_context::TemporalTaskContext, JobActivities};
 use crate::dbt::DbtMaterializationCommand;
-use crate::shared::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
+use crate::temporal::dbt_runner::{DbtRunRequest, DbtRunResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]

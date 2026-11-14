@@ -1,6 +1,6 @@
 //! Application port for unified task projection queries and guarded lifecycle transitions.
 
-pub use crate::shared::temporal::{
+pub use crate::temporal::{
     projection::{TaskProjection, TaskProjectionRecord},
     status::{TaskProjectionStatus, TaskStatus},
     task_identity::{DurableTaskId, DurableTaskKind},

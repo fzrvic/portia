@@ -10,13 +10,12 @@ use learnsql_api::{
     raw_assets::{
         google_drive::service::GoogleDriveImportManager, kaggle::service::KaggleImportManager,
     },
-    routes,
-    shared::{
-        self,
-        sql_engine::{DuckDbEnvironmentDatabaseProvisioner, DuckDbEnvironmentSchemaInspector},
-        storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner,
-        temporal::TemporalClient,
-    },
+    routes, sql_engine,
+    sql_engine::{DuckDbEnvironmentDatabaseProvisioner, DuckDbEnvironmentSchemaInspector},
+    storage,
+    storage::workspace_cleaner::LocalAndObjectWorkspaceCleaner,
+    temporal,
+    temporal::TemporalClient,
     workspaces, AppState,
 };
 
@@ -46,10 +45,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("📦 Running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
-    shared::storage::object_storage::ensure_bucket()
+    storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    shared::sql_engine::reconciliation::remove_legacy_warehouse_files()?;
+    sql_engine::reconciliation::remove_legacy_warehouse_files()?;
     let workspace_repo = Arc::new(workspaces::PostgresWorkspaceRepository::new(pool.clone()));
     let environment_repo = Arc::new(environments::PostgresEnvironmentRepository::new(
         pool.clone(),
@@ -73,8 +72,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lake_change_outbox_repo = Arc::new(
         lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
-    let workflow_dispatch_outbox_repo =
-        Arc::new(shared::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()));
+    let workflow_dispatch_outbox_repo = Arc::new(
+        temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
+    );
     let workspace_lake_refresh_repo = Arc::new(
         lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
             pool.clone(),

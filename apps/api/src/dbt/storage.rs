@@ -19,7 +19,7 @@ pub trait DbtProjectStore: Send + Sync {
     async fn delete_revision(&self, revision_prefix: &str) -> Result<(), String>;
     async fn delete_project(&self, project_prefix: &str) -> Result<(), String>;
 }
-use crate::shared::storage::object_storage;
+use crate::storage::object_storage;
 
 pub fn project_prefix(workspace_id: Uuid, project_id: Uuid) -> String {
     format!("dbt/projects/{workspace_id}/{project_id}")

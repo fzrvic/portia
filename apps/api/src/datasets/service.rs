@@ -7,7 +7,7 @@ use super::{
 };
 use crate::datasets::workflow::DatasetWorkflowLauncher;
 use crate::lake::LakeRepository;
-use crate::shared::temporal::{
+use crate::temporal::{
     commands::DatasetReconciliationCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,

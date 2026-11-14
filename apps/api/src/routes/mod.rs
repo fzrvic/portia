@@ -37,7 +37,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .allow_headers(Any),
         )
         .layer(DefaultBodyLimit::max(
-            crate::shared::storage::local_raw::MAX_UPLOAD_BYTES + 1024 * 1024,
+            crate::storage::local_raw::MAX_UPLOAD_BYTES + 1024 * 1024,
         ))
         .with_state(state.clone());
     let app = match crate::mcp::router(state) {
@@ -45,12 +45,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         None => rest,
     };
     app.layer(axum::middleware::from_fn(
-        crate::shared::observability::record_http_request,
+        crate::observability::record_http_request,
     ))
 }
 
 async fn metrics() -> impl IntoResponse {
-    crate::shared::observability::encode()
+    crate::observability::encode()
 }
 
 pub fn valid_name(value: String) -> Result<String, crate::routes::ApiError> {

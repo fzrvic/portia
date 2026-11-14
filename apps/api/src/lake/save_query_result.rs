@@ -256,7 +256,7 @@ mod tests {
             repository::MockRawRepository, ImportProvider, RawAsset, RawAssetFormat, RawAssetName,
         },
     };
-    use crate::shared::schema::RelationSchema;
+    use crate::schema::RelationSchema;
     use chrono::Utc;
 
     #[tokio::test]

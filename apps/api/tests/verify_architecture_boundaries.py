@@ -11,6 +11,7 @@ Asserts that:
 Run with: python3 apps/api/tests/verify_architecture_boundaries.py
 """
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -20,6 +21,87 @@ FEATURES = (
     "raw_assets", "workspaces",
 )
 FEATURE_DIRS = tuple(SRC_DIR / name for name in FEATURES)
+
+
+UTILITY_FILES = ("error", "job_status", "observability", "schema", "workload")
+UTILITY_DIRS = ("sql_engine", "storage", "temporal")
+HOST_DIRS = {"bin", "mcp", "routes", "workflows"}
+
+
+def root_layout_errors(src: Path) -> list[str]:
+    errors = []
+    if (src / "shared").exists():
+        errors.append("shared namespace must be removed")
+    lib = (src / "lib.rs").read_text()
+    for name in (*FEATURES, *UTILITY_DIRS, *UTILITY_FILES):
+        path = src / name / "mod.rs" if name in (*FEATURES, *UTILITY_DIRS) else src / f"{name}.rs"
+        if not path.is_file() or f"pub mod {name};" not in lib:
+            errors.append(f"missing root module: {name}")
+    directories = {p.name for p in src.iterdir() if p.is_dir()}
+    if directories != set(FEATURES) | set(UTILITY_DIRS) | HOST_DIRS:
+        errors.append("unexpected or missing root directories")
+    return errors
+
+
+def rust_tokens(source: str) -> list[str]:
+    """Read identifiers and import punctuation, excluding comments and literals."""
+    pattern = r'//[^\n]*|/\*.*?\*/|r(?P<hashes>\#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'|::|[A-Za-z_]\w*|[{}*,;]'
+    return [
+        m.group() for m in re.finditer(pattern, source, re.DOTALL)
+        if not m.group().startswith(('//', '/*', '"', "'"))
+        and not re.match(r'r\#*"', m.group())
+    ]
+
+
+def import_paths(tokens: list[str]) -> list[list[str]]:
+    """Expand Rust use trees, including nested groups and aliases."""
+    paths = []
+
+    def tree(index: int, prefix: list[str]) -> int:
+        while index < len(tokens) and tokens[index] not in ("}", ";"):
+            path = prefix.copy()
+            while index < len(tokens) and tokens[index] not in ("{", "}", ",", ";", "as"):
+                if tokens[index] != "::":
+                    path.append(tokens[index])
+                index += 1
+            if index < len(tokens) and tokens[index] == "{":
+                index = tree(index + 1, path) + 1
+            else:
+                paths.append(path)
+            if index < len(tokens) and tokens[index] == "as":
+                index += 2
+            if index < len(tokens) and tokens[index] == ",":
+                index += 1
+            else:
+                break
+        return index
+
+    for index, token in enumerate(tokens):
+        if token == "use":
+            tree(index + 1, [])
+    return paths
+
+
+def has_stale_namespace(source: str) -> bool:
+    tokens = rust_tokens(source)
+    return (
+        any(a == "shared" and b == "::" or a == "mod" and b == "shared"
+            for a, b in zip(tokens, tokens[1:]))
+        or any("shared" in path for path in import_paths(tokens))
+    )
+
+
+def imports_root_adapter(source: str) -> bool:
+    tokens = rust_tokens(source)
+    qualified = any(
+        a in ("crate", "learnsql_api") and b == "::" and c in ("storage", "sql_engine")
+        for a, b, c in zip(tokens, tokens[1:], tokens[2:])
+    )
+    return qualified or any(
+        len(path) >= 2 and path[0] in ("crate", "learnsql_api")
+        and path[1] in ("storage", "sql_engine")
+        for path in import_paths(tokens)
+    )
 
 
 def feature_files(pattern: str = "*.rs") -> list[Path]:
@@ -54,15 +136,12 @@ def find_violations(
 class ArchitectureBoundaryTests(unittest.TestCase):
     def test_feature_packages_live_directly_under_src(self):
         self.assertFalse((SRC_DIR / "modules").exists())
-        lib = (SRC_DIR / "lib.rs").read_text()
-        for name in FEATURES:
-            self.assertTrue((SRC_DIR / name / "mod.rs").is_file())
-            self.assertIn(f"pub mod {name};", lib)
-        hosts = {"bin", "mcp", "routes", "shared", "workflows"}
-        self.assertEqual(
-            {p.name for p in SRC_DIR.iterdir() if p.is_dir()} - hosts,
-            set(FEATURES),
-        )
+        self.assertEqual(root_layout_errors(SRC_DIR), [])
+
+    def test_no_stale_shared_namespace(self):
+        stale = [str(p.relative_to(SRC_DIR)) for p in SRC_DIR.rglob("*.rs")
+                 if has_stale_namespace(p.read_text())]
+        self.assertEqual(stale, [])
 
     def test_modules_do_not_own_delivery(self):
         for path in feature_files("*"):
@@ -77,8 +156,9 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             self.assertTrue((folder / "mod.rs").exists())
             contracts = [p for p in folder.glob("*.rs") if p.stem != "mod" and not p.stem.startswith(("pg_", "duckdb_", "local_"))]
             self.assertTrue(contracts)
-            violations = find_violations(contracts, ["sqlx::", "super::*", "shared::storage", "shared::sql_engine", "Postgres"])
+            violations = find_violations(contracts, ["sqlx::", "super::*", "Postgres"])
             self.assertEqual(violations, [], "\n".join(violations))
+            self.assertFalse(any(imports_root_adapter(p.read_text()) for p in contracts))
 
     def test_repositories_only_own_record_persistence(self):
         files = [p for folder in FEATURE_DIRS for p in ([folder / "repository.rs"] if (folder / "repository.rs").is_file() else []) + list((folder / "repository").glob("*.rs"))]

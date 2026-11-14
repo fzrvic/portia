@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub use crate::shared::temporal::{status::DispatchStatus, task_identity::DurableTaskKind};
+pub use crate::temporal::{status::DispatchStatus, task_identity::DurableTaskKind};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkflowDispatchEnvelope {
@@ -139,7 +139,7 @@ mod tests {
     fn test_workflow_dispatch_envelope_from_command() {
         let task_id = Uuid::new_v4();
         let ws_id = Uuid::new_v4();
-        let cmd = crate::shared::temporal::commands::DatasetReconciliationCommand::new(
+        let cmd = crate::temporal::commands::DatasetReconciliationCommand::new(
             task_id,
             ws_id,
             Uuid::new_v4(),

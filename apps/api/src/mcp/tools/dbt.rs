@@ -6,7 +6,7 @@ use crate::mcp::types::{
 use crate::mcp::McpServer;
 use crate::dbt::model::{DbtTestDefinition, ModelDefinition};
 use crate::dbt::service::{DbtProjectApplicationService, StartMaterializationError};
-use crate::shared::error::{mcp_error, mcp_invalid as invalid, mcp_structured as structured};
+use crate::error::{mcp_error, mcp_invalid as invalid, mcp_structured as structured};
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 
 fn service(server: &McpServer) -> DbtProjectApplicationService {

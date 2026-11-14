@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::shared::temporal::{
+use crate::temporal::{
     commands::WorkspaceLakeRefreshCommand,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,

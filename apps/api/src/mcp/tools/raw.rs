@@ -5,7 +5,7 @@ use crate::mcp::types::{
     DriveImportInput, EntityDeleteInput, KaggleImportInput, KaggleSearchInput,
 };
 use crate::mcp::McpServer;
-use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
+use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 
 use crate::raw_assets::service::RawAssetApplicationService;
 

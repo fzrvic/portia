@@ -4,8 +4,8 @@ pub use crate::lake::model::{
 };
 use crate::lake::{ImportedLakeTable, LakeTableName};
 use crate::raw_assets::RawFile;
-use crate::shared::schema::RelationColumn;
-use crate::shared::storage::{
+use crate::schema::RelationColumn;
+use crate::storage::{
     local_raw::{raw_dir, ROOT},
     object_storage,
 };

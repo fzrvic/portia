@@ -1,7 +1,7 @@
 pub use super::duckdb::DuckDbDriver;
 pub use super::sqlite::SqliteDriver;
 
-use crate::shared::schema::RelationSchema;
+use crate::schema::RelationSchema;
 use std::{sync::Arc, time::Instant};
 
 pub const MAX_RESULT_ROWS: usize = 1_000;
@@ -221,7 +221,7 @@ impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
         provider: &str,
         db_path: &str,
         sql: &str,
-        cancellation: Option<Box<dyn crate::shared::temporal::TaskCancellation>>,
+        cancellation: Option<Box<dyn crate::temporal::TaskCancellation>>,
     ) -> Result<
         crate::query_execution::QueryOutput,
         crate::query_execution::QueryEngineError,
@@ -271,7 +271,7 @@ mod tests {
         driver_for, DuckDbDriver, EngineInterrupt, ProviderType, QueryRows, SqlEngine,
         SqlEngineDriver, SqliteDriver, MAX_RESULT_ROWS,
     };
-    use crate::shared::schema::RelationSchema;
+    use crate::schema::RelationSchema;
 
     #[derive(Clone)]
     struct MockSqlDriver {

@@ -7,10 +7,10 @@ use crate::{
     lake::repository::change_outbox::LakeChangeOutboxRepository,
     lake::{LakeChangeEvent, LakeChangeType, LakeProducerType, LakeRepository},
 };
-use crate::shared::temporal::TaskContext;
-use crate::shared::workload::LimitedWorkloadService;
+use crate::temporal::TaskContext;
+use crate::workload::LimitedWorkloadService;
 
-pub use crate::shared::temporal::commands::DatasetReconciliationCommand;
+pub use crate::temporal::commands::DatasetReconciliationCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DatasetReconciliationResult {
@@ -252,8 +252,8 @@ mod tests {
     };
     use super::super::repository::{MockDatasetJobRepository, MockDatasetRepository};
     use crate::lake::repository::MockLakeRepository;
-    use crate::shared::temporal::{TaskContext, UncancellableTask};
-    use crate::shared::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
+    use crate::temporal::{TaskContext, UncancellableTask};
+    use crate::workload::{WorkloadClass, WorkloadLimiter, WorkloadPermit};
 
     use super::DatasetReconciliationService;
 

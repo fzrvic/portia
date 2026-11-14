@@ -4,7 +4,7 @@ use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorDat
 
 use crate::mcp::types::{DatasetCreateInput, DatasetUpdateInput, EntityDeleteInput};
 use crate::mcp::McpServer;
-use crate::shared::error::{mcp_error, mcp_invalid, mcp_structured};
+use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 
 use crate::datasets::service::DatasetApplicationService;
 

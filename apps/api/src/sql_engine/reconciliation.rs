@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::lake::{quote, sql_name, EnvironmentDatabase, LakeCatalog};
-use crate::shared::storage::local_raw::ROOT;
+use crate::storage::local_raw::ROOT;
 
 pub trait EnvironmentReconcilerDriver: Send + Sync {
     fn provision_empty(&self, db_path: &Path) -> Result<(), String>;

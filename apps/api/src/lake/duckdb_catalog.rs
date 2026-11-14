@@ -3,8 +3,8 @@ use super::model::ImportedLakeTable;
 use super::model::LakeTableName;
 use crate::environments::model::ProviderType;
 use crate::raw_assets::model::RawFile;
-use crate::shared::sql_engine::lake::EnvironmentDatabase;
-use crate::shared::sql_engine::lake::LakeCatalog;
+use crate::sql_engine::lake::EnvironmentDatabase;
+use crate::sql_engine::lake::LakeCatalog;
 use std::path::Path;
 use uuid::Uuid;
 
