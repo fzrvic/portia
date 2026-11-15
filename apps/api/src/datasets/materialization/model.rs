@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::lake_refresh::scope::LakeRefreshScope;
+use crate::datasets::materialization::scope::LakeRefreshScope;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceLakeRefreshInput {

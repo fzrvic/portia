@@ -52,12 +52,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await
     .map_err(std::io::Error::other)?;
-    let dispatcher = learnsql_api::lake_refresh::dispatcher::LakeChangeDispatcher::new(
+    let dispatcher = learnsql_api::datasets::materialization::dispatcher::LakeChangeDispatcher::new(
         Arc::new(
             learnsql_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
         ),
         Arc::new(
-            learnsql_api::lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+            learnsql_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
         ),
         Arc::new(dispatcher_client.clone()),
     )
@@ -199,7 +199,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw_job_repo =
         Arc::new(learnsql_api::raw_assets::PostgresRawJobRepository::new(pool.clone()));
     let workspace_lake_refresh_repo = Arc::new(
-        learnsql_api::lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+        learnsql_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
     );
     let lake_catalog_manager =
         Arc::new(learnsql_api::lake::DuckDbLakeCatalogEngine::new());
@@ -208,7 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let object_store = Arc::new(learnsql_api::storage::S3ObjectStore::new());
     let raw_storage = Arc::new(learnsql_api::raw_assets::LocalAndObjectRawStorage::new());
     let workspace_lock_manager = Arc::new(
-        learnsql_api::lake_refresh::pg_locking::PostgresWorkspaceLockManager::new(
+        learnsql_api::datasets::materialization::pg_locking::PostgresWorkspaceLockManager::new(
             pool.clone(),
         ),
     );
@@ -234,7 +234,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     let workspace_lake_refresh_service =
-        learnsql_api::lake_refresh::service::WorkspaceLakeRefreshService::new(
+        learnsql_api::datasets::DatasetMaterializationService::new(
             workspace_lake_refresh_repo,
             dataset_repo.clone(),
             lake_repo.clone(),

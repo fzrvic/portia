@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::lake_refresh::{
+use crate::datasets::materialization::{
     EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob, WorkspaceLakeRefreshRepository,
 };
 

@@ -18,3 +18,5 @@ pub use scope::*;
 pub use workflow::*;
 
 pub mod pg_locking;
+
+pub use service::DatasetMaterializationService;

@@ -4,7 +4,7 @@ use super::{lake::EnvironmentDatabase, reconciliation};
 use crate::{
     environments::ProviderType,
     lake::DatasetTableMembership,
-    lake_refresh::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},
+    datasets::materialization::{EnvironmentSwapReceipt, LakeEnvironmentReconciler},
 };
 
 #[derive(Debug, Default, Clone)]

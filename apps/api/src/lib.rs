@@ -6,7 +6,6 @@ pub mod environments;
 pub mod error;
 pub mod job_status;
 pub mod lake;
-pub mod lake_refresh;
 pub mod mcp;
 pub mod observability;
 pub mod query_execution;
@@ -46,7 +45,8 @@ pub struct AppState {
     pub lake_change_outbox_repo:
         Arc<dyn lake::repository::change_outbox::LakeChangeOutboxRepository>,
     pub workflow_dispatch_outbox_repo: Arc<dyn temporal::WorkflowDispatchOutboxRepository>,
-    pub workspace_lake_refresh_repo: Arc<dyn lake_refresh::WorkspaceLakeRefreshRepository>,
+    pub workspace_lake_refresh_repo:
+        Arc<dyn datasets::materialization::WorkspaceLakeRefreshRepository>,
     pub workspace_cleaner: Arc<dyn workspaces::WorkspaceStorageCleaner>,
     pub lake_catalog_manager: Arc<dyn lake::LakeCatalogManager>,
     pub raw_storage: Arc<dyn raw_assets::RawStorageManager>,

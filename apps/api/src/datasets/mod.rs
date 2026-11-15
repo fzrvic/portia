@@ -1,3 +1,4 @@
+pub mod materialization;
 pub mod model;
 pub mod reconciliation;
 pub mod repository;
@@ -21,3 +22,5 @@ pub use repository::{
 pub use service::DatasetApplicationService;
 
 pub use workflow::DatasetWorkflowLauncher;
+
+pub use materialization::DatasetMaterializationService;

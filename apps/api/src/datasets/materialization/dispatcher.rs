@@ -11,11 +11,11 @@ use crate::temporal::{
 use crate::workflows::workspace_lake_refresh::WorkspaceLakeRefreshInput;
 use crate::{
     lake::repository::change_outbox::LakeChangeOutboxRepository,
-    lake_refresh::scope::{LakeChange, LakeRefreshScope},
-    lake_refresh::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
+    datasets::materialization::scope::{LakeChange, LakeRefreshScope},
+    datasets::materialization::{WorkspaceLakeRefreshRepository, WorkspaceLakeRefreshStarter},
 };
 
-/// Coordinates the lake bounded context's transactional outbox with the dataset-refresh workflow.
+/// Materializes datasets into query environments in response to Lake change events.
 /// Keeping this boundary explicit lets storage changes be committed independently of Temporal.
 pub struct LakeChangeDispatcher {
     outbox: Arc<dyn LakeChangeOutboxRepository>,
@@ -140,7 +140,7 @@ mod tests {
 
     use crate::lake::repository::change_outbox::LakeChangeOutboxEvent;
     use crate::lake::LakeChangeEvent;
-    use crate::lake_refresh::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob};
+    use crate::datasets::materialization::{EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob};
 
     struct EmptyOutbox;
 

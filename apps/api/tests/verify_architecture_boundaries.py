@@ -17,7 +17,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 SRC_DIR = ROOT / "apps/api/src"
 FEATURES = (
-    "datasets", "dbt", "environments", "lake", "lake_refresh", "query_execution",
+    "datasets", "dbt", "environments", "lake", "query_execution",
     "raw_assets", "workspaces",
 )
 FEATURE_DIRS = tuple(SRC_DIR / name for name in FEATURES)
@@ -143,6 +143,17 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                  if has_stale_namespace(p.read_text())]
         self.assertEqual(stale, [])
 
+    def test_dataset_materialization_owns_environment_propagation(self):
+        self.assertFalse((SRC_DIR / "lake_refresh").exists())
+        materialization = SRC_DIR / "datasets/materialization"
+        self.assertTrue((materialization / "mod.rs").is_file())
+        self.assertIn("pub mod materialization;", (SRC_DIR / "datasets/mod.rs").read_text())
+        contracts = [p for p in (materialization / "repository").glob("*.rs")
+                     if p.stem != "mod" and not p.stem.startswith("pg_")]
+        self.assertTrue(contracts)
+        self.assertEqual(find_violations(contracts, ["sqlx::", "Postgres"]), [])
+        self.assertFalse(any(imports_root_adapter(p.read_text()) for p in contracts))
+
     def test_modules_do_not_own_delivery(self):
         for path in feature_files("*"):
             self.assertNotIn(path.name, {"routes.rs", "mcp.rs", "routes", "mcp"})
@@ -161,7 +172,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             self.assertFalse(any(imports_root_adapter(p.read_text()) for p in contracts))
 
     def test_repositories_only_own_record_persistence(self):
-        files = [p for folder in FEATURE_DIRS for p in ([folder / "repository.rs"] if (folder / "repository.rs").is_file() else []) + list((folder / "repository").glob("*.rs"))]
+        files = [p for p in feature_files() if p.name == "repository.rs" or "repository" in p.relative_to(SRC_DIR).parts]
         non_persistence = {"workflow", "executor", "importer", "catalog", "duckdb_catalog", "storage", "store", "runner", "local_object_storage"}
         for path in files:
             self.assertNotIn(path.stem, non_persistence)

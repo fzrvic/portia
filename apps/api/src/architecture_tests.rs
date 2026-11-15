@@ -8,7 +8,6 @@ mod tests {
         "dbt",
         "environments",
         "lake",
-        "lake_refresh",
         "query_execution",
         "raw_assets",
         "workspaces",
@@ -233,6 +232,35 @@ mod tests {
         assert!(!imports_root_adapter(
             "use crate::{raw_assets::{storage::RawStorageManager}, schema::RelationSchema};"
         ));
+    }
+
+    #[test]
+    fn dataset_materialization_owns_environment_propagation() {
+        let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        assert!(!src.join("lake_refresh").exists());
+        let materialization = src.join("datasets/materialization");
+        assert!(materialization.join("mod.rs").is_file());
+        assert!(fs::read_to_string(src.join("datasets/mod.rs"))
+            .unwrap()
+            .contains("pub mod materialization;"));
+        let files = collect_rs_files(&materialization.join("repository"));
+        assert!(!files.is_empty());
+        assert_no_violations(
+            &files
+                .iter()
+                .filter(|path| {
+                    !path
+                        .file_stem()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .starts_with("pg_")
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+            &["sqlx::", "Postgres"],
+            "materialization contracts",
+        );
     }
 
     fn collect_rs_files(dir: &Path) -> Vec<PathBuf> {

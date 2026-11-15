@@ -7,7 +7,7 @@ use temporalio_client::{
 };
 use temporalio_sdk_core::Url;
 
-use crate::lake_refresh::WorkspaceLakeRefreshStarter;
+use crate::datasets::materialization::WorkspaceLakeRefreshStarter;
 use crate::workflows::{
     dataset_reconciliation::{DatasetReconciliationInput, DatasetReconciliationWorkflow},
     dbt_materialization::{DbtMaterializationInput, DbtMaterializationWorkflow},

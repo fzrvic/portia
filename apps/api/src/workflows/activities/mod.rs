@@ -26,7 +26,7 @@ mod workspace_lake_refresh;
 
 pub struct JobActivities {
     pub(super) workspace_lake_refresh_service:
-        crate::lake_refresh::service::WorkspaceLakeRefreshService,
+        crate::datasets::DatasetMaterializationService,
     pub(super) dbt_materialization_service: crate::dbt::DbtMaterializationService,
     pub(super) lake_ingestion_service: crate::lake::ingestion::LakeIngestionService,
     pub(super) dataset_reconciliation_service:
@@ -41,7 +41,7 @@ pub struct JobActivities {
 
 impl JobActivities {
     pub fn new(
-        workspace_lake_refresh_service: crate::lake_refresh::service::WorkspaceLakeRefreshService,
+        workspace_lake_refresh_service: crate::datasets::DatasetMaterializationService,
         dbt_materialization_service: crate::dbt::DbtMaterializationService,
         lake_ingestion_service: crate::lake::ingestion::LakeIngestionService,
         dataset_reconciliation_service: crate::datasets::reconciliation::DatasetReconciliationService,

@@ -12,14 +12,14 @@ use crate::{
 use crate::{observability::TelemetryRecorder, temporal::TaskContext};
 use crate::{
     lake::repository::change_outbox::LakeChangeOutboxRepository,
-    lake_refresh::scope::LakeRefreshScope,
-    lake_refresh::{
+    datasets::materialization::scope::LakeRefreshScope,
+    datasets::materialization::{
         EnvironmentSwapReceipt, LakeEnvironmentReconciler, WorkspaceLakeRefreshRepository,
         WorkspaceLockManager,
     },
 };
 
-pub use crate::lake_refresh::WorkspaceLakeRefreshInput;
+pub use crate::datasets::materialization::WorkspaceLakeRefreshInput;
 pub use crate::temporal::commands::WorkspaceLakeRefreshCommand;
 
 impl From<WorkspaceLakeRefreshCommand> for WorkspaceLakeRefreshInput {
@@ -45,7 +45,7 @@ impl From<WorkspaceLakeRefreshInput> for WorkspaceLakeRefreshCommand {
 }
 
 #[derive(Clone)]
-pub struct WorkspaceLakeRefreshService {
+pub struct DatasetMaterializationService {
     jobs: Arc<dyn WorkspaceLakeRefreshRepository>,
     datasets: Arc<dyn DatasetRepository>,
     lake: Arc<dyn LakeRepository>,
@@ -56,7 +56,7 @@ pub struct WorkspaceLakeRefreshService {
     telemetry: Arc<dyn TelemetryRecorder>,
 }
 
-impl WorkspaceLakeRefreshService {
+impl DatasetMaterializationService {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         jobs: Arc<dyn WorkspaceLakeRefreshRepository>,
@@ -221,7 +221,7 @@ mod tests {
     };
     use crate::{
         lake::repository::change_outbox::MockLakeChangeOutboxRepository,
-        lake_refresh::{
+        datasets::materialization::{
             MockLakeEnvironmentReconciler, MockWorkspaceLakeRefreshRepository,
             MockWorkspaceLockManager,
         },
@@ -245,7 +245,7 @@ mod tests {
             .with(mockall::predicate::eq(job_id))
             .returning(|_| Box::pin(async { Ok(None) }));
 
-        let service = WorkspaceLakeRefreshService::new(
+        let service = DatasetMaterializationService::new(
             Arc::new(jobs),
             Arc::new(MockDatasetRepository::new()),
             Arc::new(MockLakeRepository::new()),

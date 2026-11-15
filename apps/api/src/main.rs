@@ -4,7 +4,7 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use learnsql_api::{
-    datasets, dbt, environments, lake, lake_refresh, query_execution,
+    datasets, dbt, environments, lake, query_execution,
     query_execution::manager::QueryJobManager,
     raw_assets,
     raw_assets::{
@@ -76,7 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
     );
     let workspace_lake_refresh_repo = Arc::new(
-        lake_refresh::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
+        datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
             pool.clone(),
         ),
     );
