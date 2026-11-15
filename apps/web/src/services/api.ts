@@ -150,7 +150,7 @@ export interface DataEnvironment {
   id: string;
   workspace_id: string;
   name: string;
-  provider_type: 'DUCKDB' | 'SQLITE';
+  provider_type: 'DUCKDB';
   engine_type: string;
   storage_type: string;
   config: { db_path?: string; [key: string]: any };
@@ -455,7 +455,7 @@ export async function fetchEnvironmentSchema(
 export async function createDataEnvironment(
   workspaceId: string,
   name: string,
-  providerType: 'DUCKDB' | 'SQLITE',
+  providerType: 'DUCKDB',
   datasetId?: string,
   dbPath?: string
 ): Promise<DataEnvironment | null> {

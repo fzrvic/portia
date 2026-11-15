@@ -115,7 +115,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
   const handleFormatClick = () => {
     try {
-      const formatted = format(value, { language: 'sqlite' });
+      const formatted = format(value, { language: 'duckdb' });
       onChange(formatted);
     } catch (err) {
       console.warn('SQL formatting warning:', err);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose integration: dbt model -> Lake table -> refreshed DuckDB and SQLite."""
+"""Compose integration: dbt model -> Lake table -> refreshed DuckDB environments."""
 from __future__ import annotations
 
 import time
@@ -19,8 +19,6 @@ class DbtLakeE2ETests(ApiIntegrationTestCase):
     def assert_environment_value(self, workspace_id: str, environment: dict, dataset_schema: str, lake_name: str, expected: int) -> None:
         if environment["provider_type"] == "DUCKDB":
             sql = f'SELECT id FROM "{dataset_schema}"."{lake_name}"'
-        elif environment["provider_type"] == "SQLITE":
-            sql = f'SELECT id FROM "{dataset_schema}__{lake_name}"'
         else:
             self.fail(f"Unsupported environment provider: {environment['provider_type']}")
         for _ in range(self.poll_attempts):
@@ -35,7 +33,7 @@ class DbtLakeE2ETests(ApiIntegrationTestCase):
             time.sleep(self.poll_seconds)
         self.fail(f"{environment['provider_type']} did not expose {dataset_schema}.{lake_name} with id={expected}")
 
-    def test_dbt_revisions_refresh_both_environments(self) -> None:
+    def test_dbt_revisions_refresh_duckdb_environments(self) -> None:
         workspace_id = self.workspace_id()
         suffix = str(time.time_ns())
         project_name, model_name, lake_name = (f"dbt_e2e_{suffix}", f"orders_e2e_{suffix}", f"lake_e2e_{suffix}")
@@ -52,8 +50,8 @@ class DbtLakeE2ETests(ApiIntegrationTestCase):
         dataset_name = f"Dataset e2e {suffix}"
         dataset = self.request(f"/api/workspaces/{workspace_id}/datasets", "POST", {"name": dataset_name, "description": "dbt e2e", "lake_table_ids": [lake_table_id]})
         self.wait_for_completion(f"/api/workspaces/{workspace_id}/dataset-jobs/{dataset['id']}")
-        environments = [environment for environment in self.request(f"/api/workspaces/{workspace_id}/environments") if environment["provider_type"] in {"DUCKDB", "SQLITE"}]
-        self.assertEqual({environment["provider_type"] for environment in environments}, {"DUCKDB", "SQLITE"})
+        environments = [environment for environment in self.request(f"/api/workspaces/{workspace_id}/environments") if environment["provider_type"] in {"DUCKDB"}]
+        self.assertEqual({environment["provider_type"] for environment in environments}, {"DUCKDB"})
         for environment in environments:
             self.wait_for_refresh(workspace_id, environment["id"], baseline)
         baseline = max(state.get("applied_lake_revision", 0) for state in self.request(f"/api/workspaces/{workspace_id}/lake/refresh-state"))

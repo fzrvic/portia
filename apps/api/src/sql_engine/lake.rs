@@ -367,7 +367,6 @@ impl EnvironmentDatabase {
     pub fn db_path(&self) -> PathBuf {
         let extension = match self.provider {
             ProviderType::DuckDb => "duckdb",
-            ProviderType::Sqlite => "sqlite",
         };
         PathBuf::from(ROOT)
             .join("environments")
@@ -398,17 +397,6 @@ impl EnvironmentDatabase {
                     quote(&db_path.display().to_string())
                 ))
                 .map_err(|e| e.to_string())?,
-            ProviderType::Sqlite => {
-                connection
-                    .execute_batch("LOAD sqlite;")
-                    .map_err(|e| format!("SQLite extension is unavailable: {e}"))?;
-                connection
-                    .execute_batch(&format!(
-                        "ATTACH {} AS selected_environment (TYPE SQLITE, READ_ONLY);",
-                        quote(&db_path.display().to_string())
-                    ))
-                    .map_err(|e| e.to_string())?;
-            }
         }
         connection
             .execute_batch("USE selected_environment;")
@@ -440,15 +428,48 @@ mod tests {
     fn dbt_promotion_uses_duckdb_catalog_for_attached_lake_tables() {
         let connection = Connection::open_in_memory().unwrap();
         let catalog = LakeCatalog::new(uuid::Uuid::new_v4());
-        let table =
-            catalog.table(&crate::lake::LakeTableName::new("nonexistent").unwrap());
+        let table = catalog.table(&crate::lake::LakeTableName::new("nonexistent").unwrap());
         // duckdb_tables exists in duckdb
         let exists = table.exists(&connection);
         assert!(exists.is_ok());
     }
 
     #[test]
-    fn exports_queries_from_duckdb_and_sqlite_environments() {
+    fn sqlite_raw_files_remain_importable() {
+        let directory =
+            std::env::temp_dir().join(format!("learnsql-sqlite-import-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("sample.sqlite");
+        let source = rusqlite::Connection::open(&path).unwrap();
+        source
+            .execute_batch("CREATE TABLE items (id INTEGER); INSERT INTO items VALUES (42);")
+            .unwrap();
+        drop(source);
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("ATTACH ':memory:' AS lake;")
+            .unwrap();
+        let catalog = LakeCatalog::new(uuid::Uuid::new_v4());
+        let tables = catalog
+            .import_sqlite(
+                &connection,
+                &path,
+                &crate::lake::LakeTableName::new("sample").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(tables.len(), 1);
+        let value: i64 = connection
+            .query_row("SELECT id FROM lake.main.sample_items", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(value, 42);
+        drop(connection);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn exports_queries_from_duckdb_environments() {
         let directory =
             std::env::temp_dir().join(format!("learnsql-query-export-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
@@ -470,21 +491,6 @@ mod tests {
         )
         .unwrap();
 
-        let sqlite_path = directory.join("source.sqlite");
-        let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
-        sqlite
-            .execute_batch("CREATE TABLE diabetes__indicators (id INTEGER, label TEXT); INSERT INTO diabetes__indicators VALUES (2, 'no');")
-            .unwrap();
-        drop(sqlite);
-        let sqlite_parquet = directory.join("sqlite.parquet");
-        EnvironmentDatabase::export_path_query_to_parquet(
-            ProviderType::Sqlite,
-            &sqlite_path,
-            "SELECT * FROM \"diabetes__indicators\";",
-            &sqlite_parquet,
-        )
-        .unwrap();
-
         let check = duckdb::Connection::open_in_memory().unwrap();
         let duckdb_id: i64 = check
             .query_row(
@@ -496,17 +502,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        let sqlite_id: i64 = check
-            .query_row(
-                &format!(
-                    "SELECT id FROM read_parquet('{}')",
-                    sqlite_parquet.display()
-                ),
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!((duckdb_id, sqlite_id), (1, 2));
+        assert_eq!(duckdb_id, 1);
 
         std::fs::remove_dir_all(directory).unwrap();
     }

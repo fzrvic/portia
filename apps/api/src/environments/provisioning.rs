@@ -53,10 +53,7 @@ impl EnvironmentProvisioningService {
 
     pub async fn ensure_defaults(&self, workspace_id: Uuid) -> Result<(), String> {
         let existing = self.repository.list(workspace_id).await?;
-        for (provider, name) in [
-            (ProviderType::DuckDb, "DuckDB Engine Environment"),
-            (ProviderType::Sqlite, "SQLite Engine Environment"),
-        ] {
+        for (provider, name) in [(ProviderType::DuckDb, "DuckDB Engine Environment")] {
             if !existing
                 .iter()
                 .any(|environment| environment.provider_type == provider)
@@ -226,6 +223,26 @@ mod tests {
         assert!(repository.list_all().await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn rejects_sqlite_before_creating_records_or_provisioning() {
+        let repository = Arc::new(FakeRepository::default());
+        let service =
+            EnvironmentProvisioningService::new(repository.clone(), Arc::new(FailingProvisioner));
+        let error = service
+            .create(
+                Uuid::new_v4(),
+                CreateEnvironmentInput {
+                    name: "Legacy SQLite".into(),
+                    provider_type: "SQLITE".into(),
+                    config: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(error.contains("Unsupported provider"));
+        assert!(repository.list_all().await.unwrap().is_empty());
+    }
+
     struct SuccessfulProvisioner;
 
     #[async_trait::async_trait]
@@ -256,9 +273,10 @@ mod tests {
         assert_eq!(removed, 0);
 
         let envs = repository.list(ws_id).await.unwrap();
-        assert_eq!(envs.len(), 2);
+        assert_eq!(envs.len(), 1);
         assert!(envs.iter().any(|e| e.provider_type == ProviderType::DuckDb));
-        assert!(envs.iter().any(|e| e.provider_type == ProviderType::Sqlite));
+        service.ensure_defaults(ws_id).await.unwrap();
+        assert_eq!(repository.list(ws_id).await.unwrap().len(), 1);
     }
 }
 

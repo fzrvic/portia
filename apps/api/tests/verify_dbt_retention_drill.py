@@ -64,7 +64,7 @@ class DbtRetentionDrill(ApiIntegrationTestCase):
         self.assertEqual(self.s3_count(old_prefix), 0)
         self.assertGreater(self.s3_count(retain_artifacts), 0)
         for environment in self.request(f"/api/workspaces/{workspace_id}/environments"):
-            if environment["provider_type"] not in {"DUCKDB", "SQLITE"}:
+            if environment["provider_type"] not in {"DUCKDB"}:
                 continue
             schema = f"Retention_drill_{suffix}"
             sql = f'SELECT id FROM "{schema}"."{lake_name}"' if environment["provider_type"] == "DUCKDB" else f'SELECT id FROM "{schema}__{lake_name}"'

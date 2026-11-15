@@ -366,7 +366,6 @@ export function App() {
           activeDatasetId={activeDatasetId}
           datasets={warehouseDatasets}
           schemas={schemas}
-          providerType={activeEnvironment?.provider_type}
           onSelectDataset={handleSelectDataset}
           onPreviewTable={handlePreviewTable}
           onInsertQuery={handleInsertQuery}

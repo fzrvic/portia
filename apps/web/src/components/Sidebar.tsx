@@ -8,13 +8,12 @@ import {
   Search,
   Code2
 } from 'lucide-react';
-import type { DataEnvironment, RepositoryDataset, TableSchema } from '../services/api';
+import type { RepositoryDataset, TableSchema } from '../services/api';
 
 interface SidebarProps {
   activeDatasetId: string;
   datasets: RepositoryDataset[];
   schemas: TableSchema[];
-  providerType?: DataEnvironment['provider_type'];
   onSelectDataset: (dataset: RepositoryDataset) => Promise<void>;
   onPreviewTable: (tableName: string) => void;
   onInsertQuery: (query: string) => void;
@@ -26,7 +25,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeDatasetId,
   datasets,
   schemas,
-  providerType,
   onSelectDataset,
   onPreviewTable,
   onInsertQuery,
@@ -71,9 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     .replace(/[^A-Za-z0-9_]/g, '_');
   const datasetSchemas = datasetNamespace
     ? schemas.filter((schema) =>
-        providerType === 'SQLITE'
-          ? schema.name.startsWith(`${datasetNamespace}__`)
-          : schema.name.startsWith(`${datasetNamespace}.`)
+        schema.name.startsWith(`${datasetNamespace}.`)
       )
     : [];
   const filteredSchemas = datasetSchemas.filter(
@@ -299,9 +295,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
                         <TableIcon className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
                         <span className="text-xs font-semibold text-slate-900 truncate">
-                          {providerType === 'SQLITE'
-                            ? table.name.slice(`${datasetNamespace}__`.length)
-                            : table.name.slice(`${datasetNamespace}.`.length)}
+                          {table.name.slice(`${datasetNamespace}.`.length)}
                         </span>
                         <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded-full shrink-0 border border-slate-200">
                           {table.rowCount} rows
@@ -321,9 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const sqlName = providerType === 'DUCKDB'
-                              ? table.name.split('.').map((p) => `"${p.replaceAll('"', '""')}"`).join('.')
-                              : `"${table.name.replaceAll('"', '""')}"`;
+                            const sqlName = table.name.split('.').map((p) => `"${p.replaceAll('"', '""')}"`).join('.');
                             onInsertQuery(`SELECT * FROM ${sqlName} LIMIT 30;`);
                           }}
                           className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-emerald-600 transition cursor-pointer"

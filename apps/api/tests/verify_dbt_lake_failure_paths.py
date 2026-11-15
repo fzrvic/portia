@@ -91,7 +91,7 @@ class DbtLakeFailurePathTests(ApiIntegrationTestCase):
         lake_table_id = next(table["id"] for table in self.request(f"/api/workspaces/{workspace_id}/lake/tables") if table["name"] == lake_name)
         dataset = self.request(f"/api/workspaces/{workspace_id}/datasets", "POST", {"name": f"Failure dataset {suffix}", "description": "dbt failure-path test", "lake_table_ids": [lake_table_id]})
         self.wait_for_completion(f"/api/workspaces/{workspace_id}/dataset-jobs/{dataset['id']}")
-        environments = [item for item in self.request(f"/api/workspaces/{workspace_id}/environments") if item["provider_type"] in {"DUCKDB", "SQLITE"}]
+        environments = [item for item in self.request(f"/api/workspaces/{workspace_id}/environments") if item["provider_type"] in {"DUCKDB"}]
         self.assertEqual(len(environments), 2)
         schema = f"Failure_dataset_{suffix}"
         self.assert_published_value(workspace_id, environments, schema, lake_name, 1)

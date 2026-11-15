@@ -24,6 +24,23 @@ mod tests {
     use super::McpServer;
 
     #[test]
+    fn create_environment_schema_accepts_only_duckdb() {
+        let tool = McpServer::tool_router()
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "create_environment")
+            .unwrap();
+        let schema = serde_json::to_value(tool.input_schema).unwrap();
+        // The generated provider definition and its enum are shared with validation.
+        assert!(schema.to_string().contains("DUCKDB"));
+        assert!(!schema.to_string().contains("SQLITE"));
+        let input = serde_json::json!({"workspace_id": uuid::Uuid::new_v4(), "name": "legacy", "provider_type": "SQLITE"});
+        assert!(
+            serde_json::from_value::<crate::mcp::types::CreateEnvironmentInput>(input).is_err()
+        );
+    }
+
+    #[test]
     fn tool_router_exposes_expected_tools() {
         let mut names = McpServer::tool_router()
             .list_all()
@@ -147,7 +164,7 @@ impl McpServer {
         self.delete_workspace_impl(Parameters(p)).await
     }
 
-    #[tool(description = "Create a DuckDB or SQLite data environment")]
+    #[tool(description = "Create a DuckDB data environment")]
     async fn create_environment(
         &self,
         Parameters(p): Parameters<CreateEnvironmentInput>,

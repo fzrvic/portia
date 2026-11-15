@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, Cpu, HelpCircle, History, HardDrive, Server } from 'lucide-react';
+import { Database, Cpu, HelpCircle, History, HardDrive } from 'lucide-react';
 import type { Workspace, DataEnvironment } from '../services/api';
 import { WorkspaceSelector } from './WorkspaceSelector';
 
@@ -88,11 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300 transition text-xs font-semibold cursor-pointer"
           title="Switch Data Environment Provider"
         >
-          {activeEnvironment?.provider_type === 'SQLITE' ? (
-            <Server className="w-3.5 h-3.5 text-emerald-600" />
-          ) : (
-            <Cpu className="w-3.5 h-3.5 text-cyan-600" />
-          )}
+          <Cpu className="w-3.5 h-3.5 text-cyan-600" />
           <span className="text-slate-500">Engine:</span>
           <span className="text-cyan-700 font-medium truncate max-w-[120px]">
             {activeEnvironment ? activeEnvironment.name.replace(/\s*Environment\s*/gi, '').trim() : 'Select Engine'}

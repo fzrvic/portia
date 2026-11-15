@@ -85,78 +85,11 @@ impl EnvironmentReconcilerDriver for DuckDbReconcilerDriver {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SqliteReconcilerDriver;
-
-impl SqliteReconcilerDriver {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl EnvironmentReconcilerDriver for SqliteReconcilerDriver {
-    fn provision_empty(&self, db_path: &Path) -> Result<(), String> {
-        rusqlite::Connection::open(db_path).map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn attach_target(&self, connection: &Connection, target_path: &Path) -> Result<(), String> {
-        connection
-            .execute_batch("LOAD sqlite;")
-            .map_err(|e| format!("SQLite extension is unavailable: {e}"))?;
-        connection
-            .execute_batch(&format!(
-                "ATTACH {} AS target (TYPE SQLITE);",
-                quote(&target_path.display().to_string())
-            ))
-            .map_err(|e| e.to_string())
-    }
-
-    fn clean_targeted_datasets(
-        &self,
-        connection: &Connection,
-        memberships: &[DatasetTableMembership],
-    ) -> Result<(), String> {
-        for membership in memberships {
-            let flat = sql_name(&format!(
-                "{}__{}",
-                membership.dataset_name.trim_matches('"'),
-                membership.table_name.as_str().trim_matches('"')
-            ))?;
-            connection
-                .execute_batch(&format!("DROP TABLE IF EXISTS target.main.{flat};"))
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
-    fn reconcile_memberships(
-        &self,
-        connection: &Connection,
-        memberships: &[DatasetTableMembership],
-    ) -> Result<(), String> {
-        for membership in memberships {
-            let flat = sql_name(&format!(
-                "{}__{}",
-                membership.dataset_name.trim_matches('"'),
-                membership.table_name.as_str().trim_matches('"')
-            ))?;
-            let table_sql = sql_name(membership.table_name.as_str())?;
-            let ddl =
-                format!("CREATE TABLE target.main.{flat} AS SELECT * FROM lake.main.{table_sql};");
-            connection.execute_batch(&ddl).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-}
-
 static DUCKDB_RECONCILER_DRIVER: DuckDbReconcilerDriver = DuckDbReconcilerDriver;
-static SQLITE_RECONCILER_DRIVER: SqliteReconcilerDriver = SqliteReconcilerDriver;
 
 pub fn reconciler_driver_for(provider: ProviderType) -> &'static dyn EnvironmentReconcilerDriver {
     match provider {
         ProviderType::DuckDb => &DUCKDB_RECONCILER_DRIVER,
-        ProviderType::Sqlite => &SQLITE_RECONCILER_DRIVER,
     }
 }
 
@@ -237,21 +170,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provisions_empty_databases_for_both_engines() {
+    fn provisions_empty_duckdb_database() {
         let directory =
             std::env::temp_dir().join(format!("learnsql-recon-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).unwrap();
         let duck_path = directory.join("empty.duckdb");
-        let sqlite_path = directory.join("empty.sqlite");
 
         let duck_driver = reconciler_driver_for(ProviderType::DuckDb);
-        let sqlite_driver = reconciler_driver_for(ProviderType::Sqlite);
 
         duck_driver.provision_empty(&duck_path).unwrap();
-        sqlite_driver.provision_empty(&sqlite_path).unwrap();
 
         assert!(duck_path.is_file());
-        assert!(sqlite_path.is_file());
+        assert!(provision_empty_environment(uuid::Uuid::new_v4(), "SQLITE").is_err());
 
         fs::remove_dir_all(directory).unwrap();
     }

@@ -19,7 +19,7 @@ pub(crate) struct DeleteWorkspaceInput {
 pub(crate) struct CreateEnvironmentInput {
     pub(crate) workspace_id: Uuid,
     pub(crate) name: String,
-    pub(crate) provider_type: String,
+    pub(crate) provider_type: crate::environments::ProviderType,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct ExecuteSqlInput {

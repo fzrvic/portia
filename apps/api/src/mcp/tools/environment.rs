@@ -1,8 +1,8 @@
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 
+use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 use crate::mcp::types::{CreateEnvironmentInput as McpCreateEnvironmentInput, ExecuteSqlInput};
 use crate::mcp::McpServer;
-use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 
 use crate::environments::model::CreateEnvironmentInput;
 use crate::environments::service::EnvironmentService;
@@ -22,7 +22,7 @@ impl McpServer {
                 p.workspace_id,
                 CreateEnvironmentInput {
                     name: p.name,
-                    provider_type: p.provider_type,
+                    provider_type: p.provider_type.to_string(),
                     config: None,
                 },
             )

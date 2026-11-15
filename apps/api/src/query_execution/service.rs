@@ -40,6 +40,8 @@ impl QueryExecutionService {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecution, String> {
+        let provider = provider.parse::<crate::environments::ProviderType>()?;
+        let provider = provider.as_str();
         let valid_sql = validate_sql(sql)?;
         let job = self
             .query_execution_repo
@@ -374,6 +376,27 @@ mod tests {
             self.launched.lock().unwrap().push(execution_id);
             Ok(())
         }
+    }
+
+    #[tokio::test]
+    async fn sqlite_queries_are_rejected_before_persistence_and_dispatch() {
+        let repo = Arc::new(MockQueryExecutionRepository::default());
+        let launcher = Arc::new(MockQueryLauncher::default());
+        let service = QueryExecutionService::with_launcher(repo.clone(), launcher.clone());
+        let error = service
+            .submit_query(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                "SQLITE",
+                "/tmp/legacy.sqlite",
+                "SELECT 1",
+                "EDITOR",
+            )
+            .await
+            .unwrap_err();
+        assert!(error.contains("Unsupported provider"));
+        assert!(repo.executions.lock().unwrap().is_empty());
+        assert!(launcher.launched.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

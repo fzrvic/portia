@@ -1,5 +1,4 @@
 pub use super::duckdb::DuckDbDriver;
-pub use super::sqlite::SqliteDriver;
 
 use crate::schema::RelationSchema;
 use std::{sync::Arc, time::Instant};
@@ -8,14 +7,12 @@ pub const MAX_RESULT_ROWS: usize = 1_000;
 
 pub enum EngineInterrupt {
     DuckDb(Arc<::duckdb::InterruptHandle>),
-    Sqlite(rusqlite::InterruptHandle),
 }
 
 impl EngineInterrupt {
     pub fn interrupt(&self) {
         match self {
             Self::DuckDb(handle) => handle.interrupt(),
-            Self::Sqlite(handle) => handle.interrupt(),
         }
     }
 }
@@ -61,12 +58,10 @@ impl<T: ?Sized + SqlEngineDriver> SqlEngineDriver for Arc<T> {
 }
 
 static DUCKDB_DRIVER: DuckDbDriver = DuckDbDriver;
-static SQLITE_DRIVER: SqliteDriver = SqliteDriver;
 
 pub fn driver_for(provider: ProviderType) -> &'static dyn SqlEngineDriver {
     match provider {
         ProviderType::DuckDb => &DUCKDB_DRIVER,
-        ProviderType::Sqlite => &SQLITE_DRIVER,
     }
 }
 
@@ -99,10 +94,7 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
         db_path: String,
         sql: String,
         register_interrupt: F,
-    ) -> Result<
-        crate::query_execution::QueryOutput,
-        crate::query_execution::QueryEngineError,
-    >
+    ) -> Result<crate::query_execution::QueryOutput, crate::query_execution::QueryEngineError>
     where
         D: Clone + 'static,
         F: FnOnce(EngineInterrupt) + Send + 'static,
@@ -119,21 +111,17 @@ impl<D: SqlEngineDriver> SqlEngine<D> {
         let execution_time_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
 
         match result {
-            Ok((columns, rows, truncated)) => {
-                Ok(crate::query_execution::QueryOutput {
-                    row_count: rows.len(),
-                    columns,
-                    rows,
-                    execution_time_ms,
-                    truncated,
-                })
-            }
-            Err(error) => Err(
-                crate::query_execution::QueryEngineError::new(
-                    error,
-                    execution_time_ms,
-                ),
-            ),
+            Ok((columns, rows, truncated)) => Ok(crate::query_execution::QueryOutput {
+                row_count: rows.len(),
+                columns,
+                rows,
+                execution_time_ms,
+                truncated,
+            }),
+            Err(error) => Err(crate::query_execution::QueryEngineError::new(
+                error,
+                execution_time_ms,
+            )),
         }
     }
 }
@@ -152,12 +140,6 @@ impl SqlEngine<&'static dyn SqlEngineDriver> {
 impl SqlEngine<DuckDbDriver> {
     pub fn duckdb() -> Self {
         Self::new(DuckDbDriver::new())
-    }
-}
-
-impl SqlEngine<SqliteDriver> {
-    pub fn sqlite() -> Self {
-        Self::new(SqliteDriver::new())
     }
 }
 
@@ -185,9 +167,7 @@ impl DuckDbEnvironmentSchemaInspector {
 }
 
 #[async_trait::async_trait]
-impl crate::environments::EnvironmentSchemaInspector
-    for DuckDbEnvironmentSchemaInspector
-{
+impl crate::environments::EnvironmentSchemaInspector for DuckDbEnvironmentSchemaInspector {
     async fn inspect_schema(
         &self,
         provider_type: ProviderType,
@@ -222,10 +202,7 @@ impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
         db_path: &str,
         sql: &str,
         cancellation: Option<Box<dyn crate::temporal::TaskCancellation>>,
-    ) -> Result<
-        crate::query_execution::QueryOutput,
-        crate::query_execution::QueryEngineError,
-    > {
+    ) -> Result<crate::query_execution::QueryOutput, crate::query_execution::QueryEngineError> {
         let interrupt = Arc::new(std::sync::Mutex::new(None::<EngineInterrupt>));
         let cancel_interrupt = interrupt.clone();
         let cancel_task = cancellation.map(|signal| {
@@ -251,9 +228,7 @@ impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
                     .execute_query(db_path.to_string(), sql.to_string(), register_interrupt)
                     .await
             }
-            Err(err) => {
-                Err(crate::query_execution::QueryEngineError::new(err, 0.0))
-            }
+            Err(err) => Err(crate::query_execution::QueryEngineError::new(err, 0.0)),
         };
 
         if let Some(task) = cancel_task {
@@ -269,7 +244,7 @@ impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
 mod tests {
     use super::{
         driver_for, DuckDbDriver, EngineInterrupt, ProviderType, QueryRows, SqlEngine,
-        SqlEngineDriver, SqliteDriver, MAX_RESULT_ROWS,
+        SqlEngineDriver, MAX_RESULT_ROWS,
     };
     use crate::schema::RelationSchema;
 
@@ -327,16 +302,10 @@ mod tests {
     }
 
     #[test]
-    fn queries_both_engines_read_only_with_capped_results() {
+    fn queries_duckdb_read_only_with_capped_results() {
         let directory =
             std::env::temp_dir().join(format!("learnsql-engine-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
-        let sqlite_path = directory.join("test.sqlite");
-        let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
-        sqlite
-            .execute_batch("CREATE TABLE items AS SELECT 1 AS id, 'one' AS name;")
-            .unwrap();
-        drop(sqlite);
         let duckdb_path = directory.join("test.duckdb");
         let duckdb = ::duckdb::Connection::open(&duckdb_path).unwrap();
         duckdb
@@ -345,10 +314,9 @@ mod tests {
         drop(duckdb);
 
         // Verify polymorphic driver dispatch via trait
-        for (provider, path, expected_table_name) in [
-            (ProviderType::Sqlite, &sqlite_path, "items"),
-            (ProviderType::DuckDb, &duckdb_path, "main.items"),
-        ] {
+        for (provider, path, expected_table_name) in
+            [(ProviderType::DuckDb, &duckdb_path, "main.items")]
+        {
             let path = path.to_string_lossy();
             let driver = driver_for(provider);
             assert_eq!(
@@ -362,7 +330,6 @@ mod tests {
 
         // Test concrete struct instances directly
         let duckdb_driver = DuckDbDriver::new();
-        let sqlite_driver = SqliteDriver::new();
 
         let (_, rows, truncated) = duckdb_driver
             .execute_query(
@@ -381,14 +348,8 @@ mod tests {
                 Box::new(|_| {}),
             )
             .is_err());
-        assert!(sqlite_driver
-            .execute_query(
-                &directory.join("missing.sqlite").to_string_lossy(),
-                "SELECT 1",
-                Box::new(|_| {}),
-            )
-            .is_err());
         assert!("POSTGRES".parse::<ProviderType>().is_err());
+        assert!(SqlEngine::from_provider_str("SQLITE").is_err());
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

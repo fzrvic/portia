@@ -183,9 +183,9 @@ impl WorkspaceLakeRefreshRepository for PostgresWorkspaceLakeRefreshRepository {
                     COALESCE(s.applied_lake_revision, 0) AS applied_lake_revision,
                     COALESCE(s.refresh_job_id, '00000000-0000-0000-0000-000000000000'::uuid) AS refresh_job_id,
                     COALESCE(s.applied_at, e.created_at) AS applied_at
-             FROM environments e
+             FROM data_environments e
              LEFT JOIN environment_lake_refresh_state s ON s.environment_id = e.id
-             WHERE e.workspace_id = $1
+             WHERE e.workspace_id = $1 AND e.provider_type = 'DUCKDB'
              ORDER BY e.created_at",
         )
         .bind(workspace_id)

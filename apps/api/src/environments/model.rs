@@ -8,32 +8,28 @@ use uuid::Uuid;
 
 pub use crate::schema::RelationColumn as ColumnSchema;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum ProviderType {
     DuckDb,
-    Sqlite,
 }
 
 impl ProviderType {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::DuckDb => "DUCKDB",
-            Self::Sqlite => "SQLITE",
         }
     }
 
     pub fn default_file_extension(&self) -> &'static str {
         match self {
             Self::DuckDb => ".duckdb",
-            Self::Sqlite => ".db",
         }
     }
 
     pub fn default_engine_type(&self) -> &'static str {
         match self {
             Self::DuckDb => "DUCKDB_FILE",
-            Self::Sqlite => "SQLITE_FILE",
         }
     }
 
@@ -43,10 +39,6 @@ impl ProviderType {
 
     pub fn is_duckdb(&self) -> bool {
         matches!(self, Self::DuckDb)
-    }
-
-    pub fn is_sqlite(&self) -> bool {
-        matches!(self, Self::Sqlite)
     }
 }
 
@@ -62,7 +54,6 @@ impl FromStr for ProviderType {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_uppercase().as_str() {
             "DUCKDB" => Ok(Self::DuckDb),
-            "SQLITE" => Ok(Self::Sqlite),
             other => Err(format!("Unsupported provider type: '{other}'")),
         }
     }
@@ -146,10 +137,6 @@ impl DataEnvironment {
         self.provider_type.is_duckdb()
     }
 
-    pub fn is_sqlite(&self) -> bool {
-        self.provider_type.is_sqlite()
-    }
-
     pub fn update_config(&mut self, new_config: serde_json::Value) {
         self.config = new_config;
     }
@@ -172,22 +159,15 @@ mod tests {
             "DUCKDB".parse::<ProviderType>().unwrap(),
             ProviderType::DuckDb
         );
-        assert_eq!(
-            "sqlite".parse::<ProviderType>().unwrap(),
-            ProviderType::Sqlite
-        );
+        assert!("sqlite".parse::<ProviderType>().is_err());
+        assert!(serde_json::from_str::<ProviderType>("\"SQLITE\"").is_err());
         assert!("MYSQL".parse::<ProviderType>().is_err());
 
         assert_eq!(ProviderType::DuckDb.as_str(), "DUCKDB");
-        assert_eq!(ProviderType::Sqlite.to_string(), "SQLITE");
 
         assert_eq!(ProviderType::DuckDb.default_file_extension(), ".duckdb");
-        assert_eq!(ProviderType::Sqlite.default_file_extension(), ".db");
 
         assert!(ProviderType::DuckDb.is_duckdb());
-        assert!(!ProviderType::DuckDb.is_sqlite());
-        assert!(ProviderType::Sqlite.is_sqlite());
-        assert!(!ProviderType::Sqlite.is_duckdb());
     }
 
     #[test]
@@ -228,22 +208,24 @@ mod tests {
         assert_eq!(env.storage_type, "BACKEND_FILE");
         assert_eq!(env.database_filename(), format!("{env_id}.duckdb"));
         assert!(env.is_duckdb());
-        assert!(!env.is_sqlite());
 
-        let sqlite_id = Uuid::new_v4();
-        let sqlite_env = DataEnvironment::new(
-            sqlite_id,
+        assert!(DataEnvironment::new(
+            Uuid::nil(),
             ws_id,
-            "SQLite Env",
-            ProviderType::Sqlite,
+            "Env",
+            ProviderType::DuckDb,
             None,
-            Utc::now(),
+            Utc::now()
         )
-        .unwrap();
-        assert_eq!(sqlite_env.database_filename(), format!("{sqlite_id}.db"));
-        assert!(sqlite_env.is_sqlite());
-
-        assert!(DataEnvironment::new(Uuid::nil(), ws_id, "Env", ProviderType::DuckDb, None, Utc::now()).is_err());
-        assert!(DataEnvironment::new(env_id, Uuid::nil(), "Env", ProviderType::DuckDb, None, Utc::now()).is_err());
+        .is_err());
+        assert!(DataEnvironment::new(
+            env_id,
+            Uuid::nil(),
+            "Env",
+            ProviderType::DuckDb,
+            None,
+            Utc::now()
+        )
+        .is_err());
     }
 }

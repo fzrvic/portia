@@ -4,7 +4,7 @@ use sqlx::{FromRow, PgPool};
 
 use uuid::Uuid;
 
-use super::model::{CreateEnvironmentInput, DataEnvironment, ProviderType};
+use super::model::{CreateEnvironmentInput, DataEnvironment};
 
 #[async_trait::async_trait]
 #[cfg_attr(test, mockall::automock)]
@@ -43,10 +43,12 @@ pub(crate) struct DataEnvironmentRow {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<DataEnvironmentRow> for DataEnvironment {
-    fn from(row: DataEnvironmentRow) -> Self {
-        let provider_type = row.provider_type.parse().unwrap_or(ProviderType::DuckDb);
-        Self {
+impl TryFrom<DataEnvironmentRow> for DataEnvironment {
+    type Error = String;
+
+    fn try_from(row: DataEnvironmentRow) -> Result<Self, Self::Error> {
+        let provider_type = row.provider_type.parse()?;
+        Ok(Self {
             id: row.id,
             workspace_id: row.workspace_id,
             name: row.name,
@@ -55,7 +57,7 @@ impl From<DataEnvironmentRow> for DataEnvironment {
             storage_type: row.storage_type,
             config: row.config,
             created_at: row.created_at,
-        }
+        })
     }
 }
 
@@ -74,14 +76,14 @@ impl PostgresEnvironmentRepository {
 impl EnvironmentRepository for PostgresEnvironmentRepository {
     async fn list(&self, workspace_id: Uuid) -> Result<Vec<DataEnvironment>, String> {
         let rows = sqlx::query_as::<_, DataEnvironmentRow>(
-            "SELECT * FROM data_environments WHERE workspace_id = $1 ORDER BY created_at ASC",
+            "SELECT * FROM data_environments WHERE workspace_id = $1 AND provider_type = 'DUCKDB' ORDER BY created_at ASC",
         )
         .bind(workspace_id)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(TryInto::try_into).collect()
     }
 
     async fn find(
@@ -90,7 +92,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         environment_id: Uuid,
     ) -> Result<Option<DataEnvironment>, String> {
         let row = sqlx::query_as::<_, DataEnvironmentRow>(
-            "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2",
+            "SELECT * FROM data_environments WHERE id = $1 AND workspace_id = $2 AND provider_type = 'DUCKDB'",
         )
         .bind(environment_id)
         .bind(workspace_id)
@@ -98,7 +100,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         .await
         .map_err(|e| e.to_string())?;
 
-        Ok(row.map(Into::into))
+        row.map(TryInto::try_into).transpose()
     }
 
     async fn create(
@@ -108,7 +110,6 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
     ) -> Result<DataEnvironment, String> {
         let engine_type = match input.provider_type.as_str() {
             "DUCKDB" => "DUCKDB_FILE",
-            "SQLITE" => "SQLITE_FILE",
             _ => return Err("Unsupported environment provider".to_string()),
         };
         let config = input.config.unwrap_or_else(|| serde_json::json!({}));
@@ -127,7 +128,7 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         .await
         .map_err(|error| error.to_string())?;
 
-        Ok(environment.into())
+        environment.try_into()
     }
 
     async fn update_config(
@@ -136,15 +137,15 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
         config: serde_json::Value,
     ) -> Result<DataEnvironment, String> {
         sqlx::query_as::<_, DataEnvironmentRow>(
-            "UPDATE data_environments SET config=$1 WHERE id=$2 RETURNING *",
+            "UPDATE data_environments SET config=$1 WHERE id=$2 AND provider_type = 'DUCKDB' RETURNING *",
         )
         .bind(config)
         .bind(environment_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|error| error.to_string())?
-        .map(Into::into)
-        .ok_or_else(|| "Data environment not found".to_string())
+        .ok_or_else(|| "Data environment not found".to_string())?
+        .try_into()
     }
 
     async fn delete(&self, environment_id: Uuid) -> Result<(), String> {
@@ -158,12 +159,12 @@ impl EnvironmentRepository for PostgresEnvironmentRepository {
 
     async fn list_all(&self) -> Result<Vec<DataEnvironment>, String> {
         let rows = sqlx::query_as::<_, DataEnvironmentRow>(
-            "SELECT * FROM data_environments ORDER BY created_at",
+            "SELECT * FROM data_environments WHERE provider_type = 'DUCKDB' ORDER BY created_at",
         )
         .fetch_all(&self.pool)
         .await
         .map_err(|error| error.to_string())?;
-        Ok(rows.into_iter().map(Into::into).collect())
+        rows.into_iter().map(TryInto::try_into).collect()
     }
 
     async fn legacy_workspace_ids(&self) -> Result<Vec<Uuid>, String> {
@@ -193,7 +194,8 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{DataEnvironment, DataEnvironmentRow, EnvironmentRepository, ProviderType};
+    use super::{DataEnvironment, DataEnvironmentRow, EnvironmentRepository};
+    use crate::environments::ProviderType;
     use crate::environments::schema::EnvironmentSchemaInspector;
 
     #[test]
@@ -221,7 +223,14 @@ mod tests {
             created_at: now,
         };
 
-        let record: DataEnvironment = row.into();
+        let legacy = DataEnvironmentRow {
+            provider_type: "SQLITE".to_string(),
+            ..row.clone()
+        };
+        assert!(DataEnvironment::try_from(legacy)
+            .unwrap_err()
+            .contains("Unsupported provider"));
+        let record: DataEnvironment = row.try_into().unwrap();
         assert_eq!(record.id, id);
         assert_eq!(record.workspace_id, workspace_id);
         assert_eq!(record.name, "DuckDB Engine Environment");
