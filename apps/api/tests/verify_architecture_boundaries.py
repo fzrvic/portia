@@ -94,11 +94,11 @@ def has_stale_namespace(source: str) -> bool:
 def imports_root_adapter(source: str) -> bool:
     tokens = rust_tokens(source)
     qualified = any(
-        a in ("crate", "learnsql_api") and b == "::" and c in ("storage", "sql_engine")
+        a in ("crate", "portia_api") and b == "::" and c in ("storage", "sql_engine")
         for a, b, c in zip(tokens, tokens[1:], tokens[2:])
     )
     return qualified or any(
-        len(path) >= 2 and path[0] in ("crate", "learnsql_api")
+        len(path) >= 2 and path[0] in ("crate", "portia_api")
         and path[1] in ("storage", "sql_engine")
         for path in import_paths(tokens)
     )
@@ -181,7 +181,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
     def test_jobs_have_feature_owners(self):
         self.assertFalse((SRC_DIR / "jobs").exists())
-        violations = find_violations(feature_files(), ["crate::jobs", "learnsql_api::jobs", "sqlx::query"], excluded_names={p.name for p in feature_files() if "repository" in p.parts or p.name == "repository.rs" or p.name.startswith("pg_")})
+        violations = find_violations(feature_files(), ["crate::jobs", "portia_api::jobs", "sqlx::query"], excluded_names={p.name for p in feature_files() if "repository" in p.parts or p.name == "repository.rs" or p.name.startswith("pg_")})
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_legacy_ddd_directories_removed(self):

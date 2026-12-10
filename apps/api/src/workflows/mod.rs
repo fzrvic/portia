@@ -8,8 +8,8 @@ pub mod query_execution;
 pub mod workflow_identity;
 pub mod workspace_lake_refresh;
 
-pub const JOB_TASK_QUEUE: &str = "learnsql-jobs";
-pub const DBT_RUNNER_TASK_QUEUE: &str = "learnsql-dbt-runner";
+pub const JOB_TASK_QUEUE: &str = "portia-jobs";
+pub const DBT_RUNNER_TASK_QUEUE: &str = "portia-dbt-runner";
 const DBT_RUNNER_HEARTBEAT_SECONDS: u64 = 60;
 
 use std::time::Duration;

@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn provisions_empty_duckdb_database() {
         let directory =
-            std::env::temp_dir().join(format!("learnsql-recon-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-recon-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).unwrap();
         let duck_path = directory.join("empty.duckdb");
 

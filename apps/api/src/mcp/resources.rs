@@ -10,64 +10,64 @@ pub(super) fn templates() -> ListResourceTemplatesResult {
     let json_template =
         |uri, name| ResourceTemplate::new(uri, name).with_mime_type("application/json");
     ListResourceTemplatesResult::with_all_items(vec![
-        json_template("learnsql://workspaces/{workspace_id}", "workspace"),
+        json_template("portia://workspaces/{workspace_id}", "workspace"),
         json_template(
-            "learnsql://workspaces/{workspace_id}/environments",
+            "portia://workspaces/{workspace_id}/environments",
             "environments",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/environments/{environment_id}/schema",
+            "portia://workspaces/{workspace_id}/environments/{environment_id}/schema",
             "environment-schema",
         ),
-        json_template("learnsql://workspaces/{workspace_id}/raw", "raw-assets"),
+        json_template("portia://workspaces/{workspace_id}/raw", "raw-assets"),
         json_template(
-            "learnsql://workspaces/{workspace_id}/raw/{asset_id}/files",
+            "portia://workspaces/{workspace_id}/raw/{asset_id}/files",
             "raw-files",
         ),
-        json_template("learnsql://workspaces/{workspace_id}/lake", "lake-tables"),
+        json_template("portia://workspaces/{workspace_id}/lake", "lake-tables"),
         json_template(
-            "learnsql://workspaces/{workspace_id}/lake/{table_id}/origin",
+            "portia://workspaces/{workspace_id}/lake/{table_id}/origin",
             "lake-table-origin",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/lake/refresh-state",
+            "portia://workspaces/{workspace_id}/lake/refresh-state",
             "lake-refresh-state",
         ),
-        json_template("learnsql://workspaces/{workspace_id}/datasets", "datasets"),
+        json_template("portia://workspaces/{workspace_id}/datasets", "datasets"),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/projects",
+            "portia://workspaces/{workspace_id}/dbt/projects",
             "dbt-projects",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/models",
+            "portia://workspaces/{workspace_id}/dbt/projects/{project_id}/models",
             "dbt-models",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/models/{model_id}",
+            "portia://workspaces/{workspace_id}/dbt/projects/{project_id}/models/{model_id}",
             "dbt-model",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/projects/{project_id}/revisions",
+            "portia://workspaces/{workspace_id}/dbt/projects/{project_id}/revisions",
             "dbt-project-revisions",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/materializations",
+            "portia://workspaces/{workspace_id}/dbt/materializations",
             "dbt-materializations",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/dbt/materializations/{run_id}",
+            "portia://workspaces/{workspace_id}/dbt/materializations/{run_id}",
             "dbt-materialization",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/executions",
+            "portia://workspaces/{workspace_id}/executions",
             "executions",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/executions/{execution_id}",
+            "portia://workspaces/{workspace_id}/executions/{execution_id}",
             "execution",
         ),
         json_template(
-            "learnsql://workspaces/{workspace_id}/executions/{execution_id}/result",
+            "portia://workspaces/{workspace_id}/executions/{execution_id}/result",
             "execution-result",
         ),
     ])
@@ -75,7 +75,7 @@ pub(super) fn templates() -> ListResourceTemplatesResult {
 
 pub(super) fn list() -> ListResourcesResult {
     ListResourcesResult::with_all_items(vec![
-        Resource::new("learnsql://workspaces", "workspaces").with_mime_type("application/json")
+        Resource::new("portia://workspaces", "workspaces").with_mime_type("application/json")
     ])
 }
 
@@ -83,8 +83,8 @@ pub(super) async fn read(
     server: &McpServer,
     uri: String,
 ) -> Result<ReadResourceResponse, McpError> {
-    let parts: Vec<&str> = uri.trim_start_matches("learnsql://").split('/').collect();
-    let value = if uri == "learnsql://workspaces" {
+    let parts: Vec<&str> = uri.trim_start_matches("portia://").split('/').collect();
+    let value = if uri == "portia://workspaces" {
         serde_json::to_value(
             server
                 .state
@@ -323,14 +323,14 @@ pub(super) async fn read(
             .map_err(|e| mcp_error(e.to_string()))?,
             _ => {
                 return Err(McpError::resource_not_found(
-                    "Unknown LearnSQL resource",
+                    "Unknown Portia resource",
                     None,
                 ))
             }
         }
     } else {
         return Err(McpError::resource_not_found(
-            "Unknown LearnSQL resource",
+            "Unknown Portia resource",
             None,
         ));
     };
@@ -339,4 +339,30 @@ pub(super) async fn read(
         ResourceContents::text(text, uri).with_mime_type("application/json")
     ])
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{list, templates};
+
+    #[test]
+    fn resource_uris_use_portia_scheme() {
+        let resources = list();
+        assert!(!resources.resources.is_empty());
+        for r in &resources.resources {
+            assert!(r.uri.starts_with("portia://"), "unexpected uri: {}", r.uri);
+            assert!(!r.uri.contains("learnsql://"));
+        }
+
+        let tmpls = templates();
+        assert!(!tmpls.resource_templates.is_empty());
+        for t in &tmpls.resource_templates {
+            assert!(
+                t.uri_template.starts_with("portia://"),
+                "unexpected uri_template: {}",
+                t.uri_template
+            );
+            assert!(!t.uri_template.contains("learnsql://"));
+        }
+    }
 }

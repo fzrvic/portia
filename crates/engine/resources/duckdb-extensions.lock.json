@@ -1,0 +1,25 @@
+{
+  "duckdb_version": "v1.5.5",
+  "platforms": {
+    "linux_amd64": {
+      "url": "https://extensions.duckdb.org/v1.5.5/linux_amd64/ducklake.duckdb_extension.gz",
+      "archive_sha256": "733ccf19fedcfd5e0bfaf85993219145181099cc411076cabf14933ea16ab452",
+      "sha256": "e51bf9e8d933d0e83780ae096455501b542cf962569a2ce5613532d702c08302"
+    },
+    "osx_arm64": {
+      "url": "https://extensions.duckdb.org/v1.5.5/osx_arm64/ducklake.duckdb_extension.gz",
+      "archive_sha256": "d89175054de53a830e9b2682655b640d29c9a74120f28a310fccc4bef981a0bd",
+      "sha256": "1b72fc42164dbf21948e5a912cefc383b24071852f9e70209874ebd0a73b7caa"
+    },
+    "osx_amd64": {
+      "url": "https://extensions.duckdb.org/v1.5.5/osx_amd64/ducklake.duckdb_extension.gz",
+      "archive_sha256": "e178ff08ee75079c912225e8de0af8587d11e4e3ad317a4459b9e11772f8b00e",
+      "sha256": "c7baf45b87f19cb3191c228b820857d573761d344c7855570dcc7eb3b8f1ff9e"
+    },
+    "windows_amd64": {
+      "url": "https://extensions.duckdb.org/v1.5.5/windows_amd64/ducklake.duckdb_extension.gz",
+      "archive_sha256": "4a5180e1654cbbc3fd58afe8c70b3f98187d18e8d8e8c9bf386c3d48e9b8a116",
+      "sha256": "4546a5c6d9bc52cc122bc76e521c996e1ac31e71a25e01c531db8d3bb65e2ef0"
+    }
+  }
+}

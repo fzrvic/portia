@@ -7,7 +7,7 @@ Define reliable orchestration of imports, queries, reconciliation, and transform
 
 ### Requirement: Stable workflow identity and queues
 
-The system SHALL derive one deterministic Temporal workflow identifier from each durable task identity, SHALL use that same mapping for launch, lookup, retry, and cancellation, and SHALL route general application work to `learnsql-jobs` and external dbt execution to `learnsql-dbt-runner`.
+The system SHALL derive one deterministic Temporal workflow identifier from each durable task identity, SHALL use that same mapping for launch, lookup, retry, and cancellation, and SHALL route general application work to `portia-jobs` and external dbt execution to `portia-dbt-runner`.
 
 #### Scenario: Retry an accepted operation request
 

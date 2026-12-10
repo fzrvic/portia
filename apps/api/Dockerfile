@@ -27,8 +27,8 @@ RUN mkdir -p /duckdb-home && HOME=/duckdb-home DUCKDB_DOWNLOAD_LIB=1 RUSTFLAGS="
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y libssl-dev ca-certificates git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=builder /app/target/release/learnsql-api /app/learnsql-api
-COPY --from=builder /app/target/release/learnsql-worker /app/learnsql-worker
+COPY --from=builder /app/target/release/portia-api /app/portia-api
+COPY --from=builder /app/target/release/portia-worker /app/portia-worker
 COPY --from=builder /app/migrations /app/migrations
 COPY --from=builder /app/data/templates /app/data/templates
 COPY --from=builder /usr/local/lib/libduckdb.so /usr/local/lib/libduckdb.so
@@ -38,4 +38,4 @@ ENV LD_LIBRARY_PATH=/usr/local/lib
 ENV HOME=/app
 
 EXPOSE 4000
-CMD ["/app/learnsql-api"]
+CMD ["/app/portia-api"]

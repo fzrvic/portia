@@ -3,7 +3,7 @@ use std::{env, sync::Arc};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use learnsql_api::{
+use portia_api::{
     datasets, dbt, environments, lake, query_execution,
     query_execution::manager::QueryJobManager,
     raw_assets,
@@ -25,13 +25,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "learnsql_api=debug,tower_http=debug".into()),
+                .unwrap_or_else(|_| "portia_api=debug,tower_http=debug".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db".to_string()
+        "postgres://portia:portia_password@localhost:5432/portia_db".to_string()
     });
     println!("⚡ Connecting to PostgreSQL database ...");
     let pool = PgPoolOptions::new()
@@ -180,7 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     let address = "0.0.0.0:4000";
-    println!("🚀 LearnSQL Rust Backend running live at http://{address}");
+    println!("🚀 Portia Rust Backend running live at http://{address}");
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, app).await?;
     Ok(())

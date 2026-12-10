@@ -2,19 +2,19 @@ global:
   scrape_interval: 15s
 
 scrape_configs:
-  - job_name: learnsql-worker
+  - job_name: portia-worker
     static_configs:
       - targets: ["worker:9090"]
-  - job_name: learnsql-worker-application
+  - job_name: portia-worker-application
     static_configs:
       - targets: ["worker:9091"]
-  - job_name: learnsql-api
+  - job_name: portia-api
     metrics_path: /metrics
     static_configs:
       - targets: ["api:4000"]
   - job_name: temporal-server
     static_configs:
       - targets: ["temporal:8000"]
-  - job_name: learnsql-dbt-runner
+  - job_name: portia-dbt-runner
     static_configs:
       - targets: ["dbt-runner:9100"]

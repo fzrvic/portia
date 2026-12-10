@@ -1,11 +1,35 @@
 openapi: 3.1.0
 info:
-  title: LearnSQL Data Repository API
+  title: Portia — Mini Personal Data Warehouse API
   version: 2.0.0
   description: Remote-only raw, DuckLake, and continuously reconciled environment database APIs.
 servers:
   - url: /api
 paths:
+  /workspaces/{workspaceId}/environments:
+    get:
+      summary: List active DuckDB query environments
+      description: Legacy SQLite environments are retained in storage but excluded from active listings.
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses:
+        '200': {description: Active environments, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/DataEnvironment'}}}}}
+    post:
+      summary: Create a DuckDB query environment
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, provider_type]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                provider_type: {type: string, enum: [DUCKDB]}
+                config: {type: [object, 'null']}
+      responses:
+        '200': {description: Environment created, content: {application/json: {schema: {$ref: '#/components/schemas/DataEnvironment'}}}}
+        '400': {description: Invalid name or unsupported provider, including SQLITE}
   /workspaces/{workspaceId}:
     delete:
       summary: Delete a workspace and its repository files
@@ -64,7 +88,7 @@ paths:
   /workspaces/{workspaceId}/repository/lake/create-from-query:
     post:
       summary: Save a completed query result as a Lake table
-      description: Re-runs the completed editor query against its recorded DuckDB or SQLite environment, exports the full result to Parquet, and optionally adds the table to a repository dataset.
+      description: Re-runs the completed editor query against its recorded active DuckDB environment, exports the full result to Parquet, and optionally adds the table to a repository dataset.
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
       requestBody:
         required: true
@@ -215,6 +239,18 @@ components:
       description: Raw assets
       content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawAsset'}}}}
   schemas:
+    DataEnvironment:
+      type: object
+      required: [id, workspace_id, name, provider_type, engine_type, storage_type, config, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        name: {type: string}
+        provider_type: {type: string, enum: [DUCKDB]}
+        engine_type: {type: string, enum: [DUCKDB_FILE]}
+        storage_type: {type: string, enum: [BACKEND_FILE]}
+        config: {type: object}
+        created_at: {type: string, format: date-time}
     RawAsset:
       type: object
       required: [id, workspace_id, name, source_type, original_path, metadata, created_at]

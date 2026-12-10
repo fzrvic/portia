@@ -50,7 +50,7 @@ class ApiIntegrationTestCase(unittest.TestCase):
 
     def upload(self, path: str, file_path: Path, fields: dict[str, str]) -> Any:
         """Send one file plus text fields without requiring curl or requests."""
-        boundary = f"----learnsql-{uuid.uuid4().hex}"
+        boundary = f"----portia-{uuid.uuid4().hex}"
         chunks: list[bytes] = []
         for name, value in fields.items():
             chunks.extend((f"--{boundary}\r\n".encode(), f'Content-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()))

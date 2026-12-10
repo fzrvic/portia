@@ -26,13 +26,13 @@ pub struct ApplicationMetrics {
 impl ApplicationMetrics {
     fn new() -> Self {
         let promotions = IntCounterVec::new(
-            Opts::new("learnsql_lake_promotion_total", "Lake promotion outcomes"),
+            Opts::new("portia_lake_promotion_total", "Lake promotion outcomes"),
             &["outcome"],
         )
         .expect("valid promotion metric");
         let refreshes = IntCounterVec::new(
             Opts::new(
-                "learnsql_workspace_refresh_total",
+                "portia_workspace_refresh_total",
                 "Workspace Lake refresh outcomes",
             ),
             &["scope", "outcome"],
@@ -40,25 +40,25 @@ impl ApplicationMetrics {
         .expect("valid refresh metric");
         let refresh_duration = HistogramVec::new(
             HistogramOpts::new(
-                "learnsql_workspace_refresh_duration_seconds",
+                "portia_workspace_refresh_duration_seconds",
                 "Workspace Lake refresh duration",
             ),
             &["scope", "outcome"],
         )
         .expect("valid refresh duration metric");
         let retention = IntCounterVec::new(
-            Opts::new("learnsql_retention_purge_total", "Retention purge outcomes"),
+            Opts::new("portia_retention_purge_total", "Retention purge outcomes"),
             &["kind", "outcome"],
         )
         .expect("valid retention metric");
         let http_requests = IntCounterVec::new(
-            Opts::new("learnsql_http_server_requests_total", "HTTP requests"),
+            Opts::new("portia_http_server_requests_total", "HTTP requests"),
             &["route", "method", "status_class"],
         )
         .expect("valid HTTP request metric");
         let http_duration = HistogramVec::new(
             HistogramOpts::new(
-                "learnsql_http_server_duration_seconds",
+                "portia_http_server_duration_seconds",
                 "HTTP request duration",
             ),
             &["route", "method", "status_class"],
@@ -182,7 +182,7 @@ mod tests {
         METRICS.refresh("targeted", "completed");
         METRICS.retention("artifact", "purged", 1);
         let encoded = super::encode();
-        assert!(encoded.contains("learnsql_lake_promotion_total"));
+        assert!(encoded.contains("portia_lake_promotion_total"));
         assert!(!encoded.contains("workspace_id"));
     }
 }

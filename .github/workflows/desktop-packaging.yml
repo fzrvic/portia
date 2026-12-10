@@ -1,0 +1,65 @@
+name: Desktop packaging proof
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/engine/**'
+      - 'apps/dbt-runner/**'
+      - 'package-lock.json'
+      - 'apps/web/**'
+      - 'apps/api/tests/verify_desktop_packaging.py'
+      - 'apps/api/tests/verify_desktop_local_runtime.py'
+      - 'apps/api/tests/verify_desktop_dbt.py'
+      - 'apps/api/tests/verify_desktop_catalog.py'
+      - 'apps/api/tests/test_desktop_dbt_adapters.py'
+      - 'apps/api/tests/desktop_support.py'
+      - '.github/workflows/desktop-packaging.yml'
+permissions:
+  contents: read
+jobs:
+  native-proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            suffix: ''
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            suffix: '.exe'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: 'false'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.12'
+      - run: python -m pip install --require-hashes -r apps/desktop/python/requirements.lock
+      - run: python apps/desktop/scripts/prepare.py --target ${{ matrix.target }}
+      - run: cargo test --locked --manifest-path apps/desktop/engine/Cargo.toml
+      - run: cargo test --locked --manifest-path crates/engine/Cargo.toml --features native-bundle --target-dir apps/desktop/engine/target
+      - run: cargo test --locked --manifest-path crates/engine/Cargo.toml --features native-bundle --target-dir apps/desktop/engine/target --test local_lake -- --ignored
+        env:
+          PORTIA_TEST_DUCKLAKE: ${{ github.workspace }}/apps/desktop/src-tauri/resources/extensions
+      - run: python -m unittest discover -s apps/api/tests -p "test_desktop*.py"
+      - run: python apps/api/tests/verify_desktop_packaging.py --engine apps/desktop/src-tauri/binaries/portia-desktop-engine-${{ matrix.target }}${{ matrix.suffix }} --runtime apps/desktop/src-tauri/resources/runtime/portia-dbt-runtime${{ matrix.suffix }}
+      - run: python apps/api/tests/verify_desktop_local_runtime.py --engine apps/desktop/src-tauri/binaries/portia-desktop-engine-${{ matrix.target }}${{ matrix.suffix }}
+      - run: python apps/api/tests/verify_desktop_dbt.py --engine apps/desktop/src-tauri/binaries/portia-desktop-engine-${{ matrix.target }}${{ matrix.suffix }} --runtime apps/desktop/src-tauri/resources/runtime/portia-dbt-runtime${{ matrix.suffix }}
+      - run: python apps/api/tests/verify_desktop_catalog.py --engine apps/desktop/src-tauri/binaries/portia-desktop-engine-${{ matrix.target }}${{ matrix.suffix }} --runtime apps/desktop/src-tauri/resources/runtime/portia-dbt-runtime${{ matrix.suffix }} --extensions apps/desktop/src-tauri/resources/extensions
+      - run: npm ci
+      - run: npm --prefix apps/web run test:workspace
+      - run: npm --prefix apps/desktop run build
+      - run: python apps/desktop/scripts/verify_distribution.py --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-proof-${{ matrix.target }}
+          path: apps/desktop/src-tauri/target/release/bundle/

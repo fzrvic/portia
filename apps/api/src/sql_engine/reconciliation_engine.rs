@@ -95,7 +95,7 @@ mod tests {
     fn restore_environment_backups_restores_the_previous_database() {
         let reconciler = DuckDbEnvironmentDatabaseReconciler;
         let directory =
-            std::env::temp_dir().join(format!("learnsql-refresh-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-refresh-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).expect("create temporary directory");
         let stable = directory.join("environment.duckdb");
         let backup = directory.join("environment.refresh.backup");

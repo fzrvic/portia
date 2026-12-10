@@ -143,7 +143,7 @@ pub(super) async fn wait_synchronously(
                 "workspaceId": query.workspace_id,
                 "status": current_status,
                 "resourceUri": format!(
-                    "learnsql://workspaces/{}/executions/{}",
+                    "portia://workspaces/{}/executions/{}",
                     query.workspace_id, query.execution_id
                 ),
                 "message": "The durable query execution is still running. Read the execution resource to check its status."

@@ -62,9 +62,9 @@ class S3RevisionHydrator:
         except FileNotFoundError as error:
             raise RunnerExecutionError(str(error)) from error
         (worktree / "dbt_project.yml").write_text(
-            f"name: learnsql_{str(request.project_id).replace('-', '')}\n"
+            f"name: portia_{str(request.project_id).replace('-', '')}\n"
             "version: '1.0'\n"
-            "profile: learnsql\n"
+            "profile: portia\n"
             "model-paths: ['models']\n"
             "models:\n"
             "  +materialized: table\n"

@@ -5,20 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-pub fn validate_workspace_name(name: &str) -> Result<String, String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err("Workspace name cannot be empty".to_string());
-    }
-    if trimmed.len() > 255 {
-        return Err("Workspace name must be 255 characters or shorter".to_string());
-    }
-    Ok(trimmed.to_string())
-}
-
-pub fn slugify_workspace_name(name: &str) -> String {
-    name.trim().to_lowercase().replace(' ', "-")
-}
+pub use portia_engine::workspaces::model::{slugify_workspace_name, validate_workspace_name};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, FromRow)]
 pub struct User {
@@ -29,7 +16,12 @@ pub struct User {
 }
 
 impl User {
-    pub fn new(id: Uuid, email: &str, name: &str, created_at: DateTime<Utc>) -> Result<Self, String> {
+    pub fn new(
+        id: Uuid,
+        email: &str,
+        name: &str,
+        created_at: DateTime<Utc>,
+    ) -> Result<Self, String> {
         if id.is_nil() {
             return Err("User ID cannot be nil".to_string());
         }

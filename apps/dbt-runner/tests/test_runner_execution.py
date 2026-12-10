@@ -94,7 +94,7 @@ class FakeProcessRunner:
                     "name": model_name,
                     "alias": model_name,
                     "original_file_path": f"models/{model_name}.sql",
-                    "unique_id": f"model.learnsql.{model_name}",
+                    "unique_id": f"model.portia.{model_name}",
                 }
                 (artifacts / "manifest.json").write_text(
                     json.dumps({"nodes": {node["unique_id"]: node}})

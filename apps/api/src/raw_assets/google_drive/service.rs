@@ -182,7 +182,7 @@ mod tests {
                 crate::raw_assets::PostgresGoogleDriveJobRepository::new(
                     PgPoolOptions::new()
                         .connect_lazy(
-                            "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db",
+                            "postgres://portia:portia_password@localhost:5432/portia_db",
                         )
                         .unwrap(),
                 ),

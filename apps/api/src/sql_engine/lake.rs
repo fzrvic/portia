@@ -263,7 +263,7 @@ impl LakeCatalog {
         run_id: Uuid,
     ) -> Result<crate::lake::catalog::LakePromotionReceipt, String> {
         let temporary_parquet =
-            std::env::temp_dir().join(format!("learnsql-dbt-{}.parquet", Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-dbt-{}.parquet", Uuid::new_v4()));
         let source = Connection::open(database_path).map_err(|error| error.to_string())?;
         source
             .execute_batch(&format!(
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn sqlite_raw_files_remain_importable() {
         let directory =
-            std::env::temp_dir().join(format!("learnsql-sqlite-import-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-sqlite-import-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("sample.sqlite");
         let source = rusqlite::Connection::open(&path).unwrap();
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn exports_queries_from_duckdb_environments() {
         let directory =
-            std::env::temp_dir().join(format!("learnsql-query-export-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-query-export-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
 
         let duckdb_path = directory.join("source.duckdb");

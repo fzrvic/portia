@@ -40,9 +40,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <div>
             <h1 className="text-base font-bold tracking-tight text-slate-900 m-0 leading-none">
-              LearnSQL Workbench
+              Portia
             </h1>
-            <p className="text-xs text-slate-500 m-0 mt-0.5">Interactive SQL Workbench</p>
+            <p className="text-xs text-slate-500 m-0 mt-0.5">Mini Personal Data Warehouse</p>
           </div>
         </div>
 

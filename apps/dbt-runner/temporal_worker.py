@@ -18,14 +18,14 @@ from temporalio.worker import Worker
 from app import RunRequest, RunnerExecutionError, execute_dbt_run
 from runner_config import configured_metrics_port
 
-DBT_RUNNER_TASK_QUEUE = "learnsql-dbt-runner"
+DBT_RUNNER_TASK_QUEUE = "portia-dbt-runner"
 logger = logging.getLogger(__name__)
-MATERIALIZATIONS = Counter("learnsql_dbt_materialization_total", "dbt activity terminal outcomes", ["outcome"])
-EXECUTION_SECONDS = Histogram("learnsql_dbt_execution_duration_seconds", "dbt activity execution time", ["outcome"])
-ACTIVE_SLOTS = Gauge("learnsql_dbt_runner_active_slots", "active dbt activity slots")
+MATERIALIZATIONS = Counter("portia_dbt_materialization_total", "dbt activity terminal outcomes", ["outcome"])
+EXECUTION_SECONDS = Histogram("portia_dbt_execution_duration_seconds", "dbt activity execution time", ["outcome"])
+ACTIVE_SLOTS = Gauge("portia_dbt_runner_active_slots", "active dbt activity slots")
 
 
-@activity.defn(name="learnsql.dbt.execute")
+@activity.defn(name="portia.dbt.execute")
 async def execute_dbt(payload: dict) -> dict:
     """Run one dbt process, heartbeat it, and return only artifact locations."""
     return await _execute_dbt(payload)

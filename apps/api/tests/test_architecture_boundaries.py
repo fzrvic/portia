@@ -13,7 +13,7 @@ class ImportBoundaryTests(unittest.TestCase):
     def test_detects_stale_namespaces_in_qualified_grouped_and_aliased_imports(self):
         for source in (
             "pub mod shared;", "use crate::shared::schema::RelationSchema;",
-            "use learnsql_api::{shared::{schema::RelationSchema}};",
+            "use portia_api::{shared::{schema::RelationSchema}};",
             "use crate::{shared as legacy};", "use shared::temporal::*;",
             "let value: crate::shared::schema::RelationSchema;",
         ):
@@ -33,7 +33,7 @@ class ImportBoundaryTests(unittest.TestCase):
 
     def test_detects_root_adapters_in_grouped_aliased_and_multiline_imports(self):
         for source in (
-            "use crate::storage::ObjectStore;", "use learnsql_api::sql_engine::*;",
+            "use crate::storage::ObjectStore;", "use portia_api::sql_engine::*;",
             "type Adapter = crate::storage::S3ObjectStore;",
             "use crate::{schema::RelationSchema, storage::{self, ObjectStore}};",
             "use crate::{sql_engine as engine};",

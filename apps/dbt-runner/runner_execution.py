@@ -33,12 +33,14 @@ class DbtRunExecutor:
         process_runner: DbtProcessRunner,
         artifact_publisher: ArtifactPublisher,
         worktree_factory: WorktreeFactory,
+        project_renderer=None,
     ) -> None:
         self._revision_hydrator = revision_hydrator
         self._lake_stager = lake_stager
         self._process_runner = process_runner
         self._artifact_publisher = artifact_publisher
         self._worktree_factory = worktree_factory
+        self._project_renderer = project_renderer or self._render_project_inputs
 
     async def execute(self, request: RunRequest) -> dict[str, str]:
         with self._worktree_factory.create() as worktree:
@@ -47,7 +49,7 @@ class DbtRunExecutor:
             lake_tables = self._lake_stager.stage(
                 request.workspace_id, target_database, worktree
             )
-            profiles, artifacts_directory = self._render_project_inputs(
+            profiles, artifacts_directory = self._project_renderer(
                 request, worktree, target_database, lake_tables
             )
             command = dbt_build_command(request.model_name) + [
@@ -112,16 +114,16 @@ class DbtRunExecutor:
     ) -> tuple[Path, Path]:
         models = worktree / "models"
         models.mkdir(exist_ok=True)
-        (models / "learnsql_lake_sources.yml").write_text(
+        (models / "portia_lake_sources.yml").write_text(
             render_lake_sources(lake_tables)
         )
-        (models / "learnsql_model_tests.yml").write_text(
+        (models / "portia_model_tests.yml").write_text(
             render_model_tests(request.model_name, request.test_definitions)
         )
         profiles = worktree / "profiles"
         profiles.mkdir()
         (profiles / "profiles.yml").write_text(
-            "learnsql:\n  target: learnsql\n  outputs:\n    learnsql:\n"
-            "      type: duckdb\n      path: " + str(target_database) + "\n"
+            "portia:\n  target: portia\n  outputs:\n    portia:\n"
+            "      type: duckdb\n      path: " + json.dumps(str(target_database)) + "\n"
         )
         return profiles, worktree / "artifacts"

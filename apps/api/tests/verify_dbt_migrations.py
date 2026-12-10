@@ -17,7 +17,7 @@ class DbtMigrationContractTests(unittest.TestCase):
         self.database_url = os.environ.get("DATABASE_URL")
         if not self.database_url:
             self.skipTest("DATABASE_URL must point to a disposable PostgreSQL database")
-        self.schema = f"learnsql_dbt_migration_test_{os.getpid()}"
+        self.schema = f"portia_dbt_migration_test_{os.getpid()}"
         self.psql(f"CREATE SCHEMA {self.schema}")
 
     def tearDown(self) -> None:
@@ -27,10 +27,10 @@ class DbtMigrationContractTests(unittest.TestCase):
     def psql(self, sql: str, *, check: bool = True) -> None:
         if shutil.which("psql"):
             command = ["psql", "--quiet", "--set", "ON_ERROR_STOP=1", "--dbname", self.database_url]
-        elif os.environ.get("LEARNSQL_COMPOSE_PSQL") == "1":
-            command = ["docker", "compose", "exec", "-T", "postgres", "psql", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", os.environ.get("POSTGRES_USER", "learnsql"), "-d", os.environ.get("POSTGRES_DB", "learnsql_db")]
+        elif os.environ.get("PORTIA_COMPOSE_PSQL") == "1":
+            command = ["docker", "compose", "exec", "-T", "postgres", "psql", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", os.environ.get("POSTGRES_USER", "portia"), "-d", os.environ.get("POSTGRES_DB", "portia_db")]
         else:
-            self.fail("psql is required; set LEARNSQL_COMPOSE_PSQL=1 to use the local Compose PostgreSQL service")
+            self.fail("psql is required; set PORTIA_COMPOSE_PSQL=1 to use the local Compose PostgreSQL service")
         result = subprocess.run(command, input=sql, text=True, capture_output=True)
         if check and result.returncode:
             self.fail(result.stderr)

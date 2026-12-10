@@ -153,7 +153,7 @@ mod tests {
     #[tokio::test]
     async fn local_store_round_trips_and_purges_one_revision() {
         let root =
-            std::env::temp_dir().join(format!("learnsql-dbt-store-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-dbt-store-{}", uuid::Uuid::new_v4()));
         let store = LocalDbtProjectStore::new(&root);
         store
             .put_model_sql("project/revisions/old", "models/orders.sql", "select 1")
