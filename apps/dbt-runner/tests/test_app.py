@@ -93,7 +93,7 @@ class LakeSourceTests(unittest.TestCase):
         sources = render_lake_sources(["orders", "orders", "a: table"])
         self.assertEqual(sources.count('name: "orders"'), 1)
         self.assertIn('name: "a: table"', sources)
-        self.assertIn("name: learnsql_lake", sources)
+        self.assertIn("name: portia_lake", sources)
         self.assertIn("schema: main", sources)
 
     def test_workspace_catalog_path_converts_uuid_to_a_path_component(self):
@@ -150,9 +150,9 @@ class SourceAndUpstreamIntegrationTests(unittest.TestCase):
             connection.execute("create table orders (id integer, status varchar)")
             connection.execute("insert into orders values (1, 'open')")
             connection.close()
-            models.joinpath("learnsql_lake_sources.yml").write_text(render_lake_sources(["orders"]))
+            models.joinpath("portia_lake_sources.yml").write_text(render_lake_sources(["orders"]))
             models.joinpath("upstream.sql").write_text(
-                "select id, status from {{ source('learnsql_lake', 'orders') }}"
+                "select id, status from {{ source('portia_lake', 'orders') }}"
             )
             models.joinpath("final.sql").write_text("select id from {{ ref('upstream') }}")
 
@@ -186,7 +186,7 @@ class ControlledTestContractTests(unittest.TestCase):
 
 class MaterializationArtifactTests(unittest.TestCase):
     def test_accepts_successful_requested_model(self):
-        node = {"resource_type": "model", "name": "orders", "alias": "orders", "original_file_path": "models/orders.sql", "unique_id": "model.learnsql.orders"}
+        node = {"resource_type": "model", "name": "orders", "alias": "orders", "original_file_path": "models/orders.sql", "unique_id": "model.portia.orders"}
         self.assertEqual(
             validate_materialization_artifacts("orders", {"nodes": {node["unique_id"]: node}}, {"results": [{"unique_id": node["unique_id"], "status": "success"}]}),
             "orders",
@@ -195,7 +195,7 @@ class MaterializationArtifactTests(unittest.TestCase):
     def test_rejects_missing_or_failed_requested_model(self):
         with self.assertRaises(ValueError):
             validate_materialization_artifacts("orders", {"nodes": {}}, {"results": []})
-        node = {"resource_type": "model", "name": "orders", "alias": "orders", "original_file_path": "models/orders.sql", "unique_id": "model.learnsql.orders"}
+        node = {"resource_type": "model", "name": "orders", "alias": "orders", "original_file_path": "models/orders.sql", "unique_id": "model.portia.orders"}
         with self.assertRaises(ValueError):
             validate_materialization_artifacts("orders", {"nodes": {node["unique_id"]: node}}, {"results": [{"unique_id": node["unique_id"], "status": "error"}]})
 

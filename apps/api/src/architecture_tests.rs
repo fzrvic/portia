@@ -177,12 +177,12 @@ mod tests {
     fn imports_root_adapter(source: &str) -> bool {
         let tokens = rust_tokens(source);
         tokens.windows(3).any(|parts| {
-            ["crate", "learnsql_api"].contains(&parts[0].as_str())
+            ["crate", "portia_api"].contains(&parts[0].as_str())
                 && parts[1] == "::"
                 && ["storage", "sql_engine"].contains(&parts[2].as_str())
         }) || import_paths(&tokens).iter().any(|path| {
             path.len() >= 2
-                && ["crate", "learnsql_api"].contains(&path[0].as_str())
+                && ["crate", "portia_api"].contains(&path[0].as_str())
                 && ["storage", "sql_engine"].contains(&path[1].as_str())
         })
     }
@@ -214,7 +214,7 @@ mod tests {
         for source in [
             "use crate::{shared as legacy};",
             "pub mod shared;",
-            "use learnsql_api::{shared::{schema::RelationSchema}};",
+            "use portia_api::{shared::{schema::RelationSchema}};",
             "let value: crate::shared::schema::RelationSchema;",
         ] {
             assert!(has_stale_namespace(source), "{source}");
@@ -225,7 +225,7 @@ mod tests {
         for source in [
             "use crate::storage::ObjectStore;",
             "use crate::{schema::RelationSchema, storage::{ObjectStore}};",
-            "use learnsql_api::{sql_engine as engine};",
+            "use portia_api::{sql_engine as engine};",
         ] {
             assert!(imports_root_adapter(source), "{source}");
         }
@@ -333,7 +333,7 @@ mod tests {
         assert!(!root.join("jobs").exists());
         assert_no_violations(
             &collect_feature_files(&root),
-            &["crate::jobs", "learnsql_api::jobs"],
+            &["crate::jobs", "portia_api::jobs"],
             "feature ownership",
         );
     }

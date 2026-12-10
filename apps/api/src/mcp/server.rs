@@ -18,7 +18,7 @@ use super::{
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_tasks().build())
-            .with_instructions("Use LearnSQL resources to discover IDs before invoking tools. SQL execution is read-only.")
+            .with_instructions("Use Portia resources to discover IDs before invoking tools. SQL execution is read-only.")
     }
 
     async fn call_tool(

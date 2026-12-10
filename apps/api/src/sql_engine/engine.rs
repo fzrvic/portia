@@ -2,61 +2,9 @@ pub use super::duckdb::DuckDbDriver;
 
 use crate::schema::RelationSchema;
 use std::{sync::Arc, time::Instant};
-
-pub const MAX_RESULT_ROWS: usize = 1_000;
-
-pub enum EngineInterrupt {
-    DuckDb(Arc<::duckdb::InterruptHandle>),
-}
-
-impl EngineInterrupt {
-    pub fn interrupt(&self) {
-        match self {
-            Self::DuckDb(handle) => handle.interrupt(),
-        }
-    }
-}
-
 use crate::environments::ProviderType;
 
-pub trait SqlEngineDriver: Send + Sync {
-    fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String>;
-    fn execute_query(
-        &self,
-        db_path: &str,
-        sql: &str,
-        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
-    ) -> Result<QueryRows, String>;
-}
-
-impl<T: ?Sized + SqlEngineDriver> SqlEngineDriver for &T {
-    fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String> {
-        (**self).inspect_schema(db_path)
-    }
-    fn execute_query(
-        &self,
-        db_path: &str,
-        sql: &str,
-        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
-    ) -> Result<QueryRows, String> {
-        (**self).execute_query(db_path, sql, register_interrupt)
-    }
-}
-
-impl<T: ?Sized + SqlEngineDriver> SqlEngineDriver for Arc<T> {
-    fn inspect_schema(&self, db_path: &str) -> Result<Vec<RelationSchema>, String> {
-        (**self).inspect_schema(db_path)
-    }
-    fn execute_query(
-        &self,
-        db_path: &str,
-        sql: &str,
-        register_interrupt: Box<dyn FnOnce(EngineInterrupt) + Send>,
-    ) -> Result<QueryRows, String> {
-        (**self).execute_query(db_path, sql, register_interrupt)
-    }
-}
-
+pub use portia_engine::sql_engine::{EngineInterrupt, SqlEngineDriver, MAX_RESULT_ROWS};
 static DUCKDB_DRIVER: DuckDbDriver = DuckDbDriver;
 
 pub fn driver_for(provider: ProviderType) -> &'static dyn SqlEngineDriver {
@@ -143,19 +91,8 @@ impl SqlEngine<DuckDbDriver> {
     }
 }
 
-pub(super) type QueryRows = (Vec<String>, Vec<serde_json::Value>, bool);
-
-pub(super) fn quote_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
-pub(super) fn require_database_file(db_path: &str) -> Result<(), String> {
-    if std::path::Path::new(db_path).is_file() {
-        Ok(())
-    } else {
-        Err(format!("Environment database file not found: {db_path}"))
-    }
-}
+#[cfg(test)]
+use portia_engine::sql_engine::QueryRows;
 
 #[derive(Default, Clone)]
 pub struct DuckDbEnvironmentSchemaInspector;
@@ -304,7 +241,7 @@ mod tests {
     #[test]
     fn queries_duckdb_read_only_with_capped_results() {
         let directory =
-            std::env::temp_dir().join(format!("learnsql-engine-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-engine-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let duckdb_path = directory.join("test.duckdb");
         let duckdb = ::duckdb::Connection::open(&duckdb_path).unwrap();

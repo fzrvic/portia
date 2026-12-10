@@ -1,7 +1,7 @@
 # protocol-interfaces Specification
 
 ## Purpose
-Define compatible HTTP/OpenAPI and MCP access to LearnSQL capabilities, including authentication, resources, durable tasks, error semantics, and destructive safeguards.
+Define compatible HTTP/OpenAPI and MCP access to Portia capabilities, including authentication, resources, durable tasks, error semantics, and destructive safeguards.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ The MCP server SHALL be disabled without configured credentials and, when enable
 #### Scenario: Connect without valid credentials
 
 - **WHEN** an MCP client omits or supplies an invalid bearer token
-- **THEN** the server rejects the connection without exposing LearnSQL data or tools
+- **THEN** the server rejects the connection without exposing Portia data or tools
 
 ### Requirement: MCP resources and templates
 

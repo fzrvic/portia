@@ -82,7 +82,7 @@ impl DbtLakePromotionService {
             .object_store
             .get_object(&result.target_database_path)
             .await?;
-        let path = std::env::temp_dir().join(format!("learnsql-dbt-run-{run_id}.duckdb"));
+        let path = std::env::temp_dir().join(format!("portia-dbt-run-{run_id}.duckdb"));
         tokio::fs::write(&path, artifact)
             .await
             .map_err(|error| error.to_string())?;

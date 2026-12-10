@@ -1,5 +1,5 @@
 {
-  "name": "learnsql",
+  "name": "portia-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:workspace": "node --test tests/workspaceClient.test.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -18,7 +19,8 @@
     "react-dom": "^19.2.8",
     "sql-formatter": "^15.8.2",
     "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.3",
+    "monaco-editor": "0.56.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

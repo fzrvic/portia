@@ -1,6 +1,6 @@
-# LearnSQL
+# Portia — Mini Personal Data Warehouse
 
-An interactive SQL workbench for exploring sample databases. The React client provides a Monaco-based editor, schema browser, results view, dataset picker, and query history. Query execution is owned by the backend: the browser submits SQL to the selected remote environment and receives its results and telemetry.
+A mini personal data warehouse and interactive SQL workbench for exploring and transforming data. The React client provides a Monaco-based editor, schema browser, results view, dataset picker, and query history. Query execution is owned by the backend: the browser submits SQL to the selected remote environment and receives its results and telemetry.
 
 ## What is in this repository
 
@@ -12,7 +12,7 @@ An interactive SQL workbench for exploring sample databases. The React client pr
 | `docker-compose.yml` | Docker Compose, PostgreSQL 16, RustFS | Local PostgreSQL, RustFS S3 compatible storage, API and static-web containers. |
 
 
-The API seeds a development user, a default workspace, and DuckDB/SQLite data environments on its first connection to an empty PostgreSQL database.
+The API seeds a development user, a default workspace, and DuckDB data environments on its first connection to an empty PostgreSQL database.
 
 ## Prerequisites
 
@@ -51,7 +51,7 @@ Open <http://localhost:5173>. Vite proxies browser API and SSE requests under `/
 The default local PostgreSQL connection is:
 
 ```text
-postgres://learnsql:learnsql_password@localhost:5432/learnsql_db
+postgres://portia:portia_password@localhost:5432/portia_db
 ```
 
 Set `DATABASE_URL` before starting the API to use a different PostgreSQL instance. The API runs migrations automatically.
@@ -71,12 +71,14 @@ Set non-default ports or development credentials in `.env` before starting. The 
 
 ## Query architecture
 
-1. Select or create a workspace, then select a remote DuckDB or SQLite environment.
+1. Select or create a workspace, then select a remote DuckDB environment.
 2. Use the Data Repository page to place an immutable CSV, JSONL, Parquet, SQLite, or ZIP asset in **Raw**. Select discovered raw files to create DuckLake tables in **Lake**, then save selected lake tables as a reusable **Dataset**. Every committed dataset is reconciled into each environment database automatically.
 3. Run SQL with the editor (use <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The API persists a read-only query job, starts its Temporal workflow, and retains at most 1,000 result rows.
 4. The initiating browser polls the durable job and fetches its completed result. SSE broadcasts editor-job status changes to other clients viewing the workspace.
 
-The backend is the execution authority. Raw assets and DuckLake Parquet data are stored in S3-compatible object storage (RustFS in Compose); local repository paths are transient worker caches. DuckLake catalogs and environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Every environment owns one stable local `.duckdb` or `.sqlite` database, so dataset reconciliation and SQL execution continue to query local files. Temporal durably schedules Kaggle imports, Raw-to-Lake imports, dataset reconciliation, and query executions on the `learnsql-jobs` task queue. The API only validates requests and starts workflows; the worker performs the database and file operations. The browser only submits jobs and displays results. Do not add browser-side database execution or client-authored execution telemetry.
+SQLite query environments are no longer supported. Existing SQLite environment records, files, and query history are retained for deferred cleanup, but those environments are excluded from active listings, schema access, query submission, provisioning, and refresh. Historical SQLite query results remain readable; rerunning them or saving them as new Lake tables is unsupported. SQLite files remain supported as Raw imports and bundled templates.
+
+The backend is the execution authority. Raw assets and DuckLake Parquet data are stored in S3-compatible object storage (RustFS in Compose); local repository paths are transient worker caches. DuckLake catalogs and environment databases live under `apps/api/data/env_storage/` in host development and `/app/data/env_storage/` in the API container. Every environment owns one stable local `.duckdb` database, so dataset reconciliation and SQL execution continue to query local files. Temporal durably schedules Kaggle imports, Raw-to-Lake imports, dataset reconciliation, and query executions on the `portia-jobs` task queue. The API only validates requests and starts workflows; the worker performs the database and file operations. The browser only submits jobs and displays results. Do not add browser-side database execution or client-authored execution telemetry.
 
 ### DuckLake extensions
 
@@ -98,7 +100,7 @@ The README documents system behavior and how to run it, not a hand-maintained en
 
 ## Model Context Protocol
 
-The API includes a Streamable HTTP MCP server at `http://localhost:4000/mcp`. It is disabled unless `MCP_API_TOKEN` is set. MCP clients must send that value as an `Authorization: Bearer ...` header. The server exposes LearnSQL workspaces, environments, schemas, repository records, and execution history as JSON resources, plus tools for read-only SQL execution and repository management. Query execution uses durable MCP tasks when the client advertises task support. Other clients wait synchronously for up to 55 seconds and receive an execution resource URI if the durable query is still running.
+The API includes a Streamable HTTP MCP server at `http://localhost:4000/mcp`. It is disabled unless `MCP_API_TOKEN` is set. MCP clients must send that value as an `Authorization: Bearer ...` header. The server exposes Portia workspaces, environments, schemas, repository records, and execution history as JSON resources, plus tools for read-only SQL execution and repository management. Query execution uses durable MCP tasks when the client advertises task support. Other clients wait synchronously for up to 55 seconds and receive an execution resource URI if the durable query is still running.
 
 The MCP HTTP transport is stateless by default for compatibility with clients such as `mcp-remote`. Set `MCP_LEGACY_SESSION_MODE=true` only for legacy clients that preserve the `Mcp-Session-Id` response header and send it on every request after initialization.
 

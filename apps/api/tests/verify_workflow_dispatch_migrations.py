@@ -16,9 +16,9 @@ class WorkflowDispatchMigrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.database_url = os.environ.get(
             "DATABASE_URL",
-            "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db",
+            "postgres://portia:portia_password@localhost:5432/portia_db",
         )
-        self.schema = f"learnsql_dispatch_mig_{os.getpid()}"
+        self.schema = f"portia_dispatch_mig_{os.getpid()}"
         self.psql(f"CREATE SCHEMA {self.schema}")
 
     def tearDown(self) -> None:
@@ -28,12 +28,12 @@ class WorkflowDispatchMigrationTests(unittest.TestCase):
     def psql(self, sql: str, *, check: bool = True) -> str:
         if shutil.which("psql"):
             command = ["psql", "--quiet", "--set", "ON_ERROR_STOP=1", "--dbname", self.database_url]
-        elif os.environ.get("LEARNSQL_COMPOSE_PSQL") == "1" or shutil.which("docker"):
+        elif os.environ.get("PORTIA_COMPOSE_PSQL") == "1" or shutil.which("docker"):
             command = [
                 "docker", "compose", "exec", "-T", "postgres",
                 "psql", "--quiet", "--set", "ON_ERROR_STOP=1",
-                "-U", os.environ.get("POSTGRES_USER", "learnsql"),
-                "-d", os.environ.get("POSTGRES_DB", "learnsql_db"),
+                "-U", os.environ.get("POSTGRES_USER", "portia"),
+                "-d", os.environ.get("POSTGRES_DB", "portia_db"),
             ]
         else:
             self.fail("psql or docker compose is required")

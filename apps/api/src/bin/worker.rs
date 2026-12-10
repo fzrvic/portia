@@ -12,7 +12,7 @@ use temporalio_sdk_core::{CoreRuntime, RuntimeOptions, Url};
 use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use learnsql_api::workflows::{
+use portia_api::workflows::{
     activities::JobActivities, dataset_reconciliation::DatasetReconciliationWorkflow,
     dbt_materialization::DbtMaterializationWorkflow,
     google_drive_import::GoogleDriveImportWorkflow, kaggle_import::KaggleImportWorkflow,
@@ -26,13 +26,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "learnsql_worker=info".into()),
+                .unwrap_or_else(|_| "portia_worker=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db".to_string()
+        "postgres://portia:portia_password@localhost:5432/portia_db".to_string()
     });
     let temporal_address = env::var("TEMPORAL_ADDRESS")
         .or_else(|_| env::var("TEMPORAL_URL"))
@@ -43,26 +43,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(10)
         .connect(&database_url)
         .await?;
-    learnsql_api::storage::object_storage::ensure_bucket()
+    portia_api::storage::object_storage::ensure_bucket()
         .await
         .map_err(std::io::Error::other)?;
-    let dispatcher_client = learnsql_api::temporal::TemporalClient::connect(
+    let dispatcher_client = portia_api::temporal::TemporalClient::connect(
         &temporal_address,
         &temporal_namespace,
     )
     .await
     .map_err(std::io::Error::other)?;
-    let dispatcher = learnsql_api::datasets::materialization::dispatcher::LakeChangeDispatcher::new(
+    let dispatcher = portia_api::datasets::materialization::dispatcher::LakeChangeDispatcher::new(
         Arc::new(
-            learnsql_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
+            portia_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
         ),
         Arc::new(
-            learnsql_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+            portia_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
         ),
         Arc::new(dispatcher_client.clone()),
     )
     .with_workflow_outbox(Arc::new(
-        learnsql_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
+        portia_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
     ));
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -73,9 +73,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let outbox_dispatch_service = learnsql_api::temporal::DurableTaskDispatchService::new(
+    let outbox_dispatch_service = portia_api::temporal::DurableTaskDispatchService::new(
         Arc::new(
-            learnsql_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(
+            portia_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(
                 pool.clone(),
             ),
         ),
@@ -90,19 +90,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let retention_interval = learnsql_api::dbt::retention::configured_retention_interval()
+    let retention_interval = portia_api::dbt::retention::configured_retention_interval()
         .map_err(std::io::Error::other)?;
     info!(
         retention_interval_seconds = retention_interval.as_secs(),
         "dbt retention scheduler configured"
     );
-    let retention = learnsql_api::dbt::DbtRetentionService::new(
+    let retention = portia_api::dbt::DbtRetentionService::new(
         Arc::new(
-            learnsql_api::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
+            portia_api::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
         ),
-        Arc::new(learnsql_api::dbt::PostgresDbtProjectRepository::new(pool.clone())),
-        learnsql_api::dbt::storage::configured_store(),
-        Arc::new(learnsql_api::storage::S3ObjectStore::new()),
+        Arc::new(portia_api::dbt::PostgresDbtProjectRepository::new(pool.clone())),
+        portia_api::dbt::storage::configured_store(),
+        Arc::new(portia_api::storage::S3ObjectStore::new()),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(retention_interval);
@@ -121,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::io::Error::other(format!("invalid PROMETHEUS_METRICS_ADDRESS: {error}"))
         })?;
     let mut metric_tags = HashMap::new();
-    metric_tags.insert("service".to_string(), "learnsql-worker".to_string());
+    metric_tags.insert("service".to_string(), "portia-worker".to_string());
     let prometheus = start_prometheus_metric_exporter(
         PrometheusExporterOptions::builder()
             .socket_addr(metrics_address)
@@ -144,7 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let app = Router::new().route(
             "/metrics",
-            get(|| async { learnsql_api::observability::encode() }),
+            get(|| async { portia_api::observability::encode() }),
         );
         if let Err(error) = axum::serve(application_metrics_listener, app).await {
             error!(%error, "application Prometheus metrics server stopped");
@@ -162,79 +162,79 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let connection = Connection::connect(
         ConnectionOptions::new(Url::from_str(&temporal_address)?)
-            .identity("learnsql-worker".to_string())
+            .identity("portia-worker".to_string())
             .build(),
     )
     .await?;
     let client = Client::new(connection, ClientOptions::new(&temporal_namespace).build())?;
     let dataset_repo =
-        Arc::new(learnsql_api::datasets::PostgresDatasetRepository::new(pool.clone()));
+        Arc::new(portia_api::datasets::PostgresDatasetRepository::new(pool.clone()));
     let dataset_job_repo =
-        Arc::new(learnsql_api::datasets::PostgresDatasetJobRepository::new(pool.clone()));
+        Arc::new(portia_api::datasets::PostgresDatasetJobRepository::new(pool.clone()));
     let dbt_materialization_repo = Arc::new(
-        learnsql_api::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
+        portia_api::dbt::PostgresDbtMaterializationRepository::new(pool.clone()),
     );
     let dbt_project_repo =
-        Arc::new(learnsql_api::dbt::PostgresDbtProjectRepository::new(pool.clone()));
+        Arc::new(portia_api::dbt::PostgresDbtProjectRepository::new(pool.clone()));
     let environment_repo = Arc::new(
-        learnsql_api::environments::PostgresEnvironmentRepository::new(pool.clone()),
+        portia_api::environments::PostgresEnvironmentRepository::new(pool.clone()),
     );
     let google_drive_job_repo = Arc::new(
-        learnsql_api::raw_assets::PostgresGoogleDriveJobRepository::new(pool.clone()),
+        portia_api::raw_assets::PostgresGoogleDriveJobRepository::new(pool.clone()),
     );
-    let lake_repo = Arc::new(learnsql_api::lake::PostgresLakeRepository::new(
+    let lake_repo = Arc::new(portia_api::lake::PostgresLakeRepository::new(
         pool.clone(),
     ));
-    let lake_job_repo = Arc::new(learnsql_api::lake::PostgresLakeJobRepository::new(
+    let lake_job_repo = Arc::new(portia_api::lake::PostgresLakeJobRepository::new(
         pool.clone(),
     ));
     let lake_change_outbox_repo = Arc::new(
-        learnsql_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
+        portia_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
     let query_execution_repo = Arc::new(
-        learnsql_api::query_execution::PostgresQueryExecutionRepository::new(pool.clone()),
+        portia_api::query_execution::PostgresQueryExecutionRepository::new(pool.clone()),
     );
     let raw_repo =
-        Arc::new(learnsql_api::raw_assets::PostgresRawRepository::new(pool.clone()));
+        Arc::new(portia_api::raw_assets::PostgresRawRepository::new(pool.clone()));
     let raw_job_repo =
-        Arc::new(learnsql_api::raw_assets::PostgresRawJobRepository::new(pool.clone()));
+        Arc::new(portia_api::raw_assets::PostgresRawJobRepository::new(pool.clone()));
     let workspace_lake_refresh_repo = Arc::new(
-        learnsql_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+        portia_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
     );
     let lake_catalog_manager =
-        Arc::new(learnsql_api::lake::DuckDbLakeCatalogEngine::new());
+        Arc::new(portia_api::lake::DuckDbLakeCatalogEngine::new());
     let lake_environment_reconciler =
-        Arc::new(learnsql_api::sql_engine::DuckDbEnvironmentDatabaseReconciler);
-    let object_store = Arc::new(learnsql_api::storage::S3ObjectStore::new());
-    let raw_storage = Arc::new(learnsql_api::raw_assets::LocalAndObjectRawStorage::new());
+        Arc::new(portia_api::sql_engine::DuckDbEnvironmentDatabaseReconciler);
+    let object_store = Arc::new(portia_api::storage::S3ObjectStore::new());
+    let raw_storage = Arc::new(portia_api::raw_assets::LocalAndObjectRawStorage::new());
     let workspace_lock_manager = Arc::new(
-        learnsql_api::datasets::materialization::pg_locking::PostgresWorkspaceLockManager::new(
+        portia_api::datasets::materialization::pg_locking::PostgresWorkspaceLockManager::new(
             pool.clone(),
         ),
     );
     let google_drive_importer = Arc::new(
-        learnsql_api::raw_assets::google_drive::service::GoogleDriveDownloadProvider::new(
+        portia_api::raw_assets::google_drive::service::GoogleDriveDownloadProvider::new(
         )
         .map_err(std::io::Error::other)?,
     );
     let kaggle_importer = Arc::new(
-        learnsql_api::raw_assets::kaggle::service::KaggleDownloadProvider::new()
+        portia_api::raw_assets::kaggle::service::KaggleDownloadProvider::new()
             .map_err(std::io::Error::other)?,
     );
-    let query_engine_executor = Arc::new(learnsql_api::sql_engine::DuckDbSqlEngine::new());
+    let query_engine_executor = Arc::new(portia_api::sql_engine::DuckDbSqlEngine::new());
     let telemetry_recorder =
-        Arc::new(learnsql_api::observability::PrometheusTelemetryRecorder::new());
+        Arc::new(portia_api::observability::PrometheusTelemetryRecorder::new());
 
-    let workload_limiter: Arc<dyn learnsql_api::workload::WorkloadLimiter> =
-        Arc::new(learnsql_api::workload::TokioWorkloadLimiter::with_current_limits());
+    let workload_limiter: Arc<dyn portia_api::workload::WorkloadLimiter> =
+        Arc::new(portia_api::workload::TokioWorkloadLimiter::with_current_limits());
     let repository_workload = || {
-        learnsql_api::workload::LimitedWorkloadService::new(
+        portia_api::workload::LimitedWorkloadService::new(
             workload_limiter.clone(),
-            learnsql_api::workload::WorkloadClass::Repository,
+            portia_api::workload::WorkloadClass::Repository,
         )
     };
     let workspace_lake_refresh_service =
-        learnsql_api::datasets::DatasetMaterializationService::new(
+        portia_api::datasets::DatasetMaterializationService::new(
             workspace_lake_refresh_repo,
             dataset_repo.clone(),
             lake_repo.clone(),
@@ -244,7 +244,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             workspace_lock_manager,
             telemetry_recorder.clone(),
         );
-    let dbt_lake_promotion_service = learnsql_api::dbt::DbtLakePromotionService::new(
+    let dbt_lake_promotion_service = portia_api::dbt::DbtLakePromotionService::new(
         dbt_materialization_repo.clone(),
         dbt_project_repo.clone(),
         lake_repo.clone(),
@@ -253,13 +253,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         telemetry_recorder,
         Some(lake_change_outbox_repo.clone()),
     );
-    let dbt_materialization_service = learnsql_api::dbt::DbtMaterializationService::new(
+    let dbt_materialization_service = portia_api::dbt::DbtMaterializationService::new(
         dbt_materialization_repo,
         dbt_project_repo,
         Arc::new(dbt_lake_promotion_service),
     );
     let lake_ingestion_service =
-        learnsql_api::lake::ingestion::LakeIngestionService::with_outbox(
+        portia_api::lake::ingestion::LakeIngestionService::with_outbox(
             lake_job_repo,
             raw_repo.clone(),
             raw_storage.clone(),
@@ -269,7 +269,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lake_change_outbox_repo.clone(),
         );
     let dataset_reconciliation_service =
-        learnsql_api::datasets::DatasetReconciliationService::with_outbox(
+        portia_api::datasets::DatasetReconciliationService::with_outbox(
             dataset_job_repo,
             dataset_repo,
             lake_repo,
@@ -277,34 +277,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lake_change_outbox_repo.clone(),
         );
     let query_execution_runner_service =
-        learnsql_api::query_execution::QueryExecutionRunnerService::new(
+        portia_api::query_execution::QueryExecutionRunnerService::new(
             query_execution_repo,
             query_engine_executor,
-            learnsql_api::workload::LimitedWorkloadService::new(
+            portia_api::workload::LimitedWorkloadService::new(
                 workload_limiter.clone(),
-                learnsql_api::workload::WorkloadClass::Query,
+                portia_api::workload::WorkloadClass::Query,
             ),
         );
     let kaggle_raw_import_service =
-        learnsql_api::raw_assets::kaggle::runner::KaggleRawImportService::new(
+        portia_api::raw_assets::kaggle::runner::KaggleRawImportService::new(
             raw_job_repo,
             raw_repo.clone(),
             raw_storage.clone(),
             kaggle_importer,
-            learnsql_api::workload::LimitedWorkloadService::new(
+            portia_api::workload::LimitedWorkloadService::new(
                 workload_limiter.clone(),
-                learnsql_api::workload::WorkloadClass::ExternalRawImport,
+                portia_api::workload::WorkloadClass::ExternalRawImport,
             ),
         );
     let google_drive_raw_import_service =
-        learnsql_api::raw_assets::google_drive::runner::GoogleDriveRawImportService::new(
+        portia_api::raw_assets::google_drive::runner::GoogleDriveRawImportService::new(
             google_drive_job_repo,
             raw_repo,
             raw_storage,
             google_drive_importer,
-            learnsql_api::workload::LimitedWorkloadService::new(
+            portia_api::workload::LimitedWorkloadService::new(
                 workload_limiter,
-                learnsql_api::workload::WorkloadClass::ExternalRawImport,
+                portia_api::workload::WorkloadClass::ExternalRawImport,
             ),
         );
 

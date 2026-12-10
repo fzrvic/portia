@@ -43,7 +43,7 @@ impl GoogleDriveClient {
             return None;
         }
         let http = Client::builder()
-            .user_agent("learnsql-data-repository/1.0")
+            .user_agent("portia-data-repository/1.0")
             .connect_timeout(std::time::Duration::from_secs(15))
             .timeout(std::time::Duration::from_secs(60))
             .build()

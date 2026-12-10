@@ -39,7 +39,9 @@ def render_lake_sources(table_names) -> str:
     tables = sorted({name for name in table_names if name})
     # The logical dbt source name intentionally differs from the physical
     # schema. `_stage_lake_inputs` creates the per-run input tables in `main`.
-    lines = ["version: 2", "sources:", "  - name: learnsql_lake", "    schema: main", "    tables:"]
+    lines = ["version: 2", "sources:", "  - name: portia_lake", "    schema: main", "    tables:"]
+    if not tables:
+        lines[-1] = "    tables: []"
     lines.extend(f"      - name: {json.dumps(name)}" for name in tables)
     return "\n".join(lines) + "\n"
 
@@ -72,8 +74,11 @@ def validate_test_definitions(definitions) -> list[dict]:
 
 def render_model_tests(model_name: str, definitions) -> str:
     """Render controlled generic dbt tests into a platform-owned schema file."""
+    definitions = validate_test_definitions(definitions)
     lines = ["version: 2", "models:", f"  - name: {json.dumps(validate_model_name(model_name))}", "    columns:"]
-    for definition in validate_test_definitions(definitions):
+    if not definitions:
+        lines[-1] = "    columns: []"
+    for definition in definitions:
         lines.extend([f"      - name: {json.dumps(definition['column'])}", "        tests:"])
         if definition["type"] == "accepted_values":
             lines.append("          - accepted_values:")

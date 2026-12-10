@@ -137,12 +137,12 @@ impl WorkspaceService {
         if self.workspace_repo.default_user().await?.is_none() {
             let user = self
                 .workspace_repo
-                .create_user("developer@learnsql.io", "Dev User")
+                .create_user("developer@portia.io", "Dev User")
                 .await?;
             let workspace = self
                 .create_workspace(
                     "Default Workspace",
-                    Some("Main interactive SQL workbench workspace"),
+                    Some("Main Portia personal data warehouse workspace"),
                 )
                 .await?;
             println!(
@@ -345,7 +345,7 @@ mod tests {
     async fn workspace_service_creates_and_fetches_details() {
         let user = User {
             id: Uuid::new_v4(),
-            email: "dev@learnsql.com".to_string(),
+            email: "dev@portia.com".to_string(),
             name: "Dev User".to_string(),
             created_at: chrono::Utc::now(),
         };
@@ -387,7 +387,7 @@ mod tests {
         let default_user = repo.default_user().await.unwrap();
         assert!(default_user.is_some());
         let user = default_user.unwrap();
-        assert_eq!(user.email, "developer@learnsql.io");
+        assert_eq!(user.email, "developer@portia.io");
 
         let workspaces = repo.list().await.unwrap();
         assert_eq!(workspaces.len(), 1);
@@ -414,7 +414,7 @@ mod tests {
     async fn workspace_service_deletes_and_cleans_storage() {
         let user = User {
             id: Uuid::new_v4(),
-            email: "dev@learnsql.com".to_string(),
+            email: "dev@portia.com".to_string(),
             name: "Dev User".to_string(),
             created_at: chrono::Utc::now(),
         };

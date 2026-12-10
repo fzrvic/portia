@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  Product: LearnSQL is an interactive SQL workbench for importing data,
+  Product: Portia is a mini personal data warehouse and interactive SQL workbench for importing data,
   organizing governed Lake tables into datasets, reconciling them into local
   query environments, running read-only SQL, and materializing controlled dbt
   models.
@@ -17,36 +17,63 @@ context: |
     focused Python modules here rather than shell scripts.
   - docs/openapi.yaml: versioned HTTP contract for public API behavior.
 
-  Architecture and domain model:
-  - Use Domain-Driven Design without ceremonial abstractions. Organize changes
-    around the workspace, Raw ingestion, Lake catalog, dataset reconciliation,
-    data environment, query execution, dbt transformation, and workflow
-    capabilities.
-  - Domain modules own provider-neutral invariants and value objects and must not
-    depend on Axum, SQLx, PostgreSQL, DuckDB, SQLite, Tokio, Temporal, RMCP,
-    filesystem, or object-storage types.
-  - Application services coordinate focused use cases and compensation through
-    explicit ports. Keep dependencies injectable so unit tests can use fakes.
-  - Infrastructure adapters own PostgreSQL persistence, DuckDB/SQLite mechanics,
-    S3-compatible storage, external imports, Temporal integration, and physical
-    files. Translate persistence and transport representations at boundaries.
-  - HTTP routes, MCP handlers, and Temporal activities are adapters. They should
-    validate/map protocol concerns and delegate business orchestration to the
-    application layer.
+  Code organization and design:
+  - apps/api is a single portia-api crate organized into vertical feature modules
+    and reusable cross-cutting utility modules directly under src/.
+    Follow AGENTS.md and docs/code_organization_and_design.md, including their
+    delivery adapter and background-work ownership guidance. Do not
+    recreate the retired src/domain/, src/application/, or src/infrastructure/
+    directory layers.
+  - Feature modules are workspaces, environments, raw_assets, lake,
+    datasets, query_execution, and dbt. Each owns models, repository contracts and
+    adapters, services, and focused business capability files. mod.rs defines the
+    public API; use public feature exports for cross-module collaboration.
+  - model.rs or model/ owns entities, value objects, validation, and invariants.
+    Models must not depend on Axum, RMCP, SQL queries, PgPool, or the Temporal SDK.
+  - service.rs coordinates use cases and compensation through explicit, injectable
+    collaborators, including repository traits. Services must not depend on Axum,
+    RMCP, SQL queries, or PgPool. Use focused Rust structs and traits, composition,
+    or pure functions where they provide useful unit-test seams; avoid unnecessary
+    abstractions and oversized files.
+  - Keep repository.rs or repository/ feature-owned. Larger repositories separate
+    contracts from concrete adapters; lake, raw_assets, datasets, and
+    query_execution require repository/ with private contract and adapter modules
+    and stable public re-exports. Contracts must not import SQLx or concrete
+    infrastructure adapters; return persistence-agnostic values and errors.
+  - Repositories contain record persistence contracts, database adapters, row
+    mappings, and persistence errors only. Direct SQL belongs in persistence
+    adapters. Workflow launchers, execution, importers, catalog management,
+    artifact storage, cleanup, and provisioning belong in named feature-level
+    capability files rather than repository files or directories.
+  - HTTP adapters live in src/routes/<feature>.rs and MCP handlers in
+    src/mcp/tools/. Features must not contain routes.rs or mcp.rs or depend on
+    routes, MCP, Axum, or RMCP. Delivery handlers map protocol concerns and delegate
+    to feature services without SQL queries or PgPool dependencies.
+  - src/workflows/ hosts Temporal workflow definitions and activities. Activities
+    delegate to feature services and TaskContext rather than owning persistence,
+    business orchestration, or dependency construction. lib.rs, main.rs, and
+    bin/worker.rs compose services and concrete collaborators.
+  - Reusable root modules own error, job_status, observability, schema, workload, storage,
+    sql_engine, and temporal utilities. Keep feature-specific behavior with its
+    owning feature instead of creating generic shared business services.
   - The browser submits jobs and presents backend state. It must not execute the
     database locally or author execution telemetry.
 
   Data and workflow ownership:
+  - Background work is feature-owned. raw_assets owns provider imports; lake owns
+    ingestion and change outbox persistence; datasets/materialization owns dataset propagation
+    into query environments and applied revision state; query_execution owns query jobs and notifications. Shared JobStatus
+    lives in src/job_status.rs; src/jobs/ is retired.
   - PostgreSQL is the control plane for identities, ownership, metadata, states,
     revisions, lineage, outbox events, and stable locations.
   - Raw and DuckLake Parquet payloads use S3-compatible storage. DuckLake catalogs
-    and each environment's stable DuckDB or SQLite database are backend-owned
+    and each environment's stable DuckDB database are backend-owned
     files; local import files are transient worker caches.
-  - Dataset changes reconcile into every environment. DuckDB uses dataset schemas;
-    SQLite exposes flattened dataset__table relation names. Reconciliation uses
+  - Dataset changes reconcile into every active DuckDB environment using dataset
+    schemas. Reconciliation uses
     staged files, atomic swaps, revision acknowledgement, and rollback.
-  - Durable general work runs on the learnsql-jobs Temporal queue. External dbt
-    execution runs on learnsql-dbt-runner. Workflow IDs and existing workflow and
+  - Durable general work runs on the portia-jobs Temporal queue. External dbt
+    execution runs on portia-dbt-runner. Workflow IDs and existing workflow and
     activity identifiers are compatibility contracts.
   - Multi-store operations require explicit compensation. Do not report success
     after partial catalog, metadata, object-storage, environment-swap, or dbt Lake
@@ -59,11 +86,17 @@ context: |
     migration or breaking contract.
   - HTTP and MCP interfaces that expose the same use case must share application
     behavior while retaining protocol-specific authentication and error semantics.
+    Assess MCP tools, resources, resource templates, input/output schemas,
+    capabilities, transport, documentation, and tests for every API change;
+    document intentional differences or explain why no MCP change is required.
   - MCP is disabled unless MCP_API_TOKEN is configured. Preserve bearer, allowed
     host/origin, Streamable HTTP session, durable task, 55-second synchronous query
     fallback, and exact-name destructive confirmation behavior.
   - Query execution is backend-authoritative and read-only. Preview results contain
     at most 1,000 rows and expose truncation.
+  - DuckDB is the only query environment provider. SQLite imports and templates
+    remain supported. Legacy SQLite environment records, files, and query history
+    are retained for deferred cleanup, but excluded from active environment access.
   - Supported Raw formats are CSV, JSON Lines, Parquet, SQLite, and safe ZIP
     archives. Never expose provider credentials or secrets to the browser or Git.
 
@@ -80,34 +113,35 @@ context: |
 
 rules:
   proposal:
-    - Identify the affected business capabilities and bounded contexts, not only source directories.
+    - Identify the affected business capabilities, owning feature modules, and cross-module dependencies, not only source directories.
     - State whether HTTP, OpenAPI, MCP, Temporal identifiers, persistence, storage layout, migrations, and the browser UI are affected; explicitly say when no change is required.
     - Separate current behavior, proposed behavior, compatibility constraints, and non-goals so implementation details do not become accidental product requirements.
     - Call out destructive operations, external side effects, data migrations, rollout requirements, and rollback expectations.
   specs:
     - Keep each specification focused on one stable business capability and use the project's Raw, Lake, Dataset, Environment, Query Execution, and dbt terminology consistently.
     - Express observable requirements with SHALL or MUST and include scenarios for the primary success path and material validation, failure, cancellation, concurrency, or compensation paths.
-    - Keep domain requirements provider-neutral unless DuckDB or SQLite behavior is itself an established compatibility contract.
+    - Keep business requirements provider-neutral unless DuckDB behavior is itself an established compatibility contract.
     - Preserve HTTP and MCP parity for shared use cases while specifying protocol-specific authentication, transport, task, response, and error behavior separately.
     - Do not specify desired refactors as existing behavior; record implementation structure and rationale in design.md.
   design:
     - Describe responsibilities, module boundaries, dependency direction, shared abstractions, and proposed file placement when structure materially changes.
-    - Keep domain rules independent of frameworks and adapters; place orchestration in focused application services behind explicit, testable ports.
+    - Place invariants in feature models and use-case orchestration in focused services with explicit, injectable collaborators; keep models and services independent of delivery and direct SQL.
+    - Follow the feature-owned repository layout and record-persistence boundary; place non-persistence capabilities in focused feature files, HTTP adapters in src/routes/, and MCP handlers in src/mcp/tools/.
     - Document control-plane and data-plane changes, transaction boundaries, idempotency, compensation, cancellation, retry, concurrency, and rollback behavior.
     - Explain HTTP, MCP, Temporal, database migration, serialized response, storage, security, observability, and deployment consequences where relevant.
     - Prefer cohesive Rust structs and traits plus dependency injection when they improve unit testability; avoid unnecessary abstractions and oversized modules.
   tasks:
     - Break work into dependency-ordered, independently verifiable tasks and name the exact test, command, artifact, or observable result for each task.
-    - Include domain and application unit tests for invariants, success paths, edge cases, failure compensation, cancellation, and concurrency when applicable.
+    - Include model and service unit tests for invariants, success paths, edge cases, failure compensation, cancellation, and concurrency when applicable; identify test placement and fake or mock collaborators. Implement relevant tests with the code unless explicitly excluded or technically inapplicable, in which case explain why and use the closest suitable verification.
     - Put API tests and integration verifiers in Python under apps/api/tests/ and keep reusable transport and polling behavior in focused helper modules.
-    - Include HTTP/OpenAPI and MCP contract work together whenever a shared use case changes, or explicitly verify that one protocol is unaffected.
+    - Include HTTP/OpenAPI and MCP contract work together whenever a shared use case changes; assess MCP tools, resources, resource templates, schemas, capabilities, transport, documentation, and tests, or explicitly verify that no MCP change is required.
     - Include migration, architecture-boundary, web build/lint, Rust test, and environment-dependent integration checks in proportion to the change's risk.
 
 operations:
   apply:
     guidance:
       - Preserve unrelated worktree changes and keep runtime changes within the approved OpenSpec scope.
-      - "Implement inward-out: domain invariants first, application ports and use cases second, infrastructure adapters third, then HTTP, MCP, Temporal, and browser composition."
+      - "Implement within owning feature modules: model invariants and collaborator contracts first, services and focused capabilities next, concrete adapters next, then HTTP, MCP, Temporal, and browser composition. Keep reusable infrastructure in focused root modules under src/ and preserve repository-only persistence boundaries."
       - Add or update tests with each behavior change; do not defer all verification to the end.
       - Preserve external contracts unless the approved change explicitly includes their migration and compatibility plan.
       - Report commands that were run, their outcomes, and any integration checks skipped because prerequisites were unavailable.

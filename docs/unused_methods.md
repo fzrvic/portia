@@ -1,6 +1,6 @@
 # Unused Methods and Dead Code Documentation
 
-This document lists the functions, methods, and structures identified as unused (dead code) across both the `learnsql-api` and `learnsql-worker` binaries in the backend codebase (`apps/api`).
+This document lists the functions, methods, and structures identified as unused (dead code) across both the `portia-api` and `portia-worker` binaries in the backend codebase (`apps/api`).
 
 ---
 

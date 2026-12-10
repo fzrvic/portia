@@ -1,7 +1,7 @@
 # workspace-management Specification
 
 ## Purpose
-Define how LearnSQL owns, validates, discovers, and removes user workspaces while keeping all workspace-scoped data and execution resources isolated.
+Define how Portia owns, validates, discovers, and removes user workspaces while keeping all workspace-scoped data and execution resources isolated.
 
 ## Requirements
 

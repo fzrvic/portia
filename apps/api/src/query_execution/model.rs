@@ -244,11 +244,15 @@ impl QueryExecution {
     }
 
     pub fn is_terminal(&self) -> bool {
-        self.execution_status().map(|s| s.is_terminal()).unwrap_or(false)
+        self.execution_status()
+            .map(|s| s.is_terminal())
+            .unwrap_or(false)
     }
 
     pub fn is_active(&self) -> bool {
-        self.execution_status().map(|s| s.is_active()).unwrap_or(false)
+        self.execution_status()
+            .map(|s| s.is_active())
+            .unwrap_or(false)
     }
 
     pub fn can_cancel(&self) -> bool {
@@ -273,36 +277,7 @@ impl QueryExecution {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QueryOutput {
-    pub columns: Vec<String>,
-    pub rows: Vec<serde_json::Value>,
-    pub execution_time_ms: f64,
-    pub row_count: usize,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct QueryEngineError {
-    pub message: String,
-    pub execution_time_ms: f64,
-}
-
-impl QueryEngineError {
-    pub fn new(message: impl Into<String>, execution_time_ms: f64) -> Self {
-        Self {
-            message: message.into(),
-            execution_time_ms,
-        }
-    }
-}
-
-impl std::fmt::Display for QueryEngineError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
+pub use portia_engine::query_execution::model::{QueryEngineError, QueryOutput};
 
 #[cfg(test)]
 mod tests {
@@ -411,7 +386,10 @@ mod tests {
         assert!(execution.is_active());
         assert!(!execution.is_terminal());
         assert!(execution.can_cancel());
-        assert_eq!(execution.execution_status().unwrap(), ExecutionStatus::Queued);
+        assert_eq!(
+            execution.execution_status().unwrap(),
+            ExecutionStatus::Queued
+        );
         assert_eq!(execution.query_purpose().unwrap(), QueryPurpose::Editor);
     }
 

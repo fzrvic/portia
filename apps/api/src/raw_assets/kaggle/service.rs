@@ -183,7 +183,7 @@ mod tests {
             Arc::new(crate::raw_assets::PostgresRawJobRepository::new(
                 PgPoolOptions::new()
                     .connect_lazy(
-                        "postgres://learnsql:learnsql_password@localhost:5432/learnsql_db",
+                        "postgres://portia:portia_password@localhost:5432/portia_db",
                     )
                     .unwrap(),
             )),
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn detects_zip_downloads_by_contents() {
         let directory =
-            std::env::temp_dir().join(format!("learnsql-kaggle-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("portia-kaggle-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let archive_path = directory.join("database.sqlite");
         let sqlite_path = directory.join("database.zip");

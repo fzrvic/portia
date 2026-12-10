@@ -1,6 +1,6 @@
 # Prometheus observability metrics
 
-LearnSQL exposes Prometheus metrics through an opt-in local Compose profile.
+Portia exposes Prometheus metrics through an opt-in local Compose profile.
 The endpoints are internal Compose targets; only Prometheus has a host port by
 default.
 
@@ -29,19 +29,19 @@ healthy. Scrape configuration lives in
 worker application listener (default `0.0.0.0:9091`).
 `PROMETHEUS_METRICS_PORT` configures the dbt runner listener (default `9100`).
 
-## LearnSQL metric contract
+## Portia metric contract
 
 | Metric | Type | Labels | Producer |
 | --- | --- | --- | --- |
-| `learnsql_http_server_requests_total` | counter | `route`, `method`, `status_class` | API |
-| `learnsql_http_server_duration_seconds` | histogram | `route`, `method`, `status_class` | API |
-| `learnsql_lake_promotion_total` | counter | `outcome` | Rust worker |
-| `learnsql_workspace_refresh_total` | counter | `scope`, `outcome` | Rust worker |
-| `learnsql_workspace_refresh_duration_seconds` | histogram | `scope`, `outcome` | Rust worker |
-| `learnsql_retention_purge_total` | counter | `kind`, `outcome` | Rust worker |
-| `learnsql_dbt_materialization_total` | counter | `outcome` | Python dbt runner |
-| `learnsql_dbt_execution_duration_seconds` | histogram | `outcome` | Python dbt runner |
-| `learnsql_dbt_runner_active_slots` | gauge | none | Python dbt runner |
+| `portia_http_server_requests_total` | counter | `route`, `method`, `status_class` | API |
+| `portia_http_server_duration_seconds` | histogram | `route`, `method`, `status_class` | API |
+| `portia_lake_promotion_total` | counter | `outcome` | Rust worker |
+| `portia_workspace_refresh_total` | counter | `scope`, `outcome` | Rust worker |
+| `portia_workspace_refresh_duration_seconds` | histogram | `scope`, `outcome` | Rust worker |
+| `portia_retention_purge_total` | counter | `kind`, `outcome` | Rust worker |
+| `portia_dbt_materialization_total` | counter | `outcome` | Python dbt runner |
+| `portia_dbt_execution_duration_seconds` | histogram | `outcome` | Python dbt runner |
+| `portia_dbt_runner_active_slots` | gauge | none | Python dbt runner |
 
 Allowed values are finite: refresh `scope` is `full` or `targeted`; outcomes
 currently include `completed`, `failed`, and (for dbt execution) `cancelled`.
@@ -70,7 +70,7 @@ The following metric families were verified from that exact image:
 | Need | Series | Interpretation |
 | --- | --- | --- |
 | Task-queue manager loaded | `loaded_task_queue_count`, `loaded_physical_task_queue_count`, `loaded_task_queue_partition_count` | Matching-service queue-manager state; not queued work count |
-| Task queue observed by Matching | `task_queue_started` | Counter labelled by `namespace`, `taskqueue`, and `task_type`; the dbt queue is emitted as `learnsql_dbt_runner` (underscores) |
+| Task queue observed by Matching | `task_queue_started` | Counter labelled by `namespace`, `taskqueue`, and `task_type`; the dbt queue is emitted as `portia_dbt_runner` (underscores) |
 | Poller count | `temporal_num_pollers` | Gauge labelled by `task_queue` and `poller_type`, where available |
 | Poller lifecycle | `temporal_poller_start` | Poller-start counter |
 | Service request health | `service_latency`, `service_latency_userlatency`, `temporal_request_latency` | Server RPC latency; do not interpret as task schedule-to-start latency |

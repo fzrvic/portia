@@ -1,9 +1,10 @@
 [package]
-name = "learnsql-api"
+name = "portia-api"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+portia-engine = { path = "../../crates/engine" }
 axum = { version = "0.7", features = ["macros", "multipart"] }
 async-trait = "0.1"
 tokio = { version = "1.38", features = ["full"] }
@@ -43,13 +44,13 @@ mockall = "0.14"
 opt-level = 0
 
 [lib]
-name = "learnsql_api"
+name = "portia_api"
 path = "src/lib.rs"
 
 [[bin]]
-name = "learnsql-api"
+name = "portia-api"
 path = "src/main.rs"
 
 [[bin]]
-name = "learnsql-worker"
+name = "portia-worker"
 path = "src/bin/worker.rs"

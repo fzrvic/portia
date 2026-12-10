@@ -29,7 +29,7 @@ impl TemporalClient {
         let target = Url::from_str(address).map_err(|error| error.to_string())?;
         let connection = Connection::connect(
             ConnectionOptions::new(target)
-                .identity("learnsql-api".to_string())
+                .identity("portia-api".to_string())
                 .build(),
         )
         .await

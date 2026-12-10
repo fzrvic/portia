@@ -1,0 +1,5 @@
+# Native Python 3.12 is frozen by PyInstaller; installed Python is never needed at runtime.
+duckdb==1.5.5
+dbt-core==1.10.15
+dbt-duckdb==1.10.1
+pyinstaller==6.22.0

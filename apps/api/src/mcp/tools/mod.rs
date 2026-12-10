@@ -82,7 +82,7 @@ mod tests {
 
 #[tool_router]
 impl McpServer {
-    #[tool(description = "Create a LearnSQL workspace for the default user")]
+    #[tool(description = "Create a Portia workspace for the default user")]
     async fn create_workspace(
         &self,
         Parameters(p): Parameters<CreateWorkspaceInput>,

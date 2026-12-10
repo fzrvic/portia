@@ -1766,44 +1766,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "learnsql-api"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "dotenvy",
- "duckdb",
- "futures",
- "futures-util",
- "mockall",
- "prometheus",
- "prost-wkt-types",
- "reqwest",
- "rmcp",
- "rusqlite",
- "rust-s3",
- "schemars",
- "serde",
- "serde_json",
- "sqlx",
- "subtle",
- "temporalio-client",
- "temporalio-common",
- "temporalio-macros",
- "temporalio-sdk",
- "temporalio-sdk-core",
- "temporalio-workflow",
- "tokio",
- "tower",
- "tower-http 0.5.2",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "zip",
-]
-
-[[package]]
 name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2410,6 +2372,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a106d1259c23fac8e543272398ae0e3c0b8d33c88ed73d0cc71b0f1d902618"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "portia-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "dotenvy",
+ "duckdb",
+ "futures",
+ "futures-util",
+ "mockall",
+ "portia-engine",
+ "prometheus",
+ "prost-wkt-types",
+ "reqwest",
+ "rmcp",
+ "rusqlite",
+ "rust-s3",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "subtle",
+ "temporalio-client",
+ "temporalio-common",
+ "temporalio-macros",
+ "temporalio-sdk",
+ "temporalio-sdk-core",
+ "temporalio-workflow",
+ "tokio",
+ "tower",
+ "tower-http 0.5.2",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "portia-engine"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "duckdb",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
 ]
 
 [[package]]

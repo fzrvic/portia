@@ -32,7 +32,7 @@ services:
       KAGGLE_API_TOKEN: ${KAGGLE_API_TOKEN:-}
       KAGGLE_IMPORT_MAX_BYTES: ${KAGGLE_IMPORT_MAX_BYTES:-1073741824}
       S3_ENDPOINT: http://rustfs:9000
-      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_BUCKET: ${S3_BUCKET:-portia-repository}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
@@ -97,8 +97,8 @@ services:
       - DB_PORT=5432
       - POSTGRES_SEEDS=postgres
       - POSTGRES_HOST=postgres
-      - POSTGRES_USER=${POSTGRES_USER:-learnsql}
-      - POSTGRES_PWD=${POSTGRES_PASSWORD:-learnsql_password}
+      - POSTGRES_USER=${POSTGRES_USER:-portia}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD:-portia_password}
       # Pinned Temporal 1.24.2 auto-setup enables its Prometheus listener from
       # this environment variable; it stays on the internal Compose network.
       - PROMETHEUS_ENDPOINT=0.0.0.0:8000
@@ -135,7 +135,7 @@ services:
       dockerfile: apps/api/Dockerfile
       args:
         CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-1}
-    command: /app/learnsql-worker
+    command: /app/portia-worker
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
@@ -144,7 +144,7 @@ services:
       KAGGLE_API_TOKEN: ${KAGGLE_API_TOKEN:-}
       KAGGLE_IMPORT_MAX_BYTES: ${KAGGLE_IMPORT_MAX_BYTES:-1073741824}
       S3_ENDPOINT: http://rustfs:9000
-      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_BUCKET: ${S3_BUCKET:-portia-repository}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
@@ -172,7 +172,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       S3_ENDPOINT: http://rustfs:9000
-      S3_BUCKET: ${S3_BUCKET:-learnsql-repository}
+      S3_BUCKET: ${S3_BUCKET:-portia-repository}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}

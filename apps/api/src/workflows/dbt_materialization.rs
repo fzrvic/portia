@@ -51,7 +51,7 @@ pub struct PythonDbtRunnerActivities;
 
 #[activity_definitions]
 impl PythonDbtRunnerActivities {
-    #[activity(name = "learnsql.dbt.execute")]
+    #[activity(name = "portia.dbt.execute")]
     fn execute(_request: DbtRunRequest) -> Result<DbtRunResult, ActivityError> {
         unimplemented!()
     }
