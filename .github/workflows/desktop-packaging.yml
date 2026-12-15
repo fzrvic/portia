@@ -1,6 +1,9 @@
 name: Desktop packaging proof
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/macos-desktop-artifacts]
+    paths: ['.github/workflows/desktop-packaging.yml']
 permissions:
   contents: read
 jobs:
@@ -49,7 +52,9 @@ jobs:
       - run: npm --prefix apps/web run test:workspace
       - name: Build macOS app and disk image
         if: runner.os == 'macOS'
-        run: npm --prefix apps/desktop run build -- --bundles app,dmg
+        env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
+        run: npm --prefix apps/desktop run build -- --bundles app,dmg --verbose
       - name: Build Windows installer
         if: runner.os == 'Windows'
         run: npm --prefix apps/desktop run build

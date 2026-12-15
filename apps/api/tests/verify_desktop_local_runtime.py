@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import subprocess
 import tempfile
 import time
@@ -20,7 +21,7 @@ class LocalRuntimeTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.fixture = self.root / "source.sqlite"
-        with sqlite3.connect(self.fixture) as db:
+        with closing(sqlite3.connect(self.fixture)) as db, db:
             db.executescript("CREATE TABLE sales(id INTEGER, amount REAL); INSERT INTO sales VALUES (1,12.5),(2,7.5),(3,NULL);")
 
     def engine(self):
@@ -79,7 +80,7 @@ class LocalRuntimeTests(unittest.TestCase):
             self.assertEqual(engine.wait_task(workspace, queued["id"])["result"]["rows"], [{"value": 7}])
 
     def test_interrupted_import_is_not_retried_and_its_transaction_rolls_back(self):
-        with sqlite3.connect(self.fixture) as db:
+        with closing(sqlite3.connect(self.fixture)) as db, db:
             db.execute("CREATE TABLE large(id INTEGER)")
             db.executemany("INSERT INTO large VALUES(?)", ((value,) for value in range(200_000)))
         with self.engine() as engine:
@@ -96,7 +97,7 @@ class LocalRuntimeTests(unittest.TestCase):
             self.assertEqual(engine.wait_task(workspace, query["id"])["result"]["rows"], [{"count": 0}])
 
     def test_failed_import_rolls_back_and_queries_cannot_write_external_files(self):
-        with sqlite3.connect(self.fixture) as db:
+        with closing(sqlite3.connect(self.fixture)) as db, db:
             db.executescript("CREATE TABLE invalid(id INTEGER); INSERT INTO invalid VALUES(1),('text');")
         with self.engine() as engine:
             workspace = self.workspace(engine)

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+from contextlib import closing
 import tempfile
 import time
 import unittest
@@ -22,7 +23,7 @@ class CatalogAcceptance(unittest.TestCase):
         self.bundle = self.root / "extensions"
         shutil.copytree(EXTENSIONS, self.bundle)
         self.fixture = self.root / "input.sqlite"
-        with sqlite3.connect(self.fixture) as c:
+        with closing(sqlite3.connect(self.fixture)) as c, c:
             c.executescript('CREATE TABLE "sales data"(id INTEGER, label TEXT); INSERT INTO "sales data" VALUES(1,\'café\'),(2,NULL);')
 
     def session(self, bundled=True):
@@ -92,7 +93,7 @@ class CatalogAcceptance(unittest.TestCase):
         with self.session() as session:
             ws, dataset, env, done = self.setup_environment(session)
             publication = self.catalog(session, ws)
-        with sqlite3.connect(self.root / 'state/metadata.sqlite') as c:
+        with closing(sqlite3.connect(self.root / 'state/metadata.sqlite')) as c, c:
             c.execute("UPDATE local_tasks SET status='PROCESSING',result=NULL,cancel_requested=1 WHERE id=?", (done['id'],))
             c.execute("UPDATE local_query_environments SET state='PENDING',applied_source_revision=NULL,applied_snapshot_id=NULL")
         with self.session() as session:
@@ -151,7 +152,7 @@ class CatalogAcceptance(unittest.TestCase):
             ws = self.workspace(session)
             self.import_table(session, ws)
             publication = self.catalog(session, ws)
-        with sqlite3.connect(self.root / 'state/metadata.sqlite') as c:
+        with closing(sqlite3.connect(self.root / 'state/metadata.sqlite')) as c, c:
             c.execute('DELETE FROM local_catalogs')
         with self.session() as session:
             self.assertEqual(publication, self.catalog(session, ws))
@@ -189,7 +190,7 @@ class CatalogAcceptance(unittest.TestCase):
             ws = self.workspace(session)
             done = self.import_table(session, ws)
         # Reproduce death after the data COMMIT, before SQLite task completion.
-        with sqlite3.connect(self.root / 'state/metadata.sqlite') as c:
+        with closing(sqlite3.connect(self.root / 'state/metadata.sqlite')) as c, c:
             c.execute("UPDATE local_tasks SET status='PROCESSING',result=NULL,cancel_requested=1 WHERE id=?", (done['id'],))
         with self.session() as session:
             restored = session.call('get_task', workspace_id=ws, task_id=done['id'])

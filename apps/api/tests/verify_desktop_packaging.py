@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ import unittest
 
 def round_trip(engine: Path, runtime: Path, root: Path):
     fixture = root / "sales fixture café.sqlite"
-    with sqlite3.connect(fixture) as db:
+    with closing(sqlite3.connect(fixture)) as db, db:
         db.executescript("CREATE TABLE sales (id INTEGER, amount REAL); INSERT INTO sales VALUES (1, 12.5), (2, 7.5), (3, NULL);")
     env = dict(os.environ, PATH="", DBT_SEND_ANONYMOUS_USAGE_STATS="false")
     # Keep stdin open until the response; EOF is the engine's cancellation signal.
