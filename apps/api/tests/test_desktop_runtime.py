@@ -56,7 +56,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(arguments[0], "build")
             self.assertIn("--no-send-anonymous-usage-stats", arguments)
             profile = (root / "project/profiles.yml").read_text(encoding="utf-8")
-            self.assertIn(json.dumps(str(database)), profile)
+            self.assertIn(json.dumps(str(database.resolve())), profile)
             self.assertEqual(database.read_bytes(), b"")
 
     def test_propagates_failed_build(self):
