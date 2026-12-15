@@ -170,18 +170,17 @@ class CatalogAcceptance(unittest.TestCase):
         with self.session() as session:
             ws = self.workspace(session)
             self.catalog(session, ws)
-            extension = self.bundle / 'ducklake.duckdb_extension'
-            original = extension.read_bytes()
-            replacement = self.bundle / 'replacement'
-            replacement.write_bytes(b'tampered')
-            replacement.replace(extension)
+        # Windows keeps a loaded extension DLL locked until the process exits.
+        extension = self.bundle / 'ducklake.duckdb_extension'
+        original = extension.read_bytes()
+        extension.write_bytes(b'tampered')
+        with self.session() as session:
             done = self.import_table(session, ws)
             self.assertTrue(done['result']['publication_pending'])
             status = session.call('get_catalog', workspace_id=ws)
             self.assertTrue(status['pending'])
             self.assertIn('checksum', status['error'])
-        replacement.write_bytes(original)
-        replacement.replace(extension)
+        extension.write_bytes(original)
         with self.session() as session:
             self.assertEqual(self.catalog(session, ws)['source_revision'], 1)
 
