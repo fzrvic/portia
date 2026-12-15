@@ -152,9 +152,8 @@ migrations upgrade existing version-one workspaces and preserve their task histo
 - Native CI also runs these checks against the macOS `.app` runtime artifacts and a
   temporary Windows NSIS installation via `scripts/verify_distribution.py`.
 
-These native checks have been added but still require execution on Windows/macOS.
-They validate packaged runtime artifacts; GUI launch, signing and clean-machine
-acceptance remain separate release gates.
+These checks validate packaged runtime artifacts. GUI launch, signing and
+clean-machine acceptance remain separate release gates.
 
 ## Remaining approved work
 

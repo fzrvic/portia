@@ -16,7 +16,7 @@ on:
       - 'apps/api/tests/desktop_support.py'
       - '.github/workflows/desktop-packaging.yml'
   push:
-    branches: [main, codex/macos-desktop-artifacts]
+    branches: [main]
     paths: *desktop_paths
 permissions:
   contents: read
