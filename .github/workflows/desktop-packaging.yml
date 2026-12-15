@@ -1,6 +1,9 @@
 name: Desktop packaging proof
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/macos-desktop-artifacts]
+    paths: ['.github/workflows/desktop-packaging.yml']
 permissions:
   contents: read
 jobs:

@@ -1,6 +1,6 @@
 """Local adapters for the existing dbt application service. No Temporal or object store."""
 import asyncio
-from contextlib import contextmanager, redirect_stdout, redirect_stderr
+from contextlib import chdir, contextmanager, redirect_stdout, redirect_stderr
 import io
 import json
 import re
@@ -98,7 +98,7 @@ class ProjectRenderer:
             "autoload_known_extensions": False, "lock_configuration": True, "memory_limit": "512MB"}
         (profiles / "profiles.yml").write_text(
             "portia:\n  target: local\n  outputs:\n    local:\n      type: duckdb\n      schema: dbt_output\n"
-            "      threads: 1\n      path: " + json.dumps(str(target_database)) + "\n      config_options: " + json.dumps(settings) + "\n", encoding="utf-8")
+            "      threads: 1\n      path: " + json.dumps(target_database.name) + "\n      config_options: " + json.dumps(settings) + "\n", encoding="utf-8")
         return profiles, worktree / "artifacts"
 
 
@@ -119,4 +119,7 @@ def execute(payload):
         UUID(revision["project_id"]), UUID(revision["id"]), UUID(target["id"]), target["name"], target["tests"])
     executor = DbtRunExecutor(RevisionHydrator(revision), SnapshotStager(snapshot, revision),
         InProcessDbt(), ArtifactPublisher(), PersistentWorktree(directory), ProjectRenderer(revision))
-    return asyncio.run(executor.execute(request))
+    # dbt-duckdb parses profile paths as URLs. A private relative filename
+    # avoids interpreting the Windows extended-length path prefix as a query.
+    with chdir(directory):
+        return asyncio.run(executor.execute(request))
