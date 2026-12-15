@@ -40,7 +40,11 @@ def round_trip(engine: Path, runtime: Path, root: Path):
         if process.returncode:
             raise AssertionError(process.stderr.read())
     if payload.get("id") != "offline-proof" or "error" in payload:
-        raise AssertionError(payload)
+        runtime_logs = [
+            log.read_text(encoding="utf-8", errors="replace")
+            for log in (root / "workspaces" / "packaging-proof").glob("*/runtime.log")
+        ]
+        raise AssertionError("\n".join([str(payload), *runtime_logs]))
     result = payload["result"]
     assert result["imported_rows"] == 3, result
     assert result["total_amount"] == 20.0, result

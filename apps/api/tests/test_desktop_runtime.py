@@ -28,7 +28,8 @@ class RuntimeTests(unittest.TestCase):
                 artifacts.mkdir()
                 (artifacts / "manifest.json").write_text(json.dumps({"nodes": {"model.portia_desktop_proof.sales_total": {
                     "resource_type": "model", "name": "sales_total", "alias": "sales_total",
-                    "unique_id": "model.portia_desktop_proof.sales_total", "original_file_path": "models/sales_total.sql"}}}))
+                    "unique_id": "model.portia_desktop_proof.sales_total",
+                    "original_file_path": str(Path("models") / "sales_total.sql")}}}))
                 (artifacts / "run_results.json").write_text(json.dumps({"results": [{"unique_id": "model.portia_desktop_proof.sales_total", "status": "success"}]}))
                 return types.SimpleNamespace(success=success, exception="failure")
 

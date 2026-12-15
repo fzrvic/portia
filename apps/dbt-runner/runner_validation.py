@@ -99,7 +99,7 @@ def validate_materialization_artifacts(model_name: str, manifest, run_results) -
         if isinstance(node, dict)
         and node.get("resource_type") == "model"
         and node.get("name") == expected_name
-        and str(node.get("original_file_path", "")).startswith("models/")
+        and str(node.get("original_file_path", "")).replace("\\", "/").startswith("models/")
     ]
     if len(candidates) != 1:
         raise ValueError("dbt manifest does not contain exactly one requested model")
