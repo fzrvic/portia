@@ -80,8 +80,8 @@ The packaging proof is available under **Packaging diagnostics** in the desktop 
 Its Python process uses a private run database; the proof does not promote results
 into an active workspace.
 
-The **Desktop packaging proof** workflow builds native macOS disk images on
-matching pull requests, pushes to `main`, and manual runs. After the packaged
+Start **Desktop packaging proof** manually from the GitHub Actions tab to
+build native desktop packages. After the packaged
 runtime checks pass, download the unsigned DMG from the workflow run's
 **Artifacts** section. Choose `portia-macos-ARM64` for Apple Silicon or
 `portia-macos-X64` for Intel.

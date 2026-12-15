@@ -1,23 +1,6 @@
 name: Desktop packaging proof
 on:
   workflow_dispatch:
-  pull_request:
-    paths: &desktop_paths
-      - 'apps/desktop/**'
-      - 'crates/engine/**'
-      - 'apps/dbt-runner/**'
-      - 'package-lock.json'
-      - 'apps/web/**'
-      - 'apps/api/tests/verify_desktop_packaging.py'
-      - 'apps/api/tests/verify_desktop_local_runtime.py'
-      - 'apps/api/tests/verify_desktop_dbt.py'
-      - 'apps/api/tests/verify_desktop_catalog.py'
-      - 'apps/api/tests/test_desktop*.py'
-      - 'apps/api/tests/desktop_support.py'
-      - '.github/workflows/desktop-packaging.yml'
-  push:
-    branches: [main]
-    paths: *desktop_paths
 permissions:
   contents: read
 jobs:

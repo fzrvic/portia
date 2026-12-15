@@ -1,0 +1,37 @@
+name: Temporary Windows dbt diagnostic
+on:
+  push:
+    branches: [codex/macos-desktop-artifacts]
+    paths: ['.github/workflows/windows-dbt-diagnose.yml']
+permissions:
+  contents: read
+jobs:
+  dbt:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r apps/desktop/python/requirements.lock
+      - run: python -m PyInstaller --clean --noconfirm apps/desktop/python/runtime.spec
+      - shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import duckdb
+          binary = Path('dist/portia-dbt-runtime/portia-dbt-runtime.exe').resolve(strict=True)
+          with tempfile.TemporaryDirectory(prefix='portia desktop caf\u00e9 ') as tmp:
+              root = Path(tmp) / 'workspaces' / 'packaging-proof' / '7571e022-feac-4024-9e53-441c7034df01'
+              root.mkdir(parents=True)
+              db = root / 'run.duckdb'
+              with duckdb.connect(str(db)) as conn:
+                  conn.execute('create table sales(amount double); insert into sales values (1), (12.5), (6.5)')
+              request = root / 'request.json'
+              request.write_text(json.dumps({'database': str(db), 'directory': str(root)}), encoding='utf-8')
+              subprocess.run([str(binary), '--request', str(request)], env=dict(os.environ, PATH='', DBT_SEND_ANONYMOUS_USAGE_STATS='false'), check=True)
+          PY
