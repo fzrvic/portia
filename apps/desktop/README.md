@@ -63,7 +63,7 @@ separate feature capability and transaction, outside the query interface.
 
 ## Build on Windows or macOS
 
-Use Python 3.12.12, Node 22, Rust and native Tauri prerequisites. Python is required
+Use Python 3.12, Node 22, Rust and native Tauri prerequisites. Python is required
 only on the build machine; frozen Python/dbt is bundled for application runtime.
 
 ```
@@ -79,6 +79,12 @@ workspace isolation, the frozen dbt proof with an empty PATH, and installer buil
 The packaging proof is available under **Packaging diagnostics** in the desktop UI.
 Its Python process uses a private run database; the proof does not promote results
 into an active workspace.
+
+The **Desktop packaging proof** workflow builds native macOS disk images on
+matching pull requests, pushes to `main`, and manual runs. After the packaged
+runtime checks pass, download the unsigned DMG from the workflow run's
+**Artifacts** section. Choose `portia-macos-ARM64` for Apple Silicon or
+`portia-macos-X64` for Intel.
 
 ## Verification
 

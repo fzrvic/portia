@@ -2,7 +2,7 @@ name: Desktop packaging proof
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &desktop_paths
       - 'apps/desktop/**'
       - 'crates/engine/**'
       - 'apps/dbt-runner/**'
@@ -15,6 +15,9 @@ on:
       - 'apps/api/tests/test_desktop_dbt_adapters.py'
       - 'apps/api/tests/desktop_support.py'
       - '.github/workflows/desktop-packaging.yml'
+  push:
+    branches: [main]
+    paths: *desktop_paths
 permissions:
   contents: read
 jobs:
@@ -23,8 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
+            suffix: ''
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
             suffix: ''
           - os: windows-2022
             target: x86_64-pc-windows-msvc
@@ -42,7 +48,7 @@ jobs:
           node-version: '22'
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12.12'
+          python-version: '3.12'
       - run: python -m pip install --require-hashes -r apps/desktop/python/requirements.lock
       - run: python apps/desktop/scripts/prepare.py --target ${{ matrix.target }}
       - run: cargo test --locked --manifest-path apps/desktop/engine/Cargo.toml
@@ -57,9 +63,24 @@ jobs:
       - run: python apps/api/tests/verify_desktop_catalog.py --engine apps/desktop/src-tauri/binaries/portia-desktop-engine-${{ matrix.target }}${{ matrix.suffix }} --runtime apps/desktop/src-tauri/resources/runtime/portia-dbt-runtime${{ matrix.suffix }} --extensions apps/desktop/src-tauri/resources/extensions
       - run: npm ci
       - run: npm --prefix apps/web run test:workspace
-      - run: npm --prefix apps/desktop run build
+      - name: Build macOS app and disk image
+        if: runner.os == 'macOS'
+        run: npm --prefix apps/desktop run build -- --bundles app,dmg
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: npm --prefix apps/desktop run build
       - run: python apps/desktop/scripts/verify_distribution.py --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - name: Upload macOS disk image
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: portia-macos-${{ runner.arch }}
+          path: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload Windows bundles
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
         with:
           name: desktop-proof-${{ matrix.target }}
           path: apps/desktop/src-tauri/target/release/bundle/
