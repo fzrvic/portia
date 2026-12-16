@@ -81,10 +81,10 @@ Its Python process uses a private run database; the proof does not promote resul
 into an active workspace.
 
 Start **Desktop packaging proof** manually from the GitHub Actions tab to
-build native desktop packages. After the packaged runtime checks pass,
-download the unsigned DMG from the workflow run's
-**Artifacts** section. Choose `portia-macos-ARM64` for Apple Silicon or
-`portia-macos-X64` for Intel.
+build native desktop packages. Choose a **Desktop build target** for a single
+platform, or leave it set to `all` to build all three. After the packaged
+runtime checks pass, use the **Download Portia** link on the workflow run's
+**Summary** page. Sign in to GitHub to download the artifact before it expires.
 
 ## Verification
 
@@ -169,7 +169,7 @@ switching remain. The server's development auth is not desktop authorization.
 
 Windows/macOS native launch, clean-machine offline installation, interruption of
 additional job types, remote authorization isolation, signing and distribution
-validation still need native acceptance. CI artifacts remain unsigned proofs.
+validation still need native acceptance. The macOS CI artifact uses an ad-hoc signature. Developer ID signing and Apple notarization are required for normal Gatekeeper distribution.
 
 Automatic synchronization, hosted-data migration into local workspaces, and a
 background service surviving application exit remain excluded.

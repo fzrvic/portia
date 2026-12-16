@@ -1,7 +1,7 @@
 """Exercise runtime artifacts from a native application distribution on CI.
 
-macOS uses the built .app; Windows silently installs the generated NSIS package
-into a temporary directory and uninstalls it afterward. No signing claim is made.
+macOS copies the app from the final DMG; Windows silently installs the generated NSIS package
+into a temporary directory and uninstalls it afterward.
 """
 import argparse
 from pathlib import Path
@@ -29,12 +29,26 @@ def main():
     target = parser.parse_args().target
     bundle = ROOT / "apps/desktop/src-tauri/target/release/bundle"
     if target.endswith("apple-darwin"):
-        applications = list((bundle / "macos").glob("*.app"))
-        if len(applications) != 1:
-            raise RuntimeError("Expected exactly one macOS application bundle")
-        contents = applications[0] / "Contents"
-        verify(contents / "MacOS/portia-desktop-engine",
-            contents / "Resources/runtime/portia-dbt-runtime", contents / "Resources/extensions")
+        images = list((bundle / "dmg").glob("*.dmg"))
+        if len(images) != 1:
+            raise RuntimeError("Expected exactly one macOS disk image")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            mount = root / "mounted"
+            mount.mkdir()
+            installed = root / "Portia.app"
+            subprocess.run(["hdiutil", "verify", images[0]], check=True)
+            subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint",
+                            mount, images[0]], check=True)
+            try:
+                subprocess.run(["ditto", mount / "Portia.app", installed], check=True)
+            finally:
+                subprocess.run(["hdiutil", "detach", mount], check=True)
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2",
+                            installed], check=True)
+            contents = installed / "Contents"
+            verify(contents / "MacOS/portia-desktop-engine",
+                contents / "Resources/runtime/portia-dbt-runtime", contents / "Resources/extensions")
     elif target == "x86_64-pc-windows-msvc":
         installers = list((bundle / "nsis").glob("*-setup.exe"))
         if len(installers) != 1:
