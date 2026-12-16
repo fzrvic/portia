@@ -68,6 +68,7 @@ jobs:
         run: npm --prefix apps/desktop run build
       - run: python apps/desktop/scripts/verify_distribution.py --target ${{ matrix.target }}
       - name: Upload macOS disk image
+        id: upload-macos
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
@@ -76,8 +77,17 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Upload Windows bundles
+        id: upload-windows
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-proof-${{ matrix.target }}
           path: apps/desktop/src-tauri/target/release/bundle/
+      - name: Add download link to run summary
+        if: steps.upload-macos.outputs.artifact-url != '' || steps.upload-windows.outputs.artifact-url != ''
+        shell: bash
+        env:
+          ARTIFACT_URL: ${{ steps.upload-macos.outputs.artifact-url || steps.upload-windows.outputs.artifact-url }}
+          PLATFORM: ${{ runner.os }} ${{ runner.arch }}
+        run: |
+          printf '[Download Portia for %s](%s)\n' "$PLATFORM" "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

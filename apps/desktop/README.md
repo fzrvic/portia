@@ -83,9 +83,8 @@ into an active workspace.
 Start **Desktop packaging proof** manually from the GitHub Actions tab to
 build native desktop packages. Choose a **Desktop build target** for a single
 platform, or leave it set to `all` to build all three. After the packaged
-runtime checks pass, download the ad-hoc-signed app in its DMG from the workflow run's
-**Artifacts** section. Choose `portia-macos-ARM64` for Apple Silicon or
-`portia-macos-X64` for Intel.
+runtime checks pass, use the **Download Portia** link on the workflow run's
+**Summary** page. Sign in to GitHub to download the artifact before it expires.
 
 ## Verification
 
