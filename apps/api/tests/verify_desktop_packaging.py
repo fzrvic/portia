@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ import unittest
 
 def round_trip(engine: Path, runtime: Path, root: Path):
     fixture = root / "sales fixture café.sqlite"
-    with sqlite3.connect(fixture) as db:
+    with closing(sqlite3.connect(fixture)) as db, db:
         db.executescript("CREATE TABLE sales (id INTEGER, amount REAL); INSERT INTO sales VALUES (1, 12.5), (2, 7.5), (3, NULL);")
     env = dict(os.environ, PATH="", DBT_SEND_ANONYMOUS_USAGE_STATS="false")
     # Keep stdin open until the response; EOF is the engine's cancellation signal.
@@ -40,7 +41,11 @@ def round_trip(engine: Path, runtime: Path, root: Path):
         if process.returncode:
             raise AssertionError(process.stderr.read())
     if payload.get("id") != "offline-proof" or "error" in payload:
-        raise AssertionError(payload)
+        runtime_logs = [
+            log.read_text(encoding="utf-8", errors="replace")
+            for log in (root / "workspaces" / "packaging-proof").glob("*/runtime.log")
+        ]
+        raise AssertionError("\n".join([str(payload), *runtime_logs]))
     result = payload["result"]
     assert result["imported_rows"] == 3, result
     assert result["total_amount"] == 20.0, result

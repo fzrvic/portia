@@ -19,7 +19,7 @@ class LocalDbtAdapterTests(unittest.TestCase):
         self.assertIn("tables: []", render_lake_sources([]))
         self.assertIn("columns: []", render_model_tests("answer", []))
 
-    def test_profile_uses_connect_configuration_and_quotes_native_paths(self):
+    def test_profile_uses_connect_configuration_and_a_private_relative_path(self):
         with tempfile.TemporaryDirectory(prefix="portia café ") as tmp:
             directory = Path(tmp)
             revision = {"models": [{"name":"answer", "sql":"select 42", "tests":[]}]}
@@ -27,7 +27,7 @@ class LocalDbtAdapterTests(unittest.TestCase):
             database = directory / "materialized.duckdb"
             profiles, artifacts = ProjectRenderer(revision)(None, directory, database, [])
             text = (profiles / "profiles.yml").read_text(encoding="utf-8")
-            self.assertIn("path: " + json.dumps(str(database)), text)
+            self.assertIn('path: "materialized.duckdb"\n', text)
             options = json.loads(text.split("config_options: ")[1])
             self.assertFalse(options["enable_external_access"])
             self.assertTrue(options["lock_configuration"])

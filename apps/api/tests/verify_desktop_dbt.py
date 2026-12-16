@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import tempfile
 import time
 import unittest
@@ -48,7 +49,7 @@ class DbtTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.fixture = self.root / "sales.sqlite"
-        with sqlite3.connect(self.fixture) as db:
+        with closing(sqlite3.connect(self.fixture)) as db, db:
             db.executescript("CREATE TABLE sales(id INTEGER,amount REAL); INSERT INTO sales VALUES(1,12.5),(2,7.5),(3,NULL);")
 
     def session(self):
@@ -143,7 +144,7 @@ class DbtTests(unittest.TestCase):
             self.assertEqual(done["status"], "COMPLETED", done)
         # Reproduce the durable state after DuckDB COMMIT and before the SQLite
         # completion update. No production fault-injection switch is required.
-        with sqlite3.connect(self.root / "runtime/metadata.sqlite") as metadata:
+        with closing(sqlite3.connect(self.root / "runtime/metadata.sqlite")) as metadata, metadata:
             metadata.execute("UPDATE local_tasks SET status='PROCESSING',result=NULL,cancel_requested=1 WHERE id=?", (done["id"],))
         with self.session() as engine:
             reconciled = engine.call("get_task", workspace_id=workspace, task_id=done["id"])
@@ -192,12 +193,12 @@ class DbtTests(unittest.TestCase):
         with self.session() as engine:
             workspace = engine.call("create_workspace", name="Existing")["id"]
             self.assertEqual(self.query(engine, workspace, "SELECT 7 AS value"), [{"value":7}])
-        with sqlite3.connect(self.root / "runtime/metadata.sqlite") as metadata:
+        with closing(sqlite3.connect(self.root / "runtime/metadata.sqlite")) as metadata, metadata:
             metadata.executescript("DROP TABLE local_dataset_receipts; DROP TABLE local_query_environments; DROP TABLE local_datasets; DROP TABLE local_catalogs; DROP TABLE local_dbt_revisions; DROP TABLE local_dbt_projects; PRAGMA user_version=1;")
         with self.session() as engine:
             self.assertEqual(len(engine.call("list_tasks", workspace_id=workspace)), 1)
             self.assertTrue(engine.call("create_dbt_project", workspace_id=workspace, name="New"))
-        with sqlite3.connect(self.root / "runtime/metadata.sqlite") as metadata:
+        with closing(sqlite3.connect(self.root / "runtime/metadata.sqlite")) as metadata, metadata:
             self.assertEqual(metadata.execute("PRAGMA user_version").fetchone()[0], 4)
 
 

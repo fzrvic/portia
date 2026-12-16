@@ -128,7 +128,7 @@ fn validate_artifacts(directory: &Path, model: &str) -> Result<(), String> {
         || node["schema"] != "dbt_output"
         || !node["original_file_path"]
             .as_str()
-            .is_some_and(|p| p.starts_with("models/"))
+            .is_some_and(|path| path.starts_with("models/") || path.starts_with("models\\"))
     {
         return Err("dbt manifest relation differs from the requested model".into());
     }
@@ -149,4 +149,44 @@ fn validate_artifacts(directory: &Path, model: &str) -> Result<(), String> {
         return Err("dbt output database must not be a symbolic link".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_manifest_model_paths_from_both_platforms() {
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(directory.join("artifacts")).unwrap();
+        let directory = directory.canonicalize().unwrap();
+        std::fs::write(directory.join("materialized.duckdb"), []).unwrap();
+        let id = "model.portia.orders";
+        LocalDbtArtifacts::write_json(
+            &directory.join("artifacts/run_results.json"),
+            &json!({"results": [{"unique_id": id, "status": "success"}]}),
+        )
+        .unwrap();
+        for (path, valid) in [
+            ("models/orders.sql", true),
+            (r"models\orders.sql", true),
+            (r"other\orders.sql", false),
+        ] {
+            LocalDbtArtifacts::write_json(
+                &directory.join("artifacts/manifest.json"),
+                &json!({"nodes": {(id): {
+                    "resource_type": "model", "name": "orders", "alias": "orders",
+                    "schema": "dbt_output", "original_file_path": path
+                }}}),
+            )
+            .unwrap();
+            assert_eq!(
+                validate_artifacts(&directory, "orders").is_ok(),
+                valid,
+                "{path}"
+            );
+            std::fs::remove_file(directory.join("artifacts/manifest.json")).unwrap();
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
