@@ -15,7 +15,7 @@ on:
 
 jobs:
   rust:
-    runs-on: ubuntu-24.04
+    runs-on: cerberus-k8s
     defaults:
       run:
         working-directory: apps/api
@@ -29,4 +29,4 @@ jobs:
       - name: Install native build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mold protobuf-compiler libprotobuf-dev
       - name: Run complete API test suite
-        run: cargo test --all-targets
+        run: cargo test --all-targets -j "$(nproc)"
