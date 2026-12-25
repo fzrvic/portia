@@ -5,6 +5,7 @@ pub mod google_drive_import;
 pub mod kaggle_import;
 pub mod lake_ingestion;
 pub mod query_execution;
+pub mod url_import;
 pub mod workflow_identity;
 pub mod workspace_lake_refresh;
 

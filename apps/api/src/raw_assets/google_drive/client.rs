@@ -270,16 +270,14 @@ pub use crate::raw_assets::archive::is_zip_download;
 
 #[derive(Clone)]
 pub struct GoogleDriveDownloadProvider {
-    client: GoogleDriveClient,
+    client: Option<GoogleDriveClient>,
 }
 
 impl GoogleDriveDownloadProvider {
-    pub fn new() -> Result<Self, String> {
-        Ok(Self {
-            client: GoogleDriveClient::from_env().ok_or_else(|| {
-                "Google Drive import is not configured on the worker instance".to_string()
-            })?,
-        })
+    pub fn from_env() -> Self {
+        Self {
+            client: GoogleDriveClient::from_env(),
+        }
     }
 }
 
@@ -293,6 +291,8 @@ impl crate::raw_assets::GoogleDriveImporter for GoogleDriveDownloadProvider {
         progress: &dyn ImportProgress,
     ) -> Result<(), String> {
         self.client
+            .as_ref()
+            .ok_or_else(|| "Google Drive import is not configured on the worker instance".to_string())?
             .download_with_progress(file_id, target, max_bytes, progress)
             .await
     }
@@ -307,5 +307,26 @@ pub trait GoogleDriveSubmissionClient: Send + Sync {
 impl GoogleDriveSubmissionClient for GoogleDriveClient {
     async fn get_metadata(&self, file_id: &str) -> Result<GoogleDriveFileMetadata, String> {
         GoogleDriveClient::get_metadata(self, file_id).await
+    }
+}
+
+#[cfg(test)]
+mod download_provider_tests {
+    use super::*;
+    use crate::raw_assets::progress::MockImportProgress;
+    use crate::raw_assets::GoogleDriveImporter;
+
+    #[tokio::test]
+    async fn download_reports_missing_credentials() {
+        let provider = GoogleDriveDownloadProvider { client: None };
+        let progress = MockImportProgress::new();
+        let target = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let error = provider
+            .download("file-id", &target, 1024, &progress)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "Google Drive import is not configured on the worker instance");
+        assert!(!target.exists());
     }
 }

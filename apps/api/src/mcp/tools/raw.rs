@@ -138,3 +138,25 @@ impl McpServer {
         mcp_structured(json!({"deleted": true, "rawAssetId": p.id}))
     }
 }
+
+impl McpServer {
+    pub(super) async fn import_url_impl(
+        &self,
+        p: crate::mcp::types::UrlImportInput,
+    ) -> Result<CallToolResult, McpError> {
+        use crate::raw_assets::url::{model::UrlImportRequest, service::SubmitUrlImportError};
+
+        let job = self.state.url_imports.submit(p.workspace_id, UrlImportRequest {
+            url: p.url,
+            name: p.name,
+            description: p.description,
+            file_name: p.file_name,
+        }).await.map_err(|error| match error {
+            SubmitUrlImportError::InvalidInput(message) => mcp_invalid(message),
+            SubmitUrlImportError::Disabled => mcp_error("URL imports are disabled"),
+            SubmitUrlImportError::WorkspaceNotFound => mcp_error("Workspace not found"),
+            SubmitUrlImportError::Persistence => mcp_error("Could not create URL import job"),
+        })?;
+        mcp_structured(job)
+    }
+}

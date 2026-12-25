@@ -43,7 +43,8 @@ class EnvironmentApiTests(ApiIntegrationTestCase):
         job = self.request(f"/api/workspaces/{workspace}/environments/{environment['id']}/query", "POST", {"sql_text": "SELECT * FROM range(1002)", "purpose": "EDITOR"})
         self.wait_for_completion(f"/api/workspaces/{workspace}/executions/{job['id']}")
         result = self.request(f"/api/workspaces/{workspace}/executions/{job['id']}/result")
-        self.assertEqual(result["row_count"], 1000)
+        self.assertEqual(result["rowCount"], 1000)
+        self.assertEqual(len(result["rows"]), 1000)
         self.assertTrue(result["truncated"])
 
 

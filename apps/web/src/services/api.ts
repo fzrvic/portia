@@ -552,3 +552,49 @@ export async function createLakeTableFromQuery(
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
+
+export interface UrlImportJob {
+  id: string;
+  workspace_id: string;
+  raw_asset_id: string | null;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  source_host: string;
+  display_name: string;
+  file_name: string | null;
+  bytes_downloaded: number;
+  max_bytes: number;
+  total_bytes: number | null;
+  error_code: string | null;
+  error_message: string | null;
+}
+
+const urlImportBase = (workspaceId: string) =>
+  `${API_BASE_URL}/workspaces/${workspaceId}/raw/url`;
+
+export async function fetchUrlImportCapability(workspaceId: string, signal?: AbortSignal): Promise<boolean> {
+  const res = await fetch(`${urlImportBase(workspaceId)}/capability`, { signal });
+  if (!res.ok) throw new Error('Could not check URL import availability.');
+  return (await res.json()).enabled === true;
+}
+
+export async function createUrlImportJob(
+  workspaceId: string,
+  input: { url: string; name?: string; description?: string; file_name?: string },
+  signal?: AbortSignal,
+): Promise<UrlImportJob> {
+  const res = await fetch(`${urlImportBase(workspaceId)}/import-jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function fetchUrlImportJob(workspaceId: string, jobId: string, signal?: AbortSignal): Promise<UrlImportJob | null> {
+  const res = await fetch(`${urlImportBase(workspaceId)}/import-jobs/${jobId}`, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Could not check URL import status.');
+  return res.json();
+}
