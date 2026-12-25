@@ -69,6 +69,17 @@ Set non-default ports or development credentials in `.env` before starting. The 
 
 > **Sample-data note:** SQLite template files are generated assets and are intentionally ignored by Git. Generate them as above for host development; the API image generates and packages them during its build.
 
+The [API and worker publishing workflow](.github/workflows/publish-api-image.yml) publishes one Linux AMD64 image to `ghcr.io/fzrvic/portia-api`. It tags each build as `sha-<full-commit-sha>` and updates `latest` from the default branch. Push a change under `ci/ghcr-preview/` to build and publish a commit tag before merging.
+
+With a local `.env` in place, pull the published image and start both services with their dependencies:
+
+```bash
+docker compose -f docker-compose.yml -f compose.ghcr.yml pull api worker
+docker compose -f docker-compose.yml -f compose.ghcr.yml up -d --no-build api worker
+```
+
+Set `PORTIA_API_IMAGE` to a commit tag or digest to use a specific build. If the GHCR package is private, sign in to GHCR with package read access before pulling.
+
 ## Query architecture
 
 1. Select or create a workspace, then select a remote DuckDB environment.

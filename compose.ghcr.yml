@@ -1,0 +1,7 @@
+services:
+  api:
+    image: ${PORTIA_API_IMAGE:-ghcr.io/fzrvic/portia-api:latest}
+    build: !reset null
+  worker:
+    image: ${PORTIA_API_IMAGE:-ghcr.io/fzrvic/portia-api:latest}
+    build: !reset null
