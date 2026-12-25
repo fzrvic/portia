@@ -164,6 +164,11 @@ pub enum ImportProvider {
         file_name: Option<String>,
         source_metadata: serde_json::Value,
     },
+    Url {
+        source_host: String,
+        file_name: String,
+        imported_at: chrono::DateTime<chrono::Utc>,
+    },
 }
 
 impl ImportProvider {
@@ -172,12 +177,13 @@ impl ImportProvider {
             Self::DirectUpload { .. } => "DIRECT_UPLOAD",
             Self::Kaggle { .. } => "KAGGLE",
             Self::GoogleDrive { .. } => "GOOGLE_DRIVE",
+            Self::Url { .. } => "URL",
         }
     }
 
     pub fn file_name(&self) -> Option<&str> {
         match self {
-            Self::DirectUpload { file_name } => Some(file_name.as_str()),
+            Self::DirectUpload { file_name } | Self::Url { file_name, .. } => Some(file_name.as_str()),
             Self::Kaggle { file_name, .. } | Self::GoogleDrive { file_name, .. } => {
                 file_name.as_deref()
             }
@@ -187,6 +193,11 @@ impl ImportProvider {
     pub fn metadata(&self) -> serde_json::Value {
         match self {
             Self::DirectUpload { .. } => serde_json::json!({}),
+            Self::Url { source_host, file_name, imported_at } => serde_json::json!({
+                "source_host": source_host,
+                "file_name": file_name,
+                "imported_at": imported_at,
+            }),
             Self::Kaggle {
                 dataset_ref,
                 source_metadata,

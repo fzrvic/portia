@@ -17,7 +17,7 @@ use portia_api::workflows::{
     dbt_materialization::DbtMaterializationWorkflow,
     google_drive_import::GoogleDriveImportWorkflow, kaggle_import::KaggleImportWorkflow,
     lake_ingestion::LakeIngestionWorkflow, query_execution::QueryExecutionWorkflow,
-    workspace_lake_refresh::WorkspaceLakeRefreshWorkflow, JOB_TASK_QUEUE,
+    url_import::UrlImportWorkflow, workspace_lake_refresh::WorkspaceLakeRefreshWorkflow, JOB_TASK_QUEUE,
 };
 
 #[tokio::main]
@@ -31,6 +31,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    let url_downloader = portia_api::raw_assets::url::client::UrlDownloader::from_env()
+        .map_err(std::io::Error::other)?;
     let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://portia:portia_password@localhost:5432/portia_db".to_string()
     });
@@ -79,7 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pool.clone(),
             ),
         ),
-        Arc::new(dispatcher_client),
+        Arc::new(dispatcher_client.clone()),
     );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(2));
@@ -213,14 +215,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
     );
     let google_drive_importer = Arc::new(
-        portia_api::raw_assets::google_drive::service::GoogleDriveDownloadProvider::new(
-        )
-        .map_err(std::io::Error::other)?,
+        portia_api::raw_assets::google_drive::service::GoogleDriveDownloadProvider::from_env(),
     );
-    let kaggle_importer = Arc::new(
-        portia_api::raw_assets::kaggle::service::KaggleDownloadProvider::new()
-            .map_err(std::io::Error::other)?,
-    );
+    let kaggle_importer =
+        Arc::new(portia_api::raw_assets::kaggle::service::KaggleDownloadProvider::from_env());
     let query_engine_executor = Arc::new(portia_api::sql_engine::DuckDbSqlEngine::new());
     let telemetry_recorder =
         Arc::new(portia_api::observability::PrometheusTelemetryRecorder::new());
@@ -300,15 +298,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         portia_api::raw_assets::google_drive::runner::GoogleDriveRawImportService::new(
             google_drive_job_repo,
             raw_repo,
-            raw_storage,
+            raw_storage.clone(),
             google_drive_importer,
             portia_api::workload::LimitedWorkloadService::new(
-                workload_limiter,
+                workload_limiter.clone(),
                 portia_api::workload::WorkloadClass::ExternalRawImport,
             ),
         );
 
+    let url_import_runner = portia_api::raw_assets::url::runner::UrlImportRunner::new(
+        Arc::new(portia_api::raw_assets::repository::PostgresUrlJobRepository::new(pool.clone())),
+        raw_storage,
+        portia_api::workload::LimitedWorkloadService::new(
+            workload_limiter, portia_api::workload::WorkloadClass::ExternalRawImport,
+        ),
+    )
+    .with_downloader(Arc::new(url_downloader));
+    let url_maintenance = url_import_runner.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            interval.tick().await;
+            if let Err(error) = url_maintenance.maintain(&dispatcher_client).await {
+                tracing::warn!(%error, "URL import maintenance failed");
+            }
+        }
+    });
     let activities = JobActivities::new(
+        url_import_runner,
         workspace_lake_refresh_service,
         dbt_materialization_service,
         lake_ingestion_service,
@@ -321,6 +338,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = WorkerOptions::new(JOB_TASK_QUEUE)
         .register_workflow::<KaggleImportWorkflow>()?
         .register_workflow::<GoogleDriveImportWorkflow>()?
+        .register_workflow::<UrlImportWorkflow>()?
         .register_workflow::<LakeIngestionWorkflow>()?
         .register_workflow::<DatasetReconciliationWorkflow>()?
         .register_workflow::<DbtMaterializationWorkflow>()?

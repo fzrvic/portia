@@ -45,6 +45,15 @@ pub fn router() -> Router<Arc<AppState>> {
             axum::routing::delete(delete_raw),
         )
         .route("/api/workspaces/:id/raw/:asset_id/files", get(raw_files))
+        .route("/api/workspaces/:id/raw/url/capability", get(url_import_capability))
+        .route(
+            "/api/workspaces/:id/raw/url/import-jobs",
+            axum::routing::post(create_url_import),
+        )
+        .route(
+            "/api/workspaces/:id/raw/url/import-jobs/:job_id",
+            get(get_url_import),
+        )
         .route("/api/workspaces/:id/raw/kaggle/search", get(search_kaggle))
         .route(
             "/api/workspaces/:id/raw/kaggle/import-jobs",
@@ -352,4 +361,44 @@ pub async fn get_google_drive_import(
         ))?;
 
     Ok(Json(job))
+}
+
+async fn url_import_capability(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if state.workspace_repo.details(workspace_id).await.map_err(internal_error_string)?.is_none() {
+        return Err((StatusCode::NOT_FOUND, "Workspace not found".to_string()));
+    }
+    Ok(Json(serde_json::json!({ "enabled": state.url_imports.enabled() })))
+}
+
+async fn create_url_import(
+    State(state): State<Arc<AppState>>,
+    Path(workspace_id): Path<Uuid>,
+    Json(input): Json<crate::raw_assets::url::model::UrlImportRequest>,
+) -> ApiResult<impl axum::response::IntoResponse> {
+    use crate::raw_assets::url::service::SubmitUrlImportError;
+
+    let job = state.url_imports.submit(workspace_id, input).await.map_err(|error| {
+        match error {
+            SubmitUrlImportError::InvalidInput(message) => bad_request(message),
+            SubmitUrlImportError::Disabled => (StatusCode::SERVICE_UNAVAILABLE, "URL imports are disabled".into()),
+            SubmitUrlImportError::WorkspaceNotFound => (StatusCode::NOT_FOUND, "Workspace not found".into()),
+            SubmitUrlImportError::Persistence => internal_error_string("Could not create URL import job".into()),
+        }
+    })?;
+    let location = format!("/api/workspaces/{workspace_id}/raw/url/import-jobs/{}", job.id);
+    Ok((StatusCode::ACCEPTED, [(axum::http::header::LOCATION, location)], Json(job)))
+}
+
+async fn get_url_import(
+    State(state): State<Arc<AppState>>,
+    Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<crate::raw_assets::url::model::UrlImportJob>> {
+    state.url_imports.status(workspace_id, job_id)
+        .await
+        .map_err(internal_error_string)?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "URL import job not found".into()))
 }

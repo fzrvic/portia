@@ -150,10 +150,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| std::io::Error::other(format!("Temporal connection failed: {error}")))?;
     println!("🌀 Connected to Temporal.io workflow engine at {temporal_url} in namespace {temporal_namespace}");
 
+    let url_max_bytes = env::var("URL_IMPORT_MAX_BYTES")
+        .ok()
+        .map(|value| value.parse::<i64>().ok().filter(|bytes| *bytes > 0)
+            .ok_or_else(|| std::io::Error::other("URL_IMPORT_MAX_BYTES must be a positive integer")))
+        .transpose()?
+        .unwrap_or(portia_api::raw_assets::url::model::DEFAULT_MAX_BYTES);
+    let url_imports = portia_api::raw_assets::url::service::UrlImportService::new(
+        Arc::new(portia_api::raw_assets::repository::PostgresUrlJobRepository::new(pool.clone())),
+        env::var("URL_IMPORT_ENABLED").is_ok_and(|value| value.eq_ignore_ascii_case("true")),
+    ).with_max_bytes(url_max_bytes);
+
     let app = routes::router(Arc::new(AppState {
         pool,
         query_jobs: jobs,
         kaggle_imports,
+        url_imports,
         google_drive_imports,
         temporal,
         workspace_repo,

@@ -390,6 +390,13 @@ export function DataRepositoryPage({ workspace, activeEnvironment, onBack }: Pro
             onGoogleDriveStartJob={handleGoogleDriveStartJob}
             onGoogleDriveGetJob={handleGoogleDriveGetJob}
             onGoogleDriveCompleted={handleGoogleDriveCompleted}
+            onUrlImportCompleted={async (assetId, signal) => {
+              const latest = await fetchRawAssets(workspace.id);
+              if (signal.aborted) return;
+              if (!latest.some((asset) => asset.id === assetId)) throw new Error('Imported Raw asset is unavailable.');
+              setAssets(latest);
+              setSelectedAsset(assetId);
+            }}
           />
         )}
 

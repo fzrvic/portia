@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   FileUp,
   HardDrive,
@@ -11,6 +11,9 @@ import {
 import type { DatasetImportJob, GoogleDriveImportJob, KaggleSearchResult, RawAsset, RawFile, Workspace } from '../../services/api';
 import { KaggleImportPanel } from '../KaggleImportPanel';
 import { GoogleDriveImportPanel } from '../GoogleDriveImportPanel';
+import { UrlImportPanel } from '../UrlImportPanel';
+import { savedUrlImportJob } from '../../services/urlImportSession';
+import { fetchUrlImportCapability } from '../../services/api';
 import { RawExplorerTree } from './RawExplorerTree';
 
 interface RawIngestionSectionProps {
@@ -47,8 +50,9 @@ interface RawIngestionSectionProps {
   }) => Promise<GoogleDriveImportJob>;
   onGoogleDriveGetJob: (jobId: string) => Promise<GoogleDriveImportJob>;
   onGoogleDriveCompleted: () => Promise<void>;
-  activeSubTab?: 'upload' | 'kaggle' | 'google-drive' | 'inspect';
-  onSubTabChange?: (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => void;
+  onUrlImportCompleted: (assetId: string, signal: AbortSignal) => Promise<void>;
+  activeSubTab?: 'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect';
+  onSubTabChange?: (tab: 'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect') => void;
 }
 
 const formatBytes = (value: number) =>
@@ -75,15 +79,28 @@ export function RawIngestionSection({
   onGoogleDriveStartJob,
   onGoogleDriveGetJob,
   onGoogleDriveCompleted,
+  onUrlImportCompleted,
   activeSubTab = 'upload',
   onSubTabChange,
 }: RawIngestionSectionProps) {
-  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle' | 'google-drive' | 'inspect'>('upload');
+  const [internalSubTab, setInternalSubTab] = useState<'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect'>('upload');
   const subTab = onSubTabChange ? activeSubTab : internalSubTab;
-  const setSubTab = (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => {
+  const setSubTab = (tab: 'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect') => {
     if (onSubTabChange) onSubTabChange(tab);
     else setInternalSubTab(tab);
   };
+
+  const [urlAvailability, setUrlAvailability] = useState<{ workspaceId: string; enabled: boolean } | null>(null);
+  const urlEnabled = urlAvailability?.workspaceId === workspace.id && urlAvailability.enabled;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchUrlImportCapability(workspace.id, controller.signal)
+      .then((enabled) => {
+        if (!controller.signal.aborted) setUrlAvailability({ workspaceId: workspace.id, enabled });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [workspace.id]);
 
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
@@ -158,6 +175,7 @@ export function RawIngestionSection({
             onDeleteAsset={onDeleteAsset}
             onToggleFile={onToggleFile}
             subTab={subTab}
+            showUrlImport={urlEnabled || subTab === 'url' || Boolean(savedUrlImportJob(workspace.id))}
             onSubTabChange={setSubTab}
           />
         </aside>
@@ -286,6 +304,14 @@ export function RawIngestionSection({
                 setSubTab('inspect');
               }}
             />
+          )}
+
+          {subTab === 'url' && (
+            <UrlImportPanel key={workspace.id} workspaceId={workspace.id} enabled={urlEnabled}
+              onCompleted={async (assetId, signal) => {
+                await onUrlImportCompleted(assetId, signal);
+                if (!signal.aborted) setSubTab('inspect');
+              }} />
           )}
 
           {/* Sub-tab 3: Selected Asset Details & Extracted File Preview Pane */}

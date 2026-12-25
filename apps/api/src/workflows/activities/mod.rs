@@ -25,6 +25,7 @@ mod task_context;
 mod workspace_lake_refresh;
 
 pub struct JobActivities {
+    pub(super) url_import_runner: crate::raw_assets::url::runner::UrlImportRunner,
     pub(super) workspace_lake_refresh_service:
         crate::datasets::DatasetMaterializationService,
     pub(super) dbt_materialization_service: crate::dbt::DbtMaterializationService,
@@ -41,6 +42,7 @@ pub struct JobActivities {
 
 impl JobActivities {
     pub fn new(
+        url_import_runner: crate::raw_assets::url::runner::UrlImportRunner,
         workspace_lake_refresh_service: crate::datasets::DatasetMaterializationService,
         dbt_materialization_service: crate::dbt::DbtMaterializationService,
         lake_ingestion_service: crate::lake::ingestion::LakeIngestionService,
@@ -50,6 +52,7 @@ impl JobActivities {
         query_execution_runner_service: crate::query_execution::runner::QueryExecutionRunnerService,
     ) -> Self {
         Self {
+            url_import_runner,
             workspace_lake_refresh_service,
             dbt_materialization_service,
             lake_ingestion_service,
@@ -83,6 +86,26 @@ pub use workspace_lake_refresh::WorkspaceLakeRefreshActivityInput;
 /// stable while each bounded context owns its executable implementation.
 #[activities]
 impl JobActivities {
+    #[activity]
+    pub async fn run_url_import(
+        self: Arc<Self>,
+        ctx: ActivityContext,
+        input: crate::raw_assets::url::model::UrlImportIdentity,
+    ) -> Result<(), ActivityError> {
+        let attempt = ctx.info().attempt;
+        self.url_import_runner.run(input, attempt, &task_context::TemporalTaskContext::new(ctx))
+            .await.map_err(activity_error)
+    }
+
+    #[activity]
+    pub async fn finalize_failed_url_import(
+        self: Arc<Self>,
+        _ctx: ActivityContext,
+        input: crate::raw_assets::url::model::UrlImportIdentity,
+    ) -> Result<(), ActivityError> {
+        self.url_import_runner.finalize_failed(input).await.map_err(activity_error)
+    }
+
     #[activity]
     pub async fn run_kaggle_import(
         self: Arc<Self>,

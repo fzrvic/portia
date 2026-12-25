@@ -274,3 +274,18 @@ impl From<crate::dbt::model::DbtMaterializationRun> for DbtMaterializationRunRes
         }
     }
 }
+
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct UrlImportInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) url: String,
+    pub(crate) name: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) file_name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct UrlImportStatusInput {
+    pub(crate) workspace_id: Uuid,
+    pub(crate) job_id: Uuid,
+}

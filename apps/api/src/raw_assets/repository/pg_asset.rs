@@ -61,6 +61,13 @@ impl RawAssetRow {
                 file_name: Some(self.name.clone()),
                 source_metadata: self.metadata.clone(),
             },
+            "URL" => ImportProvider::Url {
+                source_host: self.metadata.get("source_host").and_then(|value| value.as_str())
+                    .unwrap_or_default().to_string(),
+                file_name: self.metadata.get("file_name").and_then(|value| value.as_str())
+                    .unwrap_or(&self.name).to_string(),
+                imported_at: self.created_at,
+            },
             _ => ImportProvider::DirectUpload {
                 file_name: self.name.clone(),
             },
@@ -114,6 +121,61 @@ pub struct PostgresRawRepository {
 impl PostgresRawRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+}
+
+impl PostgresRawRepository {
+    pub(crate) async fn insert_raw_asset(
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        workspace_id: Uuid,
+        name: String,
+        description: Option<String>,
+        source_type: &str,
+        original_path: String,
+        metadata: serde_json::Value,
+        files: Vec<(String, String, i64)>,
+    ) -> Result<RawAsset, String> {
+        let row = sqlx::query_as::<_, RawAssetRow>(
+            "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *"
+        )
+        .bind(id)
+        .bind(workspace_id)
+        .bind(name)
+        .bind(description)
+        .bind(source_type)
+        .bind(original_path)
+        .bind(metadata)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let mut domain_files = Vec::new();
+        for (relative_path, format, size_bytes) in files {
+            let file_id = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4, $5)"
+            )
+            .bind(file_id)
+            .bind(id)
+            .bind(&relative_path)
+            .bind(&format)
+            .bind(size_bytes)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            domain_files.push(RawFile::new(
+                file_id,
+                id,
+                &relative_path,
+                &relative_path,
+                size_bytes,
+                None,
+                Utc::now(),
+            )?);
+        }
+        row.to_domain(domain_files)
     }
 }
 
@@ -206,47 +268,11 @@ impl RawRepository for PostgresRawRepository {
         files: Vec<(String, String, i64)>,
     ) -> Result<RawAsset, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-        let row = sqlx::query_as::<_, RawAssetRow>(
-            "INSERT INTO raw_assets (id, workspace_id, name, description, source_type, original_path, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *"
-        )
-        .bind(id)
-        .bind(workspace_id)
-        .bind(name)
-        .bind(description)
-        .bind(source_type)
-        .bind(original_path)
-        .bind(metadata)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        let mut domain_files = Vec::new();
-        for (relative_path, format, size_bytes) in files {
-            let file_id = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO raw_files (id, raw_asset_id, relative_path, format, size_bytes) VALUES ($1, $2, $3, $4, $5)"
-            )
-            .bind(file_id)
-            .bind(id)
-            .bind(&relative_path)
-            .bind(&format)
-            .bind(size_bytes)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-
-            domain_files.push(RawFile::new(
-                file_id,
-                id,
-                &relative_path,
-                &relative_path,
-                size_bytes,
-                None,
-                Utc::now(),
-            )?);
-        }
+        let asset = Self::insert_raw_asset(
+            &mut tx, id, workspace_id, name, description, source_type, original_path, metadata, files,
+        ).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
-        row.to_domain(domain_files)
+        Ok(asset)
     }
 
     async fn delete_raw_asset(

@@ -382,14 +382,14 @@ pub(super) fn kaggle_error(error: reqwest::Error) -> String {
 
 #[derive(Clone)]
 pub struct KaggleDownloadProvider {
-    client: KaggleClient,
+    client: Option<KaggleClient>,
 }
 
 impl KaggleDownloadProvider {
-    pub fn new() -> Result<Self, String> {
-        Ok(Self {
-            client: KaggleClient::from_env_or_err()?,
-        })
+    pub fn from_env() -> Self {
+        Self {
+            client: KaggleClient::from_env(),
+        }
     }
 }
 
@@ -404,6 +404,8 @@ impl crate::raw_assets::KaggleImporter for KaggleDownloadProvider {
         progress: &dyn ImportProgress,
     ) -> Result<(), String> {
         self.client
+            .as_ref()
+            .ok_or_else(|| "Kaggle API token is not configured on the worker instance".to_string())?
             .download_with_progress(dataset_ref, file_name, target, max_bytes, progress)
             .await
     }
@@ -422,5 +424,26 @@ impl KaggleSubmissionClient for KaggleClient {
     }
     async fn asset(&self, dataset_ref: &str, file_name: &str) -> Result<KaggleAsset, String> {
         KaggleClient::asset(self, dataset_ref, file_name).await
+    }
+}
+
+#[cfg(test)]
+mod download_provider_tests {
+    use super::*;
+    use crate::raw_assets::progress::MockImportProgress;
+    use crate::raw_assets::KaggleImporter;
+
+    #[tokio::test]
+    async fn download_reports_missing_credentials() {
+        let provider = KaggleDownloadProvider { client: None };
+        let progress = MockImportProgress::new();
+        let target = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let error = provider
+            .download("owner/dataset", "file.csv", &target, 1024, &progress)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, "Kaggle API token is not configured on the worker instance");
+        assert!(!target.exists());
     }
 }

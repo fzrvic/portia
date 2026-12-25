@@ -26,6 +26,7 @@ pub struct AppState {
     pub pool: sqlx::PgPool,
     pub query_jobs: query_execution::manager::QueryJobManager,
     pub kaggle_imports: raw_assets::kaggle::service::KaggleImportManager,
+    pub url_imports: raw_assets::url::service::UrlImportService,
     pub google_drive_imports: raw_assets::google_drive::service::GoogleDriveImportManager,
     pub temporal: temporal::TemporalClient,
     pub workspace_repo: Arc<dyn workspaces::WorkspaceRepository>,

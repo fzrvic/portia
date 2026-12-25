@@ -84,6 +84,18 @@ The backend is the execution authority. Raw assets and DuckLake Parquet data are
 
 The API image downloads the version-matched DuckLake and SQLite DuckDB extensions while building, then copies them into the runtime image. The running API never downloads extensions, so the production container does not require extension-repository network access.
 
+### Public URL imports
+
+In Data Repository → Raw Data, choose **URL** to import a direct public HTTP or HTTPS link to a CSV, JSON Lines, Parquet, SQLite, or ZIP file. The status panel shows download progress and opens the resulting Raw asset. For links without a usable filename, supply a filename and supported extension. The same job can be started and inspected through the MCP tools `import_url` and `get_url_import_status`.
+
+The feature defaults to disabled. Apply database migrations and update all workers on the job queue before setting `URL_IMPORT_ENABLED=true` on the API. The default worker mode requires direct DNS and network access to public origins. URL downloads use the worker’s destination policy, verified HTTPS, and default HTTP and HTTPS ports. Set `URL_IMPORT_MAX_BYTES` on the API to adjust the default 1 GiB limit for downloads and expanded ZIP content. ZIP imports support up to 1,000 archive entries.
+
+For deployments that require a proxy, set `URL_IMPORT_TRUSTED_PROXY_URL` on every URL import worker to an operator-controlled HTTP or HTTPS proxy. Set `URL_IMPORT_PROXY_ALLOWED_HOSTS` to a comma-separated list of exact DNS names, such as `earthquake.usgs.gov`. Proxy mode accepts HTTPS on port 443 and checks the allowlist on each redirect. If the proxy requires a private certificate authority, set `URL_IMPORT_PROXY_CA_FILE` to a readable PEM bundle inside the worker. TLS certificate and hostname verification remain enabled.
+
+The proxy must enforce public IP destinations when it connects, including blocking loopback, private, link-local, and metadata addresses. The worker's hostname list adds a separate restriction. Enable this mode only after verifying those proxy guarantees and confirming the proxy is reachable from the worker. The worker uses the explicitly configured proxy for these requests and fails invalid settings at startup.
+
+For rollback, turn off `URL_IMPORT_ENABLED` first, then let the upgraded workers drain accepted jobs before replacing them. Status remains accessible while submission is disabled.
+
 ### Kaggle imports
 
 Kaggle search and download run only in the API container. Set `KAGGLE_API_TOKEN` in an untracked `.env` file for local Compose or inject it with the production secret mechanism; never expose it to the browser or commit it. The current integration is intended for this single-user deployment. It searches the first 10 title matches and accepts direct `.sqlite`, `.sqlite3`, or `.db` files, plus `.zip` archives containing exactly one SQLite file. Kaggle downloads delivered as ZIPs are detected by their contents even when the selected source name is `.sqlite`. Each import requires an in-app license acknowledgement and becomes a raw repository asset; its SQLite tables are validated when the user explicitly imports that raw file into DuckLake.

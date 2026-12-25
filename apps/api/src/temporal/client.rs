@@ -16,7 +16,7 @@ use crate::workflows::{
     lake_ingestion::{LakeIngestionInput, LakeIngestionWorkflow},
     query_execution::{QueryExecutionInput, QueryExecutionWorkflow},
     workspace_lake_refresh::{WorkspaceLakeRefreshInput, WorkspaceLakeRefreshWorkflow},
-    JOB_TASK_QUEUE,
+    url_import::UrlImportWorkflow, JOB_TASK_QUEUE,
 };
 
 #[derive(Clone)]
@@ -253,6 +253,16 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                         ))
                     })?;
                 self.start_google_drive_import(input).await
+            }
+            DurableTaskKind::UrlRawImport => {
+                let input: crate::raw_assets::url::model::UrlImportIdentity =
+                    serde_json::from_value(envelope.command_payload.clone())
+                        .map_err(|_| WorkflowLaunchError::Failed("Invalid URL import payload".into()))?;
+                self.client.start_workflow(
+                    UrlImportWorkflow::run,
+                    input,
+                    Self::options(envelope.workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                ).await.map(|_| envelope.workflow_id.clone()).map_err(|error| error.to_string())
             }
             DurableTaskKind::DbtMaterialization => {
                 let input: DbtMaterializationInput =

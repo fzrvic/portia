@@ -6,6 +6,67 @@ info:
 servers:
   - url: /api
 paths:
+  /workspaces/{workspaceId}/raw/url/capability:
+    get:
+      summary: Check whether new public URL imports are enabled
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses:
+        '200':
+          description: URL import availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: {type: boolean}
+        '404': {description: Workspace not found}
+  /workspaces/{workspaceId}/raw/url/import-jobs:
+    post:
+      summary: Start a durable import from a public HTTP or HTTPS file URL
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: {type: string, format: uri, maxLength: 8192, writeOnly: true}
+                name: {type: string}
+                description: {type: string, maxLength: 4096}
+                file_name: {type: string, maxLength: 255}
+      responses:
+        '202':
+          description: Durable URL import accepted
+          headers:
+            Location:
+              description: API path for the workspace-scoped status resource
+              required: true
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UrlImportJob'}
+        '400': {description: Invalid URL or metadata}
+        '404': {description: Workspace not found}
+        '503': {description: URL import submission is disabled}
+  /workspaces/{workspaceId}/raw/url/import-jobs/{jobId}:
+    get:
+      summary: Read the status of a workspace URL import
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Current import state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UrlImportJob'}
+        '404': {description: Job not found in this workspace}
   /workspaces/{workspaceId}/environments:
     get:
       summary: List active DuckDB query environments
@@ -239,6 +300,25 @@ components:
       description: Raw assets
       content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RawAsset'}}}}
   schemas:
+    UrlImportJob:
+      type: object
+      required: [id, workspace_id, source_host, display_name, status, bytes_downloaded, max_bytes, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid}
+        raw_asset_id: {type: [string, 'null'], format: uuid}
+        source_host: {type: string}
+        display_name: {type: string}
+        file_name: {type: [string, 'null']}
+        status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED]}
+        bytes_downloaded: {type: integer, format: int64, minimum: 0}
+        max_bytes: {type: integer, format: int64, minimum: 1}
+        total_bytes: {type: [integer, 'null'], format: int64}
+        error_code: {type: [string, 'null']}
+        error_message: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        completed_at: {type: [string, 'null'], format: date-time}
     DataEnvironment:
       type: object
       required: [id, workspace_id, name, provider_type, engine_type, storage_type, config, created_at]

@@ -66,9 +66,11 @@ mod tests {
                 "delete_workspace",
                 "execute_sql",
                 "get_dbt_materialization",
+                "get_url_import_status",
                 "import_google_drive",
                 "import_kaggle",
                 "import_raw_files_to_lake",
+                "import_url",
                 "save_query_as_lake_table",
                 "search_kaggle",
                 "start_dbt_materialization",
@@ -202,6 +204,26 @@ impl McpServer {
         Parameters(p): Parameters<DriveImportInput>,
     ) -> Result<CallToolResult, McpError> {
         self.import_google_drive_impl(Parameters(p)).await
+    }
+
+    #[tool(description = "Start a durable Raw import from a public HTTP or HTTPS file URL")]
+    async fn import_url(
+        &self,
+        Parameters(p): Parameters<UrlImportInput>,
+    ) -> Result<CallToolResult, McpError> {
+        self.import_url_impl(p).await
+    }
+
+    #[tool(description = "Read the current state of a URL import in a workspace")]
+    async fn get_url_import_status(
+        &self,
+        Parameters(p): Parameters<UrlImportStatusInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let job = self.state.url_imports.status(p.workspace_id, p.job_id)
+            .await
+            .map_err(crate::error::mcp_error)?
+            .ok_or_else(|| crate::error::mcp_error("URL import job not found"))?;
+        crate::error::mcp_structured(job)
     }
 
     #[tool(description = "Permanently delete a Raw asset; requires exact name confirmation")]

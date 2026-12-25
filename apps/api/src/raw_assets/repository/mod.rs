@@ -25,3 +25,12 @@ pub use pg_asset::PostgresRawRepository;
 pub use pg_google_drive_job::PostgresGoogleDriveJobRepository;
 
 pub use pg_job::PostgresRawJobRepository;
+
+mod pg_url_job;
+mod url_job;
+
+pub use pg_url_job::PostgresUrlJobRepository;
+pub use url_job::{CreateUrlJobError, UrlAssetFiles, UrlImportAttempt, UrlImportExecutionRepository, UrlJobRepository};
+
+#[cfg(test)]
+pub use url_job::MockUrlJobRepository;

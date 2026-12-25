@@ -25,8 +25,9 @@ interface RawExplorerTreeProps {
   onSelectAsset: (assetId: string) => void;
   onDeleteAsset: (assetId: string, name: string) => void;
   onToggleFile: (fileId: string) => void;
-  subTab: 'upload' | 'kaggle' | 'google-drive' | 'inspect';
-  onSubTabChange: (tab: 'upload' | 'kaggle' | 'google-drive' | 'inspect') => void;
+  showUrlImport?: boolean;
+  subTab: 'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect';
+  onSubTabChange: (tab: 'upload' | 'kaggle' | 'google-drive' | 'url' | 'inspect') => void;
 }
 
 export function RawExplorerTree({
@@ -39,6 +40,7 @@ export function RawExplorerTree({
   onDeleteAsset,
   onToggleFile,
   subTab,
+  showUrlImport,
   onSubTabChange,
 }: RawExplorerTreeProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -79,12 +81,12 @@ export function RawExplorerTree({
     }
   };
 
-  const isImportFocusMode = subTab === 'upload' || subTab === 'kaggle' || subTab === 'google-drive';
+  const isImportFocusMode = subTab === 'upload' || subTab === 'kaggle' || subTab === 'google-drive' || subTab === 'url';
 
   return (
     <div className="flex flex-col h-full space-y-3">
       {/* Explorer Action Mode Buttons */}
-      <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1 gap-0.5">
+      <div className="flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-100 p-1 gap-0.5">
         <button
           type="button"
           onClick={() => onSubTabChange('upload')}
@@ -115,6 +117,13 @@ export function RawExplorerTree({
           <Cloud className="h-3.5 w-3.5" />
           Drive
         </button>
+        {showUrlImport && (
+          <button type="button" onClick={() => onSubTabChange('url')}
+            aria-pressed={subTab === 'url'}
+            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-semibold ${subTab === 'url' ? 'bg-cyan-600 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
+            URL
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onSubTabChange('inspect')}

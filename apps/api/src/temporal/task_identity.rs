@@ -10,6 +10,7 @@ use uuid::Uuid;
 pub enum DurableTaskKind {
     KaggleRawImport,
     GoogleDriveRawImport,
+    UrlRawImport,
     LakeIngestion,
     DatasetReconciliation,
     QueryExecution,
@@ -22,6 +23,7 @@ impl DurableTaskKind {
         match self {
             Self::KaggleRawImport => "kaggle_raw_import",
             Self::GoogleDriveRawImport => "google_drive_raw_import",
+            Self::UrlRawImport => "url_raw_import",
             Self::LakeIngestion => "lake_ingestion",
             Self::DatasetReconciliation => "dataset_reconciliation",
             Self::QueryExecution => "query_execution",
@@ -34,6 +36,7 @@ impl DurableTaskKind {
         match self {
             Self::KaggleRawImport => "kaggle-import-",
             Self::GoogleDriveRawImport => "google-drive-import-",
+            Self::UrlRawImport => "url-import-",
             Self::LakeIngestion => "lake-import-",
             Self::DatasetReconciliation => "dataset-reconciliation-",
             Self::QueryExecution => "query-execution-",
@@ -51,6 +54,8 @@ impl DurableTaskKind {
             (Self::KaggleRawImport, suffix)
         } else if let Some(suffix) = workflow_id.strip_prefix("google-drive-import-") {
             (Self::GoogleDriveRawImport, suffix)
+        } else if let Some(suffix) = workflow_id.strip_prefix("url-import-") {
+            (Self::UrlRawImport, suffix)
         } else if let Some(suffix) = workflow_id.strip_prefix("lake-import-") {
             (Self::LakeIngestion, suffix)
         } else if let Some(suffix) = workflow_id.strip_prefix("dataset-reconciliation-") {
@@ -87,6 +92,7 @@ impl FromStr for DurableTaskKind {
                 Ok(Self::GoogleDriveRawImport)
             }
             "lake_ingestion" | "lake_import" | "lake" => Ok(Self::LakeIngestion),
+            "url_raw_import" => Ok(Self::UrlRawImport),
             "dataset_reconciliation" | "dataset" => Ok(Self::DatasetReconciliation),
             "query_execution" | "query" => Ok(Self::QueryExecution),
             "workspace_lake_refresh" | "lake_refresh" => Ok(Self::WorkspaceLakeRefresh),
@@ -137,6 +143,7 @@ pub mod tests {
     fn test_durable_task_kind_mapping_and_parsing() {
         let all_kinds = [
             (DurableTaskKind::KaggleRawImport, "kaggle_raw_import", "kaggle-import-"),
+            (DurableTaskKind::UrlRawImport, "url_raw_import", "url-import-"),
             (DurableTaskKind::GoogleDriveRawImport, "google_drive_raw_import", "google-drive-import-"),
             (DurableTaskKind::LakeIngestion, "lake_ingestion", "lake-import-"),
             (DurableTaskKind::DatasetReconciliation, "dataset_reconciliation", "dataset-reconciliation-"),
