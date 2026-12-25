@@ -1,4 +1,5 @@
-FROM rust:1.100.1-slim-bookworm AS builder
+# The locked SQLx 0.8.0 relies on the older never-type fallback.
+FROM rust:1.96.0-slim-bookworm AS builder
 
 ARG CARGO_BUILD_JOBS=1
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} \
