@@ -1,0 +1,1383 @@
+{
+  "schema_version": 1,
+  "temporal": {
+    "namespace": "default",
+    "rust_task_queue": "portia-jobs",
+    "python_task_queue": "portia-jobs-py-v1",
+    "dbt_runner_task_queue": "portia-dbt-runner"
+  },
+  "dispatch_policy": {
+    "max_attempts": 10,
+    "statuses": [
+      "PENDING",
+      "LEASED",
+      "ACKNOWLEDGED",
+      "FAILED"
+    ],
+    "leasable_statuses": [
+      "PENDING",
+      "LEASED"
+    ],
+    "terminal_statuses": [
+      "ACKNOWLEDGED",
+      "FAILED"
+    ]
+  },
+  "task_statuses": {
+    "values": [
+      "QUEUED",
+      "RUNNING",
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED"
+    ],
+    "active": [
+      "QUEUED",
+      "RUNNING"
+    ],
+    "terminal": [
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED"
+    ],
+    "allowed_transitions": {
+      "QUEUED": [
+        "RUNNING",
+        "FAILED",
+        "CANCELLED"
+      ],
+      "RUNNING": [
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED"
+      ],
+      "COMPLETED": [],
+      "FAILED": [],
+      "CANCELLED": []
+    }
+  },
+  "workflow_execution_statuses": {
+    "values": [
+      "RUNNING",
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED",
+      "TERMINATED",
+      "TIMED_OUT",
+      "NOT_FOUND"
+    ],
+    "terminal": [
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED",
+      "TERMINATED",
+      "TIMED_OUT",
+      "NOT_FOUND"
+    ]
+  },
+  "invalid_workflow_ids": [
+    "",
+    "invalid-prefix-11111111-1111-4111-8111-111111111111",
+    "kaggle-import-not-a-uuid",
+    "lake-import-xyz",
+    "url-import-"
+  ],
+  "invalid_task_kinds": [
+    "",
+    "unknown_kind",
+    "spark_job"
+  ],
+  "outbox_envelope_example": {
+    "id": "99999999-9999-4999-8999-999999999999",
+    "task_kind": "query_execution",
+    "task_id": "22222222-2222-4222-8222-222222222222",
+    "workspace_id": "11111111-1111-4111-8111-111111111111",
+    "workflow_id": "query-execution-22222222-2222-4222-8222-222222222222",
+    "schema_version": 1,
+    "command_payload": {
+      "execution_id": "22222222-2222-4222-8222-222222222222",
+      "workspace_id": "11111111-1111-4111-8111-111111111111",
+      "environment_provider": "DUCKDB",
+      "environment_db_path": "/app/data/env_storage/11111111-1111-4111-8111-111111111111/env.duckdb",
+      "sql_text": "SELECT 1 AS ok",
+      "purpose": "EDITOR"
+    },
+    "status": "PENDING",
+    "attempt": 0,
+    "next_attempt_at": "2026-12-30T00:00:00Z",
+    "leased_until": null,
+    "error_message": null,
+    "created_at": "2026-12-30T00:00:00Z",
+    "updated_at": "2026-12-30T00:00:00Z"
+  },
+  "workflows": [
+    {
+      "task_kind": "kaggle_raw_import",
+      "task_kind_aliases": [
+        "kaggle_raw_import",
+        "kaggle_import",
+        "kaggle"
+      ],
+      "workflow_prefix": "kaggle-import-",
+      "legacy_mcp_prefix": "kaggle-",
+      "rust_workflow_name": "KaggleImportWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "kaggle-import-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "dataset_ref": "example-owner/example-dataset",
+        "file_name": "data.csv",
+        "display_name": "Example Kaggle Dataset",
+        "description": "Sanitized Kaggle import fixture",
+        "source_metadata": {
+          "provider": "kaggle"
+        },
+        "max_bytes": 1048576
+      },
+      "legacy_workflow_input": null,
+      "command_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "dataset_ref": "example-owner/example-dataset",
+        "file_name": "data.csv",
+        "display_name": "Example Kaggle Dataset",
+        "description": "Sanitized Kaggle import fixture",
+        "source_metadata": {
+          "provider": "kaggle"
+        },
+        "max_bytes": 1048576
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_kaggle_import",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_ref": "example-owner/example-dataset",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": "Sanitized Kaggle import fixture",
+            "source_metadata": {
+              "provider": "kaggle"
+            },
+            "max_bytes": 1048576
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "raw_asset_id": "33333333-3333-4333-8333-333333333333",
+            "files_imported": 1
+          }
+        }
+      ],
+      "workflow_output": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "raw_asset_id": "33333333-3333-4333-8333-333333333333",
+        "files_imported": 1
+      },
+      "invalid_command_examples": [
+        {
+          "name": "nil_job_id",
+          "payload": {
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_ref": "example-owner/example-dataset",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": null,
+            "source_metadata": {
+              "provider": "kaggle"
+            },
+            "max_bytes": 1048576
+          },
+          "expected_error_substring": "Job ID cannot be nil"
+        },
+        {
+          "name": "nil_workspace_id",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "00000000-0000-0000-0000-000000000000",
+            "dataset_ref": "example-owner/example-dataset",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": null,
+            "source_metadata": {
+              "provider": "kaggle"
+            },
+            "max_bytes": 1048576
+          },
+          "expected_error_substring": "Workspace ID cannot be nil"
+        },
+        {
+          "name": "empty_dataset_ref",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_ref": "   ",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": null,
+            "source_metadata": {
+              "provider": "kaggle"
+            },
+            "max_bytes": 1048576
+          },
+          "expected_error_substring": "Dataset ref cannot be empty"
+        },
+        {
+          "name": "forbidden_token_in_source_metadata",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_ref": "example-owner/example-dataset",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": null,
+            "source_metadata": {
+              "api_token": "redacted-dummy"
+            },
+            "max_bytes": 1048576
+          },
+          "expected_error_substring": "Credential-bearing field 'api_token' forbidden in command payload"
+        },
+        {
+          "name": "forbidden_key_in_source_metadata",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_ref": "example-owner/example-dataset",
+            "file_name": "data.csv",
+            "display_name": "Example Kaggle Dataset",
+            "description": null,
+            "source_metadata": {
+              "api_key": "redacted-dummy"
+            },
+            "max_bytes": 1048576
+          },
+          "expected_error_substring": "Credential-bearing field 'api_key' forbidden in command payload"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "SERVICE_UNAVAILABLE",
+          "message": "Kaggle API credentials are not configured",
+          "retryable": false
+        },
+        {
+          "code": "CONFLICT",
+          "message": "Dataset is already in the repository",
+          "retryable": false
+        },
+        {
+          "code": "LIMIT_EXCEEDED",
+          "message": "Download exceeds max_bytes limit",
+          "retryable": false
+        },
+        {
+          "code": "CANCELLED",
+          "message": "Kaggle import activity was cancelled",
+          "retryable": false
+        }
+      ]
+    },
+    {
+      "task_kind": "google_drive_raw_import",
+      "task_kind_aliases": [
+        "google_drive_raw_import",
+        "google_drive_import",
+        "google_drive",
+        "google-drive"
+      ],
+      "workflow_prefix": "google-drive-import-",
+      "legacy_mcp_prefix": "google-drive-",
+      "rust_workflow_name": "GoogleDriveImportWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "google-drive-import-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "file_id": "gdrive-file-synthetic-001",
+        "file_name": "data.csv",
+        "display_name": "Example Drive File",
+        "description": null,
+        "source_metadata": {
+          "provider": "gdrive",
+          "folder": "root"
+        },
+        "max_bytes": 2097152
+      },
+      "legacy_workflow_input": null,
+      "command_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "file_id": "gdrive-file-synthetic-001",
+        "file_name": "data.csv",
+        "display_name": "Example Drive File",
+        "description": null,
+        "source_metadata": {
+          "provider": "gdrive",
+          "folder": "root"
+        },
+        "max_bytes": 2097152
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_google_drive_import",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "file_id": "gdrive-file-synthetic-001",
+            "file_name": "data.csv",
+            "display_name": "Example Drive File",
+            "description": null,
+            "source_metadata": {
+              "provider": "gdrive",
+              "folder": "root"
+            },
+            "max_bytes": 2097152
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "raw_asset_id": "44444444-4444-4444-8444-444444444444",
+            "files_imported": 1
+          }
+        }
+      ],
+      "workflow_output": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "raw_asset_id": "44444444-4444-4444-8444-444444444444",
+        "files_imported": 1
+      },
+      "invalid_command_examples": [
+        {
+          "name": "nil_job_id",
+          "payload": {
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "file_id": "gdrive-file-synthetic-001",
+            "file_name": "data.csv",
+            "display_name": "Example Drive File",
+            "description": null,
+            "source_metadata": {
+              "provider": "gdrive"
+            },
+            "max_bytes": 2097152
+          },
+          "expected_error_substring": "Job ID cannot be nil"
+        },
+        {
+          "name": "empty_file_id",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "file_id": "",
+            "file_name": "data.csv",
+            "display_name": "Example Drive File",
+            "description": null,
+            "source_metadata": {
+              "provider": "gdrive"
+            },
+            "max_bytes": 2097152
+          },
+          "expected_error_substring": "File ID cannot be empty"
+        },
+        {
+          "name": "forbidden_token_in_source_metadata",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "file_id": "gdrive-file-synthetic-001",
+            "file_name": "data.csv",
+            "display_name": "Example Drive File",
+            "description": null,
+            "source_metadata": {
+              "token": "redacted-dummy"
+            },
+            "max_bytes": 2097152
+          },
+          "expected_error_substring": "Credential-bearing field 'token' forbidden in command payload"
+        },
+        {
+          "name": "forbidden_secret_in_source_metadata",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "file_id": "gdrive-file-synthetic-001",
+            "file_name": "data.csv",
+            "display_name": "Example Drive File",
+            "description": null,
+            "source_metadata": {
+              "client_secret": "redacted-dummy"
+            },
+            "max_bytes": 2097152
+          },
+          "expected_error_substring": "Credential-bearing field 'client_secret' forbidden in command payload"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "PROVIDER_TRANSIENT",
+          "message": "Google Drive download failed temporarily",
+          "retryable": true
+        },
+        {
+          "code": "CANCELLED",
+          "message": "Google Drive import activity was cancelled",
+          "retryable": false
+        }
+      ]
+    },
+    {
+      "task_kind": "url_raw_import",
+      "task_kind_aliases": [
+        "url_raw_import"
+      ],
+      "workflow_prefix": "url-import-",
+      "legacy_mcp_prefix": null,
+      "rust_workflow_name": "UrlImportWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "url-import-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222"
+      },
+      "legacy_workflow_input": null,
+      "command_input": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "job_id": "22222222-2222-4222-8222-222222222222"
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_url_import",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "runner_heartbeat_interval_seconds": 5,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "22222222-2222-4222-8222-222222222222"
+          },
+          "legacy_input_example": null,
+          "output_example": null
+        },
+        {
+          "name": "JobActivities::finalize_failed_url_import",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "22222222-2222-4222-8222-222222222222"
+          },
+          "legacy_input_example": null,
+          "output_example": null
+        }
+      ],
+      "workflow_output": null,
+      "invalid_command_examples": [
+        {
+          "name": "nil_job_id",
+          "payload": {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "00000000-0000-0000-0000-000000000000"
+          },
+          "expected_error_substring": "Job ID cannot be nil",
+          "rust_validates": false
+        },
+        {
+          "name": "nil_workspace_id",
+          "payload": {
+            "workspace_id": "00000000-0000-0000-0000-000000000000",
+            "job_id": "22222222-2222-4222-8222-222222222222"
+          },
+          "expected_error_substring": "Workspace ID cannot be nil",
+          "rust_validates": false
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "DESTINATION_BLOCKED",
+          "message": "URL destination is not permitted",
+          "retryable": false
+        },
+        {
+          "code": "REDIRECT_LIMIT",
+          "message": "URL redirected too many times or to an invalid location",
+          "retryable": false
+        },
+        {
+          "code": "DOWNLOAD_TOO_LARGE",
+          "message": "File exceeds the download limit",
+          "retryable": false
+        },
+        {
+          "code": "UNSUPPORTED_FORMAT",
+          "message": "URL did not return supported file content",
+          "retryable": false
+        },
+        {
+          "code": "SOURCE_UNAVAILABLE",
+          "message": "Source did not return a downloadable file",
+          "retryable": false
+        },
+        {
+          "code": "NETWORK_TRANSIENT",
+          "message": "Network or timeout error while downloading URL",
+          "retryable": true
+        },
+        {
+          "code": "CANCELLED",
+          "message": "URL import activity was cancelled",
+          "retryable": false
+        }
+      ]
+    },
+    {
+      "task_kind": "lake_ingestion",
+      "task_kind_aliases": [
+        "lake_ingestion",
+        "lake_import",
+        "lake"
+      ],
+      "workflow_prefix": "lake-import-",
+      "legacy_mcp_prefix": "lake-import-",
+      "rust_workflow_name": "LakeIngestionWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "lake-import-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "raw_file_ids": [
+          "55555555-5555-4555-8555-555555555555"
+        ],
+        "table_names": {
+          "55555555-5555-4555-8555-555555555555": "orders_raw"
+        }
+      },
+      "legacy_workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "command_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "raw_file_ids": [
+          "55555555-5555-4555-8555-555555555555"
+        ],
+        "table_names": {
+          "55555555-5555-4555-8555-555555555555": "orders_raw"
+        }
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_lake_import",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "raw_file_ids": [
+              "55555555-5555-4555-8555-555555555555"
+            ],
+            "table_names": {
+              "55555555-5555-4555-8555-555555555555": "orders_raw"
+            }
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "created_tables": 1
+          }
+        }
+      ],
+      "workflow_output": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "created_tables": 1
+      },
+      "invalid_command_examples": [
+        {
+          "name": "empty_raw_file_ids",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "raw_file_ids": [],
+            "table_names": {}
+          },
+          "expected_error_substring": "Raw file IDs cannot be empty"
+        },
+        {
+          "name": "nil_job_id",
+          "payload": {
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "raw_file_ids": [
+              "55555555-5555-4555-8555-555555555555"
+            ],
+            "table_names": {}
+          },
+          "expected_error_substring": "Job ID cannot be nil"
+        },
+        {
+          "name": "nil_workspace_id",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "00000000-0000-0000-0000-000000000000",
+            "raw_file_ids": [
+              "55555555-5555-4555-8555-555555555555"
+            ],
+            "table_names": {}
+          },
+          "expected_error_substring": "Workspace ID cannot be nil"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "RAW_FILE_NOT_FOUND",
+          "message": "Raw file not found in workspace",
+          "retryable": false
+        },
+        {
+          "code": "CATALOG_COMMIT_TRANSIENT",
+          "message": "Temporary catalog commit failure",
+          "retryable": true
+        }
+      ]
+    },
+    {
+      "task_kind": "dataset_reconciliation",
+      "task_kind_aliases": [
+        "dataset_reconciliation",
+        "dataset"
+      ],
+      "workflow_prefix": "dataset-reconciliation-",
+      "legacy_mcp_prefix": "dataset-",
+      "rust_workflow_name": "DatasetReconciliationWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "dataset-reconciliation-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "dataset_id": "66666666-6666-4666-8666-666666666666",
+        "operation": "CREATE",
+        "requested_name": "analytics",
+        "requested_description": "Analytics dataset",
+        "requested_table_ids": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      },
+      "legacy_workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "command_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "dataset_id": "66666666-6666-4666-8666-666666666666",
+        "operation": "CREATE",
+        "requested_name": "analytics",
+        "requested_description": "Analytics dataset",
+        "requested_table_ids": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_dataset_reconciliation",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_id": "66666666-6666-4666-8666-666666666666",
+            "operation": "CREATE",
+            "requested_name": "analytics",
+            "requested_description": "Analytics dataset",
+            "requested_table_ids": [
+              "77777777-7777-4777-8777-777777777777"
+            ]
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      ],
+      "workflow_output": {
+        "job_id": "22222222-2222-4222-8222-222222222222"
+      },
+      "invalid_command_examples": [
+        {
+          "name": "invalid_operation",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_id": "66666666-6666-4666-8666-666666666666",
+            "operation": "INVALID",
+            "requested_name": "analytics",
+            "requested_description": null,
+            "requested_table_ids": []
+          },
+          "expected_error_substring": "Invalid reconciliation operation: 'INVALID'"
+        },
+        {
+          "name": "create_missing_requested_name",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_id": "66666666-6666-4666-8666-666666666666",
+            "operation": "CREATE",
+            "requested_name": "   ",
+            "requested_description": null,
+            "requested_table_ids": []
+          },
+          "expected_error_substring": "Dataset name is required for CREATE"
+        },
+        {
+          "name": "nil_dataset_id",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "dataset_id": "00000000-0000-0000-0000-000000000000",
+            "operation": "DELETE",
+            "requested_name": null,
+            "requested_description": null,
+            "requested_table_ids": []
+          },
+          "expected_error_substring": "Dataset ID cannot be nil"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "DATASET_NOT_FOUND",
+          "message": "Dataset not found in workspace",
+          "retryable": false
+        },
+        {
+          "code": "RECONCILIATION_ERROR",
+          "message": "Dataset reconciliation failed",
+          "retryable": true
+        }
+      ]
+    },
+    {
+      "task_kind": "query_execution",
+      "task_kind_aliases": [
+        "query_execution",
+        "query"
+      ],
+      "workflow_prefix": "query-execution-",
+      "legacy_mcp_prefix": "query-execution-",
+      "rust_workflow_name": "QueryExecutionWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "query-execution-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 3600,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "execution_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "environment_provider": "DUCKDB",
+        "environment_db_path": "/app/data/env_storage/11111111-1111-4111-8111-111111111111/env.duckdb",
+        "sql_text": "SELECT 1 AS ok",
+        "purpose": "EDITOR"
+      },
+      "legacy_workflow_input": null,
+      "command_input": {
+        "execution_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "environment_provider": "DUCKDB",
+        "environment_db_path": "/app/data/env_storage/11111111-1111-4111-8111-111111111111/env.duckdb",
+        "sql_text": "SELECT 1 AS ok",
+        "purpose": "EDITOR"
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::run_query_execution",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 10,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 2
+          },
+          "command_input_example": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "DUCKDB",
+            "environment_db_path": "/app/data/env_storage/11111111-1111-4111-8111-111111111111/env.duckdb",
+            "sql_text": "SELECT 1 AS ok",
+            "purpose": "EDITOR"
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "columns": [
+              "ok"
+            ],
+            "rows": [
+              [
+                1
+              ]
+            ],
+            "row_count": 1,
+            "execution_time_ms": 4.2,
+            "truncated": false,
+            "error": null
+          }
+        }
+      ],
+      "workflow_output": {
+        "execution_id": "22222222-2222-4222-8222-222222222222",
+        "columns": [
+          "ok"
+        ],
+        "rows": [
+          [
+            1
+          ]
+        ],
+        "row_count": 1,
+        "execution_time_ms": 4.2,
+        "truncated": false,
+        "error": null
+      },
+      "workflow_output_error_example": {
+        "execution_id": "22222222-2222-4222-8222-222222222222",
+        "columns": [],
+        "rows": [],
+        "row_count": 0,
+        "execution_time_ms": 1.1,
+        "truncated": false,
+        "error": "Parser Error: syntax error at or near \"FROM\""
+      },
+      "invalid_command_examples": [
+        {
+          "name": "nil_execution_id",
+          "payload": {
+            "execution_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "DUCKDB",
+            "environment_db_path": "/app/data/env_storage/ws/env.duckdb",
+            "sql_text": "SELECT 1",
+            "purpose": "EDITOR"
+          },
+          "expected_error_substring": "Execution ID cannot be nil"
+        },
+        {
+          "name": "empty_sql_text",
+          "payload": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "DUCKDB",
+            "environment_db_path": "/app/data/env_storage/ws/env.duckdb",
+            "sql_text": "   ",
+            "purpose": "EDITOR"
+          },
+          "expected_error_substring": "SQL text cannot be empty"
+        },
+        {
+          "name": "empty_environment_provider",
+          "payload": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "",
+            "environment_db_path": "/app/data/env_storage/ws/env.duckdb",
+            "sql_text": "SELECT 1",
+            "purpose": "EDITOR"
+          },
+          "expected_error_substring": "Environment provider cannot be empty"
+        },
+        {
+          "name": "empty_environment_db_path",
+          "payload": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "DUCKDB",
+            "environment_db_path": "",
+            "sql_text": "SELECT 1",
+            "purpose": "EDITOR"
+          },
+          "expected_error_substring": "Environment database path cannot be empty"
+        },
+        {
+          "name": "empty_purpose",
+          "payload": {
+            "execution_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "environment_provider": "DUCKDB",
+            "environment_db_path": "/app/data/env_storage/ws/env.duckdb",
+            "sql_text": "SELECT 1",
+            "purpose": ""
+          },
+          "expected_error_substring": "Purpose cannot be empty"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "SQL_ERROR",
+          "message": "Parser Error: syntax error at or near \"FROM\"",
+          "retryable": false
+        },
+        {
+          "code": "CANCELLED",
+          "message": "Query cancelled",
+          "retryable": false
+        },
+        {
+          "code": "NOT_FOUND",
+          "message": "Query job not found",
+          "retryable": false
+        }
+      ]
+    },
+    {
+      "task_kind": "workspace_lake_refresh",
+      "task_kind_aliases": [
+        "workspace_lake_refresh",
+        "lake_refresh"
+      ],
+      "workflow_prefix": "workspace-lake-refresh-",
+      "legacy_mcp_prefix": null,
+      "rust_workflow_name": "WorkspaceLakeRefreshWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "workspace-lake-refresh-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": []
+      },
+      "workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "event_ids": [
+          "88888888-8888-4888-8888-888888888888"
+        ],
+        "scope": "FullWorkspace"
+      },
+      "legacy_workflow_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "event_ids": [
+          "88888888-8888-4888-8888-888888888888"
+        ],
+        "scope": "FullWorkspace"
+      },
+      "command_input": {
+        "job_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "event_ids": [
+          "88888888-8888-4888-8888-888888888888"
+        ],
+        "scope": "FullWorkspace"
+      },
+      "alternate_command_inputs": [
+        {
+          "job_id": "22222222-2222-4222-8222-222222222222",
+          "workspace_id": "11111111-1111-4111-8111-111111111111",
+          "event_ids": [
+            "88888888-8888-4888-8888-888888888888"
+          ],
+          "scope": {
+            "Tables": [
+              "77777777-7777-4777-8777-777777777777"
+            ]
+          }
+        }
+      ],
+      "activities": [
+        {
+          "name": "JobActivities::run_workspace_lake_refresh",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 3
+          },
+          "command_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "event_ids": [
+              "88888888-8888-4888-8888-888888888888"
+            ],
+            "scope": {
+              "Tables": [
+                "77777777-7777-4777-8777-777777777777"
+              ]
+            }
+          },
+          "legacy_input_example": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "event_ids": [
+              "88888888-8888-4888-8888-888888888888"
+            ],
+            "scope": "FullWorkspace"
+          },
+          "output_example": null
+        }
+      ],
+      "workflow_output": null,
+      "invalid_command_examples": [
+        {
+          "name": "nil_job_id",
+          "payload": {
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "event_ids": [],
+            "scope": "FullWorkspace"
+          },
+          "expected_error_substring": "Job ID cannot be nil"
+        },
+        {
+          "name": "nil_workspace_id",
+          "payload": {
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "00000000-0000-0000-0000-000000000000",
+            "event_ids": [],
+            "scope": "FullWorkspace"
+          },
+          "expected_error_substring": "Workspace ID cannot be nil"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "LOCK_CONTENTION",
+          "message": "Workspace refresh lock is already held",
+          "retryable": true
+        },
+        {
+          "code": "ENVIRONMENT_SWAP_FAILED",
+          "message": "Environment database swap failed",
+          "retryable": true
+        }
+      ]
+    },
+    {
+      "task_kind": "dbt_materialization",
+      "task_kind_aliases": [
+        "dbt_materialization",
+        "dbt"
+      ],
+      "workflow_prefix": "dbt-materialization-",
+      "legacy_mcp_prefix": "dbt-materialization-",
+      "rust_workflow_name": "DbtMaterializationWorkflow",
+      "sample_task_id": "22222222-2222-4222-8222-222222222222",
+      "sample_workspace_id": "11111111-1111-4111-8111-111111111111",
+      "sample_workflow_id": "dbt-materialization-22222222-2222-4222-8222-222222222222",
+      "execution_timeout_seconds": 7200,
+      "command_schema_version": 1,
+      "queues": {
+        "rust": "portia-jobs",
+        "python": "portia-jobs-py-v1",
+        "external_activity_queues": [
+          "portia-dbt-runner"
+        ]
+      },
+      "workflow_input": {
+        "run_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+      },
+      "legacy_workflow_input": {
+        "run_id": "22222222-2222-4222-8222-222222222222"
+      },
+      "command_input": {
+        "run_id": "22222222-2222-4222-8222-222222222222",
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+      },
+      "alternate_command_inputs": [],
+      "activities": [
+        {
+          "name": "JobActivities::prepare_dbt_materialization",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 1800,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 1
+          },
+          "command_input_example": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+          },
+          "legacy_input_example": "22222222-2222-4222-8222-222222222222",
+          "output_example": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "model_name": "orders",
+            "test_definitions": []
+          }
+        },
+        {
+          "name": "portia.dbt.execute",
+          "task_queue": "portia-dbt-runner",
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 60,
+          "runner_heartbeat_interval_seconds": 15,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 1
+          },
+          "command_input_example": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "model_name": "orders",
+            "test_definitions": []
+          },
+          "legacy_input_example": null,
+          "output_example": {
+            "relation_name": "orders",
+            "target_database_path": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/target.duckdb",
+            "manifest_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/manifest.json",
+            "run_results_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/run_results.json",
+            "logs_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/logs.txt"
+          }
+        },
+        {
+          "name": "JobActivities::promote_dbt_materialization",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 1800,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 1
+          },
+          "command_input_example": [
+            "22222222-2222-4222-8222-222222222222",
+            {
+              "relation_name": "orders",
+              "target_database_path": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/target.duckdb",
+              "manifest_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/manifest.json",
+              "run_results_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/run_results.json",
+              "logs_key": "workspaces/11111111-1111-4111-8111-111111111111/dbt/runs/22222222-2222-4222-8222-222222222222/logs.txt"
+            }
+          ],
+          "legacy_input_example": null,
+          "output_example": null
+        },
+        {
+          "name": "JobActivities::fail_dbt_materialization",
+          "task_queue": null,
+          "start_to_close_timeout_seconds": 1800,
+          "heartbeat_timeout_seconds": 1800,
+          "retry_policy": {
+            "initial_interval_seconds": 2,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 60,
+            "maximum_attempts": 1
+          },
+          "command_input_example": [
+            "22222222-2222-4222-8222-222222222222",
+            "dbt execution failed"
+          ],
+          "legacy_input_example": null,
+          "output_example": null
+        }
+      ],
+      "workflow_output": {
+        "run_id": "22222222-2222-4222-8222-222222222222"
+      },
+      "invalid_command_examples": [
+        {
+          "name": "nil_run_id",
+          "payload": {
+            "run_id": "00000000-0000-0000-0000-000000000000",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+          },
+          "expected_error_substring": "Run ID cannot be nil"
+        },
+        {
+          "name": "nil_workspace_id",
+          "payload": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "00000000-0000-0000-0000-000000000000",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+          },
+          "expected_error_substring": "Workspace ID cannot be nil"
+        },
+        {
+          "name": "nil_project_id",
+          "payload": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "00000000-0000-0000-0000-000000000000",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+          },
+          "expected_error_substring": "Project ID cannot be nil"
+        },
+        {
+          "name": "nil_model_id",
+          "payload": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "model_id": "00000000-0000-0000-0000-000000000000",
+            "revision_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+          },
+          "expected_error_substring": "Model ID cannot be nil"
+        },
+        {
+          "name": "nil_revision_id",
+          "payload": {
+            "run_id": "22222222-2222-4222-8222-222222222222",
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "model_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "revision_id": "00000000-0000-0000-0000-000000000000"
+          },
+          "expected_error_substring": "Revision ID cannot be nil"
+        }
+      ],
+      "error_examples": [
+        {
+          "code": "RUNNER_EXECUTION_ERROR",
+          "message": "dbt runner execution failed (ApplicationError non_retryable=True)",
+          "retryable": false
+        },
+        {
+          "code": "HEARTBEAT_TIMEOUT",
+          "message": "External dbt runner missed 60s heartbeat timeout; fail without retry",
+          "retryable": false
+        },
+        {
+          "code": "ALREADY_ACTIVE",
+          "message": "A dbt materialization run is already active for this workspace",
+          "retryable": false
+        }
+      ]
+    }
+  ]
+}

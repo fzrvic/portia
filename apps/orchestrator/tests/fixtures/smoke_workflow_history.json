@@ -1,0 +1,199 @@
+{
+  "events": [
+    {
+      "eventId": "1",
+      "eventTime": "2026-12-30T14:51:02.538Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "workflowExecutionStartedEventAttributes": {
+        "workflowType": {
+          "name": "OrchestratorSmokeWorkflow"
+        },
+        "taskQueue": {
+          "name": "portia-jobs-py-v1"
+        },
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJtZXNzYWdlIjoiZml4dHVyZS1zbW9rZSJ9"
+            }
+          ]
+        },
+        "workflowExecutionTimeout": "315360000s",
+        "workflowRunTimeout": "315360000s",
+        "workflowTaskTimeout": "10s",
+        "originalExecutionRunId": "e45e9d3f-2c86-4d3e-8e27-bb398fd5f0f2",
+        "identity": "28021@devbox",
+        "firstExecutionRunId": "e45e9d3f-2c86-4d3e-8e27-bb398fd5f0f2",
+        "attempt": 1,
+        "firstWorkflowTaskBackoff": "0s",
+        "priority": {}
+      }
+    },
+    {
+      "eventId": "2",
+      "eventTime": "2026-12-30T14:51:02.538Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "portia-jobs-py-v1"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "3",
+      "eventTime": "2026-12-30T14:51:02.539Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "28021@devbox",
+        "historySizeBytes": "295"
+      }
+    },
+    {
+      "eventId": "4",
+      "eventTime": "2026-12-30T14:51:02.604Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "28021@devbox",
+        "binaryChecksum": "5ffe578cb46382bb10109d7c44d99996",
+        "sdkMetadata": {
+          "coreUsedFlags": [
+            2,
+            4,
+            3,
+            1
+          ],
+          "sdkName": "temporal-python",
+          "sdkVersion": "1.38.0"
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "5",
+      "eventTime": "2026-12-30T14:51:02.604Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+      "activityTaskScheduledEventAttributes": {
+        "activityId": "1",
+        "activityType": {
+          "name": "portia.orchestrator.smoke.echo"
+        },
+        "taskQueue": {
+          "name": "portia-jobs-py-v1",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "header": {},
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJtZXNzYWdlIjoiZml4dHVyZS1zbW9rZSIsIndvcmtmbG93X2lkIjoib3JjaGVzdHJhdG9yLXNtb2tlLWZpeHR1cmUifQ=="
+            }
+          ]
+        },
+        "scheduleToCloseTimeout": "315360000s",
+        "scheduleToStartTimeout": "315360000s",
+        "startToCloseTimeout": "30s",
+        "heartbeatTimeout": "10s",
+        "workflowTaskCompletedEventId": "3",
+        "retryPolicy": {
+          "initialInterval": "1s",
+          "backoffCoefficient": 2.0,
+          "maximumInterval": "10s",
+          "maximumAttempts": 2
+        },
+        "priority": {}
+      }
+    },
+    {
+      "eventId": "6",
+      "eventTime": "2026-12-30T14:51:02.604Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+      "activityTaskStartedEventAttributes": {
+        "scheduledEventId": "5",
+        "identity": "28021@devbox",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "7",
+      "eventTime": "2026-12-30T14:51:02.626Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+      "activityTaskCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJlY2hvZWRfbWVzc2FnZSI6ImZpeHR1cmUtc21va2UiLCJ0YXNrX3F1ZXVlIjoicG9ydGlhLWpvYnMtcHktdjEiLCJ3b3JrZXJfaWRlbnRpdHkiOiJwb3J0aWEtb3JjaGVzdHJhdG9yQGZpeHR1cmU6MSJ9"
+            }
+          ]
+        },
+        "scheduledEventId": "5",
+        "startedEventId": "6",
+        "identity": "28021@devbox"
+      }
+    },
+    {
+      "eventId": "8",
+      "eventTime": "2026-12-30T14:51:02.626Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "portia-jobs-py-v1"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "9",
+      "eventTime": "2026-12-30T14:51:02.627Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "8",
+        "identity": "28021@devbox",
+        "historySizeBytes": "946"
+      }
+    },
+    {
+      "eventId": "10",
+      "eventTime": "2026-12-30T14:51:02.652Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "8",
+        "identity": "28021@devbox",
+        "binaryChecksum": "5ffe578cb46382bb10109d7c44d99996",
+        "sdkMetadata": {},
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "11",
+      "eventTime": "2026-12-30T14:51:02.652Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+      "workflowExecutionCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJjb21wbGV0ZWRfYXQiOiIyMDI2LTEyLTMwVDE0OjUxOjAyLjYyNzAwMCswMDowMCIsImVjaG9lZF9tZXNzYWdlIjoiZml4dHVyZS1zbW9rZSIsIm1lc3NhZ2UiOiJmaXh0dXJlLXNtb2tlIiwidGFza19xdWV1ZSI6InBvcnRpYS1qb2JzLXB5LXYxIiwid29ya2VyX2lkZW50aXR5IjoicG9ydGlhLW9yY2hlc3RyYXRvckBmaXh0dXJlOjEiLCJ3b3JrZmxvd19pZCI6Im9yY2hlc3RyYXRvci1zbW9rZS1maXh0dXJlIn0="
+            }
+          ]
+        },
+        "workflowTaskCompletedEventId": "9"
+      }
+    }
+  ]
+}

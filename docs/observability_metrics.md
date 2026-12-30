@@ -10,7 +10,7 @@ Start the stack with:
 docker compose --profile observability up -d
 ```
 
-Open `http://localhost:9090/targets` to confirm that all four targets are
+Open `http://localhost:9090/targets` to confirm that all six targets are
 healthy. Scrape configuration lives in
 [`apps/observability/prometheus.yml`](../apps/observability/prometheus.yml).
 
@@ -22,12 +22,14 @@ healthy. Scrape configuration lives in
 | Rust worker | `worker:9090/metrics` | Temporal Rust SDK worker/task-poller metrics |
 | Rust worker | `worker:9091/metrics` | Lake promotion, workspace refresh, and retention metrics |
 | Python dbt runner | `dbt-runner:9100/metrics` | dbt activity duration, outcome, and active slot metrics |
+| Python orchestrator | `orchestrator:9101/metrics` | Orchestrator readiness and smoke activity metrics (`/healthz`, `/readyz` on same port) |
 | Temporal Server 1.24.2 | `temporal:8000/metrics` | Temporal Server/matching service metrics |
 
 `PROMETHEUS_METRICS_ADDRESS` configures the Temporal SDK listener (default
 `0.0.0.0:9090`). `PROMETHEUS_APPLICATION_METRICS_ADDRESS` configures the
 worker application listener (default `0.0.0.0:9091`).
 `PROMETHEUS_METRICS_PORT` configures the dbt runner listener (default `9100`).
+`ORCHESTRATOR_HEALTH_PORT` configures the Python orchestrator probe and metrics listener (default `9101`, serving `/healthz`, `/readyz`, and `/metrics`).
 
 ## Portia metric contract
 
@@ -42,9 +44,12 @@ worker application listener (default `0.0.0.0:9091`).
 | `portia_dbt_materialization_total` | counter | `outcome` | Python dbt runner |
 | `portia_dbt_execution_duration_seconds` | histogram | `outcome` | Python dbt runner |
 | `portia_dbt_runner_active_slots` | gauge | none | Python dbt runner |
+| `portia_orchestrator_worker_ready` | gauge | none | Python orchestrator |
+| `portia_orchestrator_smoke_activities_total` | counter | `outcome` | Python orchestrator |
+| `portia_orchestrator_smoke_activity_duration_seconds` | histogram | `outcome` | Python orchestrator |
 
 Allowed values are finite: refresh `scope` is `full` or `targeted`; outcomes
-currently include `completed`, `failed`, and (for dbt execution) `cancelled`.
+currently include `completed`, `failed`, and (for dbt execution and orchestrator smoke activities) `cancelled`.
 Retention `kind` is `artifact`, `revision`, or `all`.
 
 Metric labels must never include workspace, project, model, or run IDs; SQL,

@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: portia-orchestrator
+Version: 0.1.0
+Summary: Isolated Temporal Python workflow orchestrator for Portia
+Requires-Python: >=3.12
+Requires-Dist: temporalio==1.38.0
+Requires-Dist: prometheus-client==0.27.0

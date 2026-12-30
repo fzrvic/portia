@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68,<83"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "portia-orchestrator"
+version = "0.1.0"
+description = "Isolated Temporal Python workflow orchestrator for Portia"
+requires-python = ">=3.12"
+dependencies = [
+  "temporalio==1.38.0",
+  "prometheus-client==0.27.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["portia_orchestrator*"]
