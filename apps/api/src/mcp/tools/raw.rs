@@ -61,20 +61,6 @@ impl McpServer {
             )
             .await
             .map_err(mcp_error)?;
-        self.state
-            .temporal
-            .start_kaggle_import(crate::workflows::kaggle_import::KaggleImportInput {
-                workspace_id: p.workspace_id,
-                job_id: job.id,
-                dataset_ref: job.dataset_ref.clone(),
-                file_name: job.file_name.clone(),
-                display_name: job.display_name.clone(),
-                description: job.description.clone(),
-                source_metadata: job.source_metadata.clone(),
-                max_bytes: job.max_bytes as u64,
-            })
-            .await
-            .map_err(mcp_error)?;
         mcp_structured(job)
     }
 
@@ -94,22 +80,6 @@ impl McpServer {
             .state
             .google_drive_imports
             .submit(p.workspace_id, p.file_id, name, p.description)
-            .await
-            .map_err(mcp_error)?;
-        self.state
-            .temporal
-            .start_google_drive_import(
-                crate::workflows::google_drive_import::GoogleDriveImportInput {
-                    workspace_id: p.workspace_id,
-                    job_id: job.id,
-                    file_id: job.file_id.clone(),
-                    file_name: job.file_name.clone(),
-                    display_name: job.display_name.clone(),
-                    description: job.description.clone(),
-                    source_metadata: job.source_metadata.clone(),
-                    max_bytes: job.max_bytes as u64,
-                },
-            )
             .await
             .map_err(mcp_error)?;
         mcp_structured(job)

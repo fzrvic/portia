@@ -54,18 +54,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await
     .map_err(std::io::Error::other)?;
+    let workflow_routing_policy = portia_api::temporal::WorkflowRoutingPolicy::from_env()
+        .map_err(|error| std::io::Error::other(format!("Invalid workflow routing config: {error}")))?;
+    let workflow_router: Arc<dyn portia_api::temporal::WorkflowRouter> = Arc::new(
+        portia_api::temporal::StaticWorkflowRouter::new(workflow_routing_policy),
+    );
+    let dispatch_poll_interval_ms = env::var("WORKFLOW_DISPATCH_POLL_INTERVAL_MS")
+        .ok()
+        .map(|value| {
+            value.parse::<u64>().ok().filter(|ms| *ms > 0).ok_or_else(|| {
+                std::io::Error::other(
+                    "WORKFLOW_DISPATCH_POLL_INTERVAL_MS must be a positive integer",
+                )
+            })
+        })
+        .transpose()?
+        .unwrap_or(250);
     let dispatcher = portia_api::datasets::materialization::dispatcher::LakeChangeDispatcher::new(
         Arc::new(
             portia_api::lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
         ),
         Arc::new(
-            portia_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(pool.clone()),
+            portia_api::datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::with_router(
+                pool.clone(),
+                workflow_router.clone(),
+            ),
         ),
-        Arc::new(dispatcher_client.clone()),
-    )
-    .with_workflow_outbox(Arc::new(
-        portia_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
-    ));
+    );
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
         loop {
@@ -75,16 +90,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let outbox_dispatch_service = portia_api::temporal::DurableTaskDispatchService::new(
+    let outbox_dispatch_service = portia_api::temporal::DurableTaskDispatchService::for_route(
         Arc::new(
             portia_api::temporal::PostgresWorkflowDispatchOutboxRepository::new(
                 pool.clone(),
             ),
         ),
         Arc::new(dispatcher_client.clone()),
+        portia_api::temporal::WorkflowRoute::rust(),
+    );
+    info!(
+        dispatch_poll_interval_ms,
+        orchestrator = "rust",
+        task_queue = portia_api::temporal::RUST_TASK_QUEUE,
+        "workflow outbox dispatcher configured"
     );
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        let mut interval = tokio::time::interval(Duration::from_millis(dispatch_poll_interval_ms));
         loop {
             interval.tick().await;
             if let Err(error) = outbox_dispatch_service.dispatch_batch(50, 60).await {

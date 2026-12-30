@@ -6,7 +6,6 @@ use uuid::Uuid;
 use crate::raw_assets::{
     KaggleImportJob as DatasetImportJob, KaggleSearchResult, RawRepository,
 };
-use crate::temporal::WorkflowDispatchOutboxRepository;
 
 pub use crate::raw_assets::{
     KaggleRemoteFile as KaggleFileRecord, KaggleSearchResult as KaggleSearchResultRecord,
@@ -20,7 +19,6 @@ pub struct KaggleImportManager {
     raw_repo: Arc<dyn RawRepository>,
     client: Option<Arc<dyn KaggleSubmissionClient>>,
     max_bytes: u64,
-    workflow_outbox: Option<std::sync::Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl KaggleImportManager {
@@ -34,19 +32,11 @@ impl KaggleImportManager {
             client: KaggleClient::from_env()
                 .map(|c| Arc::new(c) as Arc<dyn KaggleSubmissionClient>),
             max_bytes: configured_max_bytes(),
-            workflow_outbox: None,
         }
     }
 
     pub fn with_client(mut self, client: Option<Arc<dyn KaggleSubmissionClient>>) -> Self {
         self.client = client;
-        self
-    }
-    pub fn with_workflow_outbox(
-        mut self,
-        outbox: std::sync::Arc<dyn WorkflowDispatchOutboxRepository>,
-    ) -> Self {
-        self.workflow_outbox = Some(outbox);
         self
     }
 
@@ -66,6 +56,26 @@ impl KaggleImportManager {
         display_name: String,
         description: Option<String>,
     ) -> Result<DatasetImportJob, String> {
+        self.submit_with_id(
+            Uuid::new_v4(),
+            workspace_id,
+            dataset_ref,
+            file_name,
+            display_name,
+            description,
+        )
+        .await
+    }
+
+    pub async fn submit_with_id(
+        &self,
+        job_id: Uuid,
+        workspace_id: Uuid,
+        dataset_ref: String,
+        file_name: String,
+        display_name: String,
+        description: Option<String>,
+    ) -> Result<DatasetImportJob, String> {
         let asset = self.client()?.asset(&dataset_ref, &file_name).await?;
         let source_key = source_key(&asset.result.dataset_ref, &asset.file.name);
         self.ensure_source_not_imported(workspace_id, &source_key)
@@ -76,7 +86,7 @@ impl KaggleImportManager {
 
         let job = raw_job_repo
             .create_kaggle_import_job(
-                Uuid::new_v4(),
+                job_id,
                 workspace_id,
                 &asset.result.dataset_ref,
                 &asset.file.name,
@@ -87,34 +97,6 @@ impl KaggleImportManager {
             )
             .await
             .map_err(|error| error.to_string())?;
-
-        if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::temporal::commands::KaggleRawImportCommand::new(
-                job.id,
-                workspace_id,
-                &job.dataset_ref,
-                &job.file_name,
-                &job.display_name,
-                job.description.clone(),
-                job.source_metadata.clone(),
-                job.max_bytes as u64,
-            )?;
-            let workflow_id =
-                crate::temporal::task_identity::DurableTaskKind::KaggleRawImport
-                    .format_workflow_id(job.id);
-            let dispatch_envelope =
-                crate::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::temporal::task_identity::DurableTaskKind::KaggleRawImport,
-                    job.id,
-                    workspace_id,
-                    workflow_id,
-                    &command,
-                )?;
-            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
-                let _ = raw_job_repo.fail_kaggle_import_job(job.id, &error).await;
-                return Err(error);
-            }
-        }
 
         Ok(job)
     }

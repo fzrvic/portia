@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from .identity import DurableTaskKind
+from .queues import DBT_RUNNER_TASK_QUEUE, RUST_TASK_QUEUE
 from .status import DispatchStatus
 
 NIL_UUID = UUID("00000000-0000-0000-0000-000000000000")
@@ -53,7 +54,7 @@ def _check_metadata_secrets(metadata: Any, *, forbid_key: bool) -> dict[str, Any
             "secret" in lower
             or "token" in lower
             or "password" in lower
-            or (forbid_key and "key" in lower and lower != "dataset_ref")
+            or (forbid_key and "key" in lower and lower not in ("dataset_ref", "source_key"))
         ):
             raise ValueError(f"Credential-bearing field '{key}' forbidden in command payload")
     return dict(metadata)
@@ -691,6 +692,22 @@ class DbtMaterializationOutput:
         return {"run_id": str(self.run_id)}
 
 
+def _validate_dispatch_route(orchestrator: Any, task_queue: Any) -> tuple[str, str]:
+    if not isinstance(orchestrator, str) or orchestrator not in ("rust", "python"):
+        raise ValueError(f"Invalid dispatch orchestrator: {orchestrator!r}")
+    if not isinstance(task_queue, str) or not task_queue.strip() or task_queue != task_queue.strip():
+        raise ValueError(f"Invalid dispatch task_queue: {task_queue!r}")
+    if orchestrator == "rust" and task_queue != RUST_TASK_QUEUE:
+        raise ValueError(
+            f"Rust orchestrator must use task queue '{RUST_TASK_QUEUE}', got '{task_queue}'"
+        )
+    if orchestrator == "python" and task_queue in (RUST_TASK_QUEUE, DBT_RUNNER_TASK_QUEUE):
+        raise ValueError(
+            f"Python orchestrator cannot use reserved task queue '{task_queue}'"
+        )
+    return orchestrator, task_queue
+
+
 @dataclass(frozen=True)
 class WorkflowDispatchEnvelope:
     id: UUID
@@ -707,12 +724,20 @@ class WorkflowDispatchEnvelope:
     error_message: str | None
     created_at: str
     updated_at: str
+    orchestrator: str = "rust"
+    task_queue: str = RUST_TASK_QUEUE
+
+    def __post_init__(self) -> None:
+        _validate_dispatch_route(self.orchestrator, self.task_queue)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "WorkflowDispatchEnvelope":
         payload = data.get("command_payload")
         if not isinstance(payload, dict):
             raise ValueError("command_payload must be a JSON object")
+        orchestrator = data["orchestrator"] if "orchestrator" in data and data["orchestrator"] is not None else "rust"
+        task_queue = data["task_queue"] if "task_queue" in data and data["task_queue"] is not None else RUST_TASK_QUEUE
+        orchestrator, task_queue = _validate_dispatch_route(orchestrator, task_queue)
         return cls(
             id=_parse_uuid(data.get("id"), "Envelope ID"),
             task_kind=DurableTaskKind.parse(_require_non_empty(data.get("task_kind"), "task_kind")),
@@ -720,6 +745,8 @@ class WorkflowDispatchEnvelope:
             workspace_id=_parse_uuid(data.get("workspace_id"), "Workspace ID"),
             workflow_id=_require_non_empty(data.get("workflow_id"), "workflow_id"),
             schema_version=_require_non_negative_int(data.get("schema_version"), "schema_version"),
+            orchestrator=orchestrator,
+            task_queue=task_queue,
             command_payload=dict(payload),
             status=DispatchStatus.parse(_require_non_empty(data.get("status"), "status")),
             attempt=_require_non_negative_int(data.get("attempt"), "attempt"),
@@ -737,6 +764,8 @@ class WorkflowDispatchEnvelope:
             "task_id": str(self.task_id),
             "workspace_id": str(self.workspace_id),
             "workflow_id": self.workflow_id,
+            "orchestrator": self.orchestrator,
+            "task_queue": self.task_queue,
             "schema_version": self.schema_version,
             "command_payload": dict(self.command_payload),
             "status": self.status.value,

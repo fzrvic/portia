@@ -1,5 +1,14 @@
+use std::sync::Arc;
+
 use super::super::model::LakeImportJob;
 use super::*;
+use crate::temporal::{
+    commands::LakeIngestionCommand,
+    pg_dispatch::PostgresWorkflowDispatchOutboxRepository,
+    routing::{WorkflowRouter, WorkflowRoutingPolicy},
+    task_dispatch::WorkflowDispatchEnvelope,
+    task_identity::DurableTaskKind,
+};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -7,11 +16,16 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct PostgresLakeJobRepository {
     pool: PgPool,
+    router: Arc<dyn WorkflowRouter>,
 }
 
 impl PostgresLakeJobRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self::with_router(pool, Arc::new(WorkflowRoutingPolicy::rust_only()))
+    }
+
+    pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
+        Self { pool, router }
     }
 }
 
@@ -25,17 +39,68 @@ impl LakeJobRepository for PostgresLakeJobRepository {
         raw_file_ids: Vec<Uuid>,
         table_names: HashMap<Uuid, String>,
     ) -> Result<LakeImportJob, String> {
-        sqlx::query_as::<_, LakeImportJob>(
-            "INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) RETURNING *"
+        let kind = DurableTaskKind::LakeIngestion;
+        let expected_workflow_id = kind.format_workflow_id(id);
+        if workflow_id != expected_workflow_id {
+            return Err(format!(
+                "Lake import workflow_id '{workflow_id}' does not match expected '{expected_workflow_id}'"
+            ));
+        }
+        let command = LakeIngestionCommand::new(id, workspace_id, raw_file_ids.clone(), table_names.clone())?;
+        let route = self.router.route(kind, workspace_id);
+        let envelope = WorkflowDispatchEnvelope::from_command_for_route(
+            kind,
+            id,
+            workspace_id,
+            workflow_id.clone(),
+            route,
+            &command,
+        )?;
+        let raw_file_ids_json = serde_json::to_value(&raw_file_ids).map_err(|e| e.to_string())?;
+        let table_names_json = serde_json::to_value(&table_names).map_err(|e| e.to_string())?;
+
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+        let inserted = sqlx::query_as::<_, LakeImportJob>(
+            "INSERT INTO lake_import_jobs (id,workspace_id,workflow_id,raw_file_ids,table_names) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING RETURNING *"
         )
         .bind(id)
         .bind(workspace_id)
         .bind(&workflow_id)
-        .bind(serde_json::to_value(&raw_file_ids).map_err(|e| e.to_string())?)
-        .bind(serde_json::to_value(&table_names).map_err(|e| e.to_string())?)
-        .fetch_one(&self.pool)
+        .bind(raw_file_ids_json)
+        .bind(table_names_json)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+        let job = match inserted {
+            Some(job) => {
+                PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope).await?;
+                job
+            }
+            None => {
+                let existing = sqlx::query_as::<_, LakeImportJob>(
+                    "SELECT * FROM lake_import_jobs WHERE id = $1 AND workspace_id = $2",
+                )
+                .bind(id)
+                .bind(workspace_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Lake import job ID conflicts with another workspace".to_string())?;
+                if !PostgresWorkflowDispatchOutboxRepository::exists_for_task_conn(
+                    &mut tx, kind, id,
+                )
+                .await?
+                {
+                    PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                        .await?;
+                }
+                existing
+            }
+        };
+
+        tx.commit().await.map_err(|e| e.to_string())?;
+        Ok(job)
     }
 
     async fn fail_lake_import_job(&self, id: Uuid, error: &str) -> Result<(), String> {

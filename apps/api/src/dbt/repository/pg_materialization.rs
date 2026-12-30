@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -5,6 +7,13 @@ use uuid::Uuid;
 use super::error::DbtRepositoryError;
 use super::materialization::DbtMaterializationRepository;
 use crate::dbt::model::{DbtMaterializationRun, MaterializationStatus};
+use crate::temporal::{
+    commands::DbtMaterializationCommand,
+    pg_dispatch::PostgresWorkflowDispatchOutboxRepository,
+    routing::{WorkflowRouter, WorkflowRoutingPolicy},
+    task_dispatch::WorkflowDispatchEnvelope,
+    task_identity::DurableTaskKind,
+};
 
 #[derive(sqlx::FromRow)]
 struct DbtMaterializationRunRow {
@@ -58,11 +67,16 @@ impl From<DbtMaterializationRunRow> for DbtMaterializationRun {
 #[derive(Clone)]
 pub struct PostgresDbtMaterializationRepository {
     pool: PgPool,
+    router: Arc<dyn WorkflowRouter>,
 }
 
 impl PostgresDbtMaterializationRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self::with_router(pool, Arc::new(WorkflowRoutingPolicy::rust_only()))
+    }
+
+    pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
+        Self { pool, router }
     }
 }
 
@@ -77,31 +91,100 @@ impl DbtMaterializationRepository for PostgresDbtMaterializationRepository {
         model_id: Uuid,
         workflow_id: &str,
     ) -> Result<DbtMaterializationRun, DbtRepositoryError> {
-        let row = match sqlx::query_as::<_, DbtMaterializationRunRow>("INSERT INTO dbt_materialization_runs (id,workspace_id,project_id,revision_id,model_id,workflow_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
-            .bind(run_id)
-            .bind(workspace_id)
-            .bind(project_id)
-            .bind(revision_id)
-            .bind(model_id)
-            .bind(workflow_id)
-            .fetch_one(&self.pool)
+        let kind = DurableTaskKind::DbtMaterialization;
+        let expected_workflow_id = kind.format_workflow_id(run_id);
+        if workflow_id != expected_workflow_id {
+            return Err(DbtRepositoryError::new(format!(
+                "dbt materialization workflow_id '{workflow_id}' does not match expected '{expected_workflow_id}'"
+            )));
+        }
+        let command = DbtMaterializationCommand::new(
+            run_id,
+            workspace_id,
+            project_id,
+            model_id,
+            revision_id,
+        )
+        .map_err(DbtRepositoryError::new)?;
+        let route = self.router.route(kind, workspace_id);
+        let envelope = WorkflowDispatchEnvelope::from_command_for_route(
+            kind,
+            run_id,
+            workspace_id,
+            workflow_id.to_string(),
+            route,
+            &command,
+        )
+        .map_err(DbtRepositoryError::new)?;
+
+        let mut tx = self
+            .pool
+            .begin()
             .await
-        {
-            Ok(row) => row,
-            Err(error)
-                if error
-                    .as_database_error()
-                    .is_some_and(|database_error| database_error.is_unique_violation()) => {
-                return sqlx::query_as::<_, DbtMaterializationRunRow>("SELECT * FROM dbt_materialization_runs WHERE workspace_id=$1 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1")
-                    .bind(workspace_id)
-                    .fetch_one(&self.pool)
+            .map_err(|e| DbtRepositoryError::new(e.to_string()))?;
+
+        let inserted = sqlx::query_as::<_, DbtMaterializationRunRow>(
+            "INSERT INTO dbt_materialization_runs (id,workspace_id,project_id,revision_id,model_id,workflow_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING *",
+        )
+        .bind(run_id)
+        .bind(workspace_id)
+        .bind(project_id)
+        .bind(revision_id)
+        .bind(model_id)
+        .bind(workflow_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DbtRepositoryError::new(e.to_string()))?;
+
+        let row = match inserted {
+            Some(row) => {
+                PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
                     .await
-                    .map(Into::into)
-                    .map_err(|e| DbtRepositoryError::new(e.to_string()));
+                    .map_err(DbtRepositoryError::new)?;
+                row
             }
-            Err(error) => return Err(DbtRepositoryError::new(error.to_string())),
+            None => {
+                if let Some(existing) = sqlx::query_as::<_, DbtMaterializationRunRow>(
+                    "SELECT * FROM dbt_materialization_runs WHERE id = $1 AND workspace_id = $2",
+                )
+                .bind(run_id)
+                .bind(workspace_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| DbtRepositoryError::new(e.to_string()))?
+                {
+                    if !PostgresWorkflowDispatchOutboxRepository::exists_for_task_conn(
+                        &mut tx, kind, run_id,
+                    )
+                    .await
+                    .map_err(DbtRepositoryError::new)?
+                    {
+                        PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                            .await
+                            .map_err(DbtRepositoryError::new)?;
+                    }
+                    existing
+                } else {
+                    sqlx::query_as::<_, DbtMaterializationRunRow>(
+                        "SELECT * FROM dbt_materialization_runs WHERE workspace_id=$1 AND model_id=$2 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1",
+                    )
+                    .bind(workspace_id)
+                    .bind(model_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|e| DbtRepositoryError::new(e.to_string()))?
+                    .ok_or_else(|| {
+                        DbtRepositoryError::new(
+                            "dbt materialization run ID conflicts with another workspace",
+                        )
+                    })?
+                }
+            }
         };
 
+        tx.commit()
+            .await
+            .map_err(|e| DbtRepositoryError::new(e.to_string()))?;
         Ok(row.into())
     }
 

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 
 use crate::mcp::types::{DatasetCreateInput, DatasetUpdateInput, EntityDeleteInput};
@@ -9,13 +7,11 @@ use crate::error::{mcp_error, mcp_invalid, mcp_structured};
 use crate::datasets::service::DatasetApplicationService;
 
 fn dataset_service(server: &McpServer) -> DatasetApplicationService {
-    DatasetApplicationService::with_launcher(
+    DatasetApplicationService::new(
         server.state.dataset_repo.clone(),
         server.state.lake_repo.clone(),
         server.state.dataset_job_repo.clone(),
-        Arc::new(server.state.temporal.clone()),
     )
-    .with_outbox(server.state.workflow_dispatch_outbox_repo.clone())
 }
 
 impl McpServer {

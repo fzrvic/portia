@@ -103,9 +103,52 @@ class SharedWorkflowContractTests(unittest.TestCase):
 
         envelope_raw = self.catalog["outbox_envelope_example"]
         envelope = WorkflowDispatchEnvelope.from_dict(envelope_raw)
+        self.assertEqual(envelope.orchestrator, "rust")
+        self.assertEqual(envelope.task_queue, RUST_TASK_QUEUE)
         self.assertEqual(envelope.to_dict(), envelope_raw)
         cmd = QueryExecutionCommand.from_dict(envelope.command_payload)
         self.assertEqual(cmd.to_dict(), envelope_raw["command_payload"])
+
+        legacy_raw = {
+            k: v for k, v in envelope_raw.items() if k not in ("orchestrator", "task_queue")
+        }
+        legacy_envelope = WorkflowDispatchEnvelope.from_dict(legacy_raw)
+        self.assertEqual(legacy_envelope.orchestrator, "rust")
+        self.assertEqual(legacy_envelope.task_queue, RUST_TASK_QUEUE)
+        self.assertEqual(legacy_envelope.to_dict(), envelope_raw)
+
+        py_envelope_raw = self.catalog["outbox_envelope_python_example"]
+        py_envelope = WorkflowDispatchEnvelope.from_dict(py_envelope_raw)
+        self.assertEqual(py_envelope.orchestrator, "python")
+        self.assertEqual(py_envelope.task_queue, PYTHON_TASK_QUEUE)
+        self.assertEqual(py_envelope.to_dict(), py_envelope_raw)
+
+        for bad_orchestrator, bad_queue in [
+            ("unknown", RUST_TASK_QUEUE),
+            ("rust", PYTHON_TASK_QUEUE),
+            ("python", ""),
+            ("python", "   "),
+            ("python", RUST_TASK_QUEUE),
+            ("python", DBT_RUNNER_TASK_QUEUE),
+            ("python", " portia-jobs-py-v1 "),
+        ]:
+            bad = dict(envelope_raw, orchestrator=bad_orchestrator, task_queue=bad_queue)
+            with self.subTest(orchestrator=bad_orchestrator, task_queue=bad_queue):
+                with self.assertRaises(ValueError):
+                    WorkflowDispatchEnvelope.from_dict(bad)
+
+        kaggle_wf = next(
+            wf for wf in self.catalog["workflows"] if wf["task_kind"] == "kaggle_raw_import"
+        )
+        source_key_payload = dict(kaggle_wf["command_input"])
+        source_key_payload["source_metadata"] = {"provider": "kaggle", "source_key": "k/ds/data.csv"}
+        parsed_source_key = KaggleRawImportCommand.from_dict(source_key_payload)
+        self.assertEqual(parsed_source_key.source_metadata["source_key"], "k/ds/data.csv")
+        for forbidden_key in ("api_key", "api_token"):
+            bad_kaggle = dict(kaggle_wf["command_input"])
+            bad_kaggle["source_metadata"] = {forbidden_key: "redacted-dummy"}
+            with self.assertRaises(ValueError):
+                KaggleRawImportCommand.from_dict(bad_kaggle)
 
     def test_all_eight_workflows_match_shared_catalog(self) -> None:
         workflows = self.catalog["workflows"]

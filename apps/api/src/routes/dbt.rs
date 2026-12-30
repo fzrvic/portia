@@ -169,10 +169,7 @@ fn service(state: &AppState) -> DbtProjectApplicationService {
         state.dbt_project_repo.clone(),
         state.dbt_project_store.clone(),
     )
-    .with_materialization(
-        state.dbt_materialization_repo.clone(),
-        Some(state.workflow_dispatch_outbox_repo.clone()),
-    )
+    .with_materialization(state.dbt_materialization_repo.clone(), None)
 }
 
 async fn list_projects(
@@ -372,19 +369,6 @@ async fn start_materialization(
             StartMaterializationError::Other(msg) => internal_error_string(msg),
         })?;
 
-    if let Err(error) = state
-        .temporal
-        .start_dbt_materialization(
-            crate::workflows::dbt_materialization::DbtMaterializationInput::legacy(run.id),
-        )
-        .await
-    {
-        let _ = state.dbt_materialization_repo.fail(run.id, &error).await;
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!("Unable to start dbt materialization: {error}"),
-        ));
-    }
     Ok((StatusCode::ACCEPTED, Json(run.into())))
 }
 
@@ -423,11 +407,11 @@ async fn cancel_materialization(
             "dbt materialization is not active".to_string(),
         ));
     }
-    state
-        .temporal
-        .cancel_workflow(&run.workflow_id)
-        .await
-        .map_err(internal_error_string)?;
+    if let Err(err) = state.temporal.cancel_workflow(&run.workflow_id).await {
+        if !(err.contains("NotFound") || err.to_ascii_lowercase().contains("not found")) {
+            return Err(internal_error_string(err));
+        }
+    }
     state
         .dbt_materialization_repo
         .cancel(run_id, "dbt materialization cancelled by request")

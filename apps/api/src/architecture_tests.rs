@@ -532,4 +532,52 @@ mod tests {
             "workflow activities",
         );
     }
+
+    #[test]
+    fn delivery_layer_has_no_direct_workflow_starts() {
+        let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = collect_rs_files(&src_dir.join("routes"));
+        files.extend(collect_rs_files(&src_dir.join("mcp")));
+        assert!(!files.is_empty(), "delivery route/mcp files must exist");
+
+        assert_no_violations(
+            &files,
+            &[
+                ".start_kaggle_import",
+                ".start_google_drive_import",
+                ".start_lake_ingestion",
+                ".start_dataset_reconciliation",
+                ".start_query_execution",
+                ".start_dbt_materialization",
+                ".start_workspace_lake_refresh",
+                "TemporalClient::start_",
+                "with_launcher(",
+            ],
+            "delivery direct workflow start",
+        );
+    }
+
+    #[test]
+    fn all_eight_job_repositories_enqueue_atomically() {
+        let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let repo_files = [
+            "query_execution/repository/pg_execution.rs",
+            "raw_assets/repository/pg_job.rs",
+            "raw_assets/repository/pg_google_drive_job.rs",
+            "raw_assets/repository/pg_url_job.rs",
+            "lake/repository/pg_job.rs",
+            "datasets/repository/pg_job.rs",
+            "datasets/materialization/repository/pg_refresh.rs",
+            "dbt/repository/pg_materialization.rs",
+        ];
+        for rel_path in repo_files {
+            let full_path = src_dir.join(rel_path);
+            let content = fs::read_to_string(&full_path)
+                .unwrap_or_else(|e| panic!("failed to read {}: {e}", full_path.display()));
+            assert!(
+                content.contains("PostgresWorkflowDispatchOutboxRepository::enqueue_conn"),
+                "{rel_path} must enqueue via PostgresWorkflowDispatchOutboxRepository::enqueue_conn"
+            );
+        }
+    }
 }

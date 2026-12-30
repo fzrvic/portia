@@ -245,7 +245,7 @@ impl KaggleRawImportCommand {
                 if lower.contains("secret")
                     || lower.contains("token")
                     || lower.contains("password")
-                    || (lower.contains("key") && lower != "dataset_ref")
+                    || (lower.contains("key") && lower != "dataset_ref" && lower != "source_key")
                 {
                     return Err(format!(
                         "Credential-bearing field '{key}' forbidden in command payload"
@@ -464,7 +464,7 @@ mod tests {
             "data.csv",
             "dataset_asset",
             None,
-            serde_json::json!({"provider": "kaggle"}),
+            serde_json::json!({"provider": "kaggle", "source_key": "kaggle:user/dataset:data.csv"}),
             10_000_000,
         )
         .unwrap();
@@ -478,6 +478,17 @@ mod tests {
             "dataset_asset",
             None,
             serde_json::json!({"api_token": "secret123"}),
+            10_000_000,
+        )
+        .is_err());
+        assert!(KaggleRawImportCommand::new(
+            task_id,
+            ws_id,
+            "user/dataset",
+            "data.csv",
+            "dataset_asset",
+            None,
+            serde_json::json!({"api_key": "secret123"}),
             10_000_000,
         )
         .is_err());

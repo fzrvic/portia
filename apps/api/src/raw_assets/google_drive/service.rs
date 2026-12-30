@@ -5,7 +5,6 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::raw_assets::{GoogleDriveImportJob, RawRepository};
-use crate::temporal::WorkflowDispatchOutboxRepository;
 
 
 pub use super::client::*;
@@ -15,7 +14,6 @@ pub struct GoogleDriveImportManager {
     raw_repo: Arc<dyn RawRepository>,
     client: Option<Arc<dyn GoogleDriveSubmissionClient>>,
     max_bytes: u64,
-    workflow_outbox: Option<std::sync::Arc<dyn WorkflowDispatchOutboxRepository>>,
 }
 
 impl GoogleDriveImportManager {
@@ -29,19 +27,11 @@ impl GoogleDriveImportManager {
             client: GoogleDriveClient::from_env()
                 .map(|c| Arc::new(c) as Arc<dyn GoogleDriveSubmissionClient>),
             max_bytes: configured_max_bytes(),
-            workflow_outbox: None,
         }
     }
 
     pub fn with_client(mut self, client: Option<Arc<dyn GoogleDriveSubmissionClient>>) -> Self {
         self.client = client;
-        self
-    }
-    pub fn with_workflow_outbox(
-        mut self,
-        outbox: std::sync::Arc<dyn WorkflowDispatchOutboxRepository>,
-    ) -> Self {
-        self.workflow_outbox = Some(outbox);
         self
     }
 
@@ -51,6 +41,24 @@ impl GoogleDriveImportManager {
 
     pub async fn submit(
         &self,
+        workspace_id: Uuid,
+        file_id: String,
+        display_name: String,
+        description: Option<String>,
+    ) -> Result<GoogleDriveImportJob, String> {
+        self.submit_with_id(
+            Uuid::new_v4(),
+            workspace_id,
+            file_id,
+            display_name,
+            description,
+        )
+        .await
+    }
+
+    pub async fn submit_with_id(
+        &self,
+        job_id: Uuid,
         workspace_id: Uuid,
         file_id: String,
         display_name: String,
@@ -83,7 +91,7 @@ impl GoogleDriveImportManager {
 
         let job = job_repo
             .create_google_drive_import_job(
-                Uuid::new_v4(),
+                job_id,
                 workspace_id,
                 &file_id,
                 &metadata.name,
@@ -94,34 +102,6 @@ impl GoogleDriveImportManager {
             )
             .await
             .map_err(|error| error.to_string())?;
-
-        if let Some(outbox) = &self.workflow_outbox {
-            let command = crate::temporal::commands::GoogleDriveRawImportCommand::new(
-                job.id,
-                workspace_id,
-                &job.file_id,
-                &job.file_name,
-                &job.display_name,
-                job.description.clone(),
-                job.source_metadata.clone(),
-                job.max_bytes as u64,
-            )?;
-            let workflow_id =
-                crate::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport
-                    .format_workflow_id(job.id);
-            let dispatch_envelope =
-                crate::temporal::task_dispatch::WorkflowDispatchEnvelope::from_command(
-                    crate::temporal::task_identity::DurableTaskKind::GoogleDriveRawImport,
-                    job.id,
-                    workspace_id,
-                    workflow_id,
-                    &command,
-                )?;
-            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
-                let _ = job_repo.fail_google_drive_import_job(job.id, &error).await;
-                return Err(error);
-            }
-        }
 
         Ok(job)
     }

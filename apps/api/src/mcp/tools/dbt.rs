@@ -14,10 +14,7 @@ fn service(server: &McpServer) -> DbtProjectApplicationService {
         server.state.dbt_project_repo.clone(),
         server.state.dbt_project_store.clone(),
     )
-    .with_materialization(
-        server.state.dbt_materialization_repo.clone(),
-        Some(server.state.workflow_dispatch_outbox_repo.clone()),
-    )
+    .with_materialization(server.state.dbt_materialization_repo.clone(), None)
 }
 impl McpServer {
     pub(crate) async fn cancel_dbt_materialization_impl(
@@ -34,11 +31,11 @@ impl McpServer {
         if !run.status.is_active() {
             return Err(invalid("dbt materialization is not active"));
         }
-        self.state
-            .temporal
-            .cancel_workflow(&run.workflow_id)
-            .await
-            .map_err(mcp_error)?;
+        if let Err(err) = self.state.temporal.cancel_workflow(&run.workflow_id).await {
+            if !(err.contains("NotFound") || err.to_ascii_lowercase().contains("not found")) {
+                return Err(mcp_error(err));
+            }
+        }
         self.state
             .dbt_materialization_repo
             .cancel(run.id, "dbt materialization cancelled by MCP request")
@@ -226,23 +223,6 @@ impl McpServer {
                 StartMaterializationError::Other(msg) => mcp_error(msg),
             })?;
 
-        if let Err(error) = self
-            .state
-            .temporal
-            .start_dbt_materialization(
-                crate::workflows::dbt_materialization::DbtMaterializationInput::legacy(run.id),
-            )
-            .await
-        {
-            let _ = self
-                .state
-                .dbt_materialization_repo
-                .fail(run.id, &error)
-                .await;
-            return Err(mcp_error(format!(
-                "Unable to start dbt materialization: {error}"
-            )));
-        }
         structured(DbtMaterializationRunResult::from(run))
     }
 

@@ -1,8 +1,12 @@
+use std::sync::Arc;
+
 use sqlx::{types::Json, PgPool};
 
 use crate::raw_assets::url::model::{NewUrlImport, UrlImportIdentity, UrlImportJob};
 use crate::temporal::{
-    pg_dispatch::PostgresWorkflowDispatchOutboxRepository, task_dispatch::WorkflowDispatchEnvelope,
+    pg_dispatch::PostgresWorkflowDispatchOutboxRepository,
+    routing::{WorkflowRouter, WorkflowRoutingPolicy},
+    task_dispatch::WorkflowDispatchEnvelope,
     task_identity::DurableTaskKind,
 };
 
@@ -16,11 +20,16 @@ const PUBLIC_JOB: &str = "id, workspace_id, raw_asset_id, source_host, COALESCE(
 #[derive(Clone)]
 pub struct PostgresUrlJobRepository {
     pool: PgPool,
+    router: Arc<dyn WorkflowRouter>,
 }
 
 impl PostgresUrlJobRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self::with_router(pool, Arc::new(WorkflowRoutingPolicy::rust_only()))
+    }
+
+    pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
+        Self { pool, router }
     }
 }
 
@@ -32,11 +41,13 @@ impl UrlJobRepository for PostgresUrlJobRepository {
     ) -> Result<UrlImportJob, CreateUrlJobError> {
         let identity = job.identity;
         let kind = DurableTaskKind::UrlRawImport;
-        let envelope = WorkflowDispatchEnvelope::from_command(
+        let route = self.router.route(kind, identity.workspace_id);
+        let envelope = WorkflowDispatchEnvelope::from_command_for_route(
             kind,
             identity.job_id,
             identity.workspace_id,
             kind.format_workflow_id(identity.job_id),
+            route,
             &identity,
         )
         .map_err(|_| CreateUrlJobError::Persistence)?;
@@ -49,9 +60,10 @@ impl UrlJobRepository for PostgresUrlJobRepository {
             INSERT INTO url_import_jobs
                 (id, workspace_id, execution_url, source_host, display_name, description, file_name, max_bytes)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (id) DO NOTHING
             RETURNING {PUBLIC_JOB}
         ) SELECT to_jsonb(inserted) FROM inserted");
-        let Json(snapshot) = sqlx::query_scalar::<_, Json<UrlImportJob>>(&sql)
+        let inserted = sqlx::query_scalar::<_, Json<UrlImportJob>>(&sql)
             .bind(identity.job_id)
             .bind(identity.workspace_id)
             .bind(job.execution_url.as_str())
@@ -60,7 +72,7 @@ impl UrlJobRepository for PostgresUrlJobRepository {
             .bind(job.description)
             .bind(job.file_name)
             .bind(job.max_bytes)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|error| {
                 if error
@@ -73,9 +85,41 @@ impl UrlJobRepository for PostgresUrlJobRepository {
                     CreateUrlJobError::Persistence
                 }
             })?;
-        PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
-            .await
-            .map_err(|_| CreateUrlJobError::Persistence)?;
+        let snapshot = match inserted {
+            Some(Json(snapshot)) => {
+                PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                    .await
+                    .map_err(|_| CreateUrlJobError::Persistence)?;
+                snapshot
+            }
+            None => {
+                let existing_sql = format!(
+                    "SELECT to_jsonb(snapshot) FROM (
+                        SELECT {PUBLIC_JOB} FROM url_import_jobs WHERE workspace_id = $1 AND id = $2
+                    ) AS snapshot"
+                );
+                let Json(existing) = sqlx::query_scalar::<_, Json<UrlImportJob>>(&existing_sql)
+                    .bind(identity.workspace_id)
+                    .bind(identity.job_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|_| CreateUrlJobError::Persistence)?
+                    .ok_or(CreateUrlJobError::Persistence)?;
+                if !PostgresWorkflowDispatchOutboxRepository::exists_for_task_conn(
+                    &mut tx,
+                    kind,
+                    identity.job_id,
+                )
+                .await
+                .map_err(|_| CreateUrlJobError::Persistence)?
+                {
+                    PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                        .await
+                        .map_err(|_| CreateUrlJobError::Persistence)?;
+                }
+                existing
+            }
+        };
         tx.commit()
             .await
             .map_err(|_| CreateUrlJobError::Persistence)?;

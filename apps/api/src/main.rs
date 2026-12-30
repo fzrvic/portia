@@ -49,26 +49,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(std::io::Error::other)?;
     sql_engine::reconciliation::remove_legacy_warehouse_files()?;
+    let workflow_routing_policy = temporal::WorkflowRoutingPolicy::from_env()
+        .map_err(|error| std::io::Error::other(format!("Invalid workflow routing config: {error}")))?;
+    let workflow_router: Arc<dyn temporal::WorkflowRouter> =
+        Arc::new(temporal::StaticWorkflowRouter::new(workflow_routing_policy));
+
     let workspace_repo = Arc::new(workspaces::PostgresWorkspaceRepository::new(pool.clone()));
     let environment_repo = Arc::new(environments::PostgresEnvironmentRepository::new(
         pool.clone(),
     ));
-    let query_execution_repo = Arc::new(query_execution::PostgresQueryExecutionRepository::new(
-        pool.clone(),
-    ));
+    let query_execution_repo = Arc::new(
+        query_execution::PostgresQueryExecutionRepository::with_router(
+            pool.clone(),
+            workflow_router.clone(),
+        ),
+    );
     let raw_repo = Arc::new(raw_assets::PostgresRawRepository::new(pool.clone()));
     let lake_repo = Arc::new(lake::PostgresLakeRepository::new(pool.clone()));
     let dataset_repo = Arc::new(datasets::PostgresDatasetRepository::new(pool.clone()));
-    let raw_job_repo = Arc::new(raw_assets::PostgresRawJobRepository::new(pool.clone()));
-    let lake_job_repo = Arc::new(lake::PostgresLakeJobRepository::new(pool.clone()));
-    let dataset_job_repo = Arc::new(datasets::PostgresDatasetJobRepository::new(pool.clone()));
-    let google_drive_job_repo = Arc::new(raw_assets::PostgresGoogleDriveJobRepository::new(
+    let raw_job_repo = Arc::new(raw_assets::PostgresRawJobRepository::with_router(
         pool.clone(),
+        workflow_router.clone(),
     ));
+    let lake_job_repo = Arc::new(lake::PostgresLakeJobRepository::with_router(
+        pool.clone(),
+        workflow_router.clone(),
+    ));
+    let dataset_job_repo = Arc::new(datasets::PostgresDatasetJobRepository::with_router(
+        pool.clone(),
+        workflow_router.clone(),
+    ));
+    let google_drive_job_repo = Arc::new(
+        raw_assets::PostgresGoogleDriveJobRepository::with_router(
+            pool.clone(),
+            workflow_router.clone(),
+        ),
+    );
     let dbt_project_repo = Arc::new(dbt::PostgresDbtProjectRepository::new(pool.clone()));
     let dbt_project_store = dbt::storage::configured_store();
-    let dbt_materialization_repo =
-        Arc::new(dbt::PostgresDbtMaterializationRepository::new(pool.clone()));
+    let dbt_materialization_repo = Arc::new(
+        dbt::PostgresDbtMaterializationRepository::with_router(
+            pool.clone(),
+            workflow_router.clone(),
+        ),
+    );
     let lake_change_outbox_repo = Arc::new(
         lake::repository::pg_change_outbox::PostgresLakeChangeOutboxRepository::new(pool.clone()),
     );
@@ -76,8 +100,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         temporal::PostgresWorkflowDispatchOutboxRepository::new(pool.clone()),
     );
     let workspace_lake_refresh_repo = Arc::new(
-        datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::new(
+        datasets::materialization::repository::pg_refresh::PostgresWorkspaceLakeRefreshRepository::with_router(
             pool.clone(),
+            workflow_router.clone(),
         ),
     );
     let workspace_cleaner = Arc::new(LocalAndObjectWorkspaceCleaner::new());
@@ -119,8 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if recovered > 0 {
         println!("♻️ Requeued {recovered} interrupted query job(s)");
     }
-    let kaggle_imports = KaggleImportManager::new(raw_job_repo.clone(), raw_repo.clone())
-        .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
+    let kaggle_imports = KaggleImportManager::new(raw_job_repo.clone(), raw_repo.clone());
     let interrupted_imports = kaggle_imports.recover().await?;
     if interrupted_imports > 0 {
         println!("♻️ Marked {interrupted_imports} interrupted Kaggle import(s) as failed");
@@ -132,8 +156,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let google_drive_imports =
-        GoogleDriveImportManager::new(google_drive_job_repo.clone(), raw_repo.clone())
-            .with_workflow_outbox(workflow_dispatch_outbox_repo.clone());
+        GoogleDriveImportManager::new(google_drive_job_repo.clone(), raw_repo.clone());
     if google_drive_imports.configured() {
         println!("📚 Google Drive import is configured");
     } else {
@@ -157,7 +180,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?
         .unwrap_or(portia_api::raw_assets::url::model::DEFAULT_MAX_BYTES);
     let url_imports = portia_api::raw_assets::url::service::UrlImportService::new(
-        Arc::new(portia_api::raw_assets::repository::PostgresUrlJobRepository::new(pool.clone())),
+        Arc::new(portia_api::raw_assets::repository::PostgresUrlJobRepository::with_router(
+            pool.clone(),
+            workflow_router,
+        )),
         env::var("URL_IMPORT_ENABLED").is_ok_and(|value| value.eq_ignore_ascii_case("true")),
     ).with_max_bytes(url_max_bytes);
 

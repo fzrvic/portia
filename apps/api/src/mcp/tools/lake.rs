@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde_json::json;
@@ -16,14 +15,12 @@ fn lake_service(server: &McpServer) -> LakeApplicationService {
         server.state.dataset_repo.clone(),
         server.state.lake_job_repo.clone(),
         server.state.lake_catalog_manager.clone(),
-        Arc::new(server.state.temporal.clone()),
         server.state.raw_repo.clone(),
         server.state.raw_storage.clone(),
         server.state.query_execution_repo.clone(),
         server.state.environment_repo.clone(),
         Some(server.state.lake_change_outbox_repo.clone()),
     )
-    .with_workflow_outbox(server.state.workflow_dispatch_outbox_repo.clone())
 }
 
 impl McpServer {
@@ -89,14 +86,11 @@ impl McpServer {
 
         let reconciliation_job = if let Some(mut dataset) = target_dataset {
             dataset.attach_table(lake_table.id);
-            let dataset_service =
-                crate::datasets::DatasetApplicationService::with_launcher(
-                    self.state.dataset_repo.clone(),
-                    self.state.lake_repo.clone(),
-                    self.state.dataset_job_repo.clone(),
-                    Arc::new(self.state.temporal.clone()),
-                )
-                .with_outbox(self.state.workflow_dispatch_outbox_repo.clone());
+            let dataset_service = crate::datasets::DatasetApplicationService::new(
+                self.state.dataset_repo.clone(),
+                self.state.lake_repo.clone(),
+                self.state.dataset_job_repo.clone(),
+            );
             let table_ids = dataset.table_ids_vec();
             match dataset_service
                 .update_dataset(p.workspace_id, dataset.id, dataset.description, table_ids)

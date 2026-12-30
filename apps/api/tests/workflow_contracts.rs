@@ -336,7 +336,98 @@ fn shared_catalog_queues_and_status_contracts_match_rust() {
     assert_eq!(envelope.schema_version, 1);
     assert_eq!(envelope.task_kind, DurableTaskKind::QueryExecution);
     assert_eq!(envelope.status, DispatchStatus::Pending);
+    assert_eq!(
+        envelope.orchestrator,
+        portia_api::temporal::routing::DispatchOrchestrator::Rust
+    );
+    assert_eq!(envelope.task_queue, JOB_TASK_QUEUE);
+    assert_eq!(
+        serde_json::to_value(&envelope).unwrap(),
+        catalog["outbox_envelope_example"]
+    );
     let _: QueryExecutionCommand = serde_json::from_value(envelope.command_payload).unwrap();
+
+    let mut legacy_json = catalog["outbox_envelope_example"].clone();
+    legacy_json.as_object_mut().unwrap().remove("orchestrator");
+    legacy_json.as_object_mut().unwrap().remove("task_queue");
+    let legacy_envelope: WorkflowDispatchEnvelope =
+        serde_json::from_value(legacy_json).expect("legacy outbox envelope must default route");
+    assert_eq!(
+        legacy_envelope.orchestrator,
+        portia_api::temporal::routing::DispatchOrchestrator::Rust
+    );
+    assert_eq!(legacy_envelope.task_queue, JOB_TASK_QUEUE);
+
+    let py_envelope: WorkflowDispatchEnvelope =
+        serde_json::from_value(catalog["outbox_envelope_python_example"].clone())
+            .expect("python outbox envelope must deserialize");
+    assert_eq!(
+        py_envelope.orchestrator,
+        portia_api::temporal::routing::DispatchOrchestrator::Python
+    );
+    assert_eq!(py_envelope.task_queue, "portia-jobs-py-v1");
+    assert_eq!(
+        serde_json::to_value(&py_envelope).unwrap(),
+        catalog["outbox_envelope_python_example"]
+    );
+
+    for (orchestrator, queue) in [
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Rust,
+            "portia-jobs-py-v1",
+        ),
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Python,
+            "",
+        ),
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Python,
+            "   ",
+        ),
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Python,
+            JOB_TASK_QUEUE,
+        ),
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Python,
+            DBT_RUNNER_TASK_QUEUE,
+        ),
+        (
+            portia_api::temporal::routing::DispatchOrchestrator::Python,
+            " portia-jobs-py-v1 ",
+        ),
+    ] {
+        assert!(
+            portia_api::temporal::routing::WorkflowRoute::new(orchestrator, queue).is_err(),
+            "expected invalid route ({orchestrator}, {queue:?}) to be rejected"
+        );
+    }
+
+    let ok_kaggle = KaggleRawImportCommand::new(
+        Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap(),
+        Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+        "example-owner/example-dataset",
+        "data.csv",
+        "Example Kaggle Dataset",
+        None,
+        serde_json::json!({"provider": "kaggle", "source_key": "k/ds/data.csv"}),
+        1024,
+    )
+    .expect("source_key must be allowed in KaggleRawImportCommand");
+    assert_eq!(ok_kaggle.source_metadata["source_key"], "k/ds/data.csv");
+    for forbidden_key in ["api_key", "api_token"] {
+        assert!(KaggleRawImportCommand::new(
+            Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap(),
+            Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+            "example-owner/example-dataset",
+            "data.csv",
+            "Example Kaggle Dataset",
+            None,
+            serde_json::json!({forbidden_key: "redacted-dummy"}),
+            1024,
+        )
+        .is_err());
+    }
 }
 
 #[test]

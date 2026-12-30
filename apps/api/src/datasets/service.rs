@@ -7,11 +7,7 @@ use super::{
 };
 use crate::datasets::workflow::DatasetWorkflowLauncher;
 use crate::lake::LakeRepository;
-use crate::temporal::{
-    commands::DatasetReconciliationCommand,
-    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
-    task_identity::DurableTaskKind,
-};
+use crate::temporal::task_dispatch::WorkflowDispatchOutboxRepository;
 
 #[derive(Clone)]
 pub struct DatasetApplicationService {
@@ -64,11 +60,8 @@ impl DatasetApplicationService {
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
     ) -> Result<DatasetReconciliationJobRecord, String> {
-        let job = self
-            .prepare_create_reconciliation(workspace_id, raw_name, description, lake_table_ids)
-            .await?;
-        self.dispatch_job(workspace_id, &job).await?;
-        Ok(job)
+        self.prepare_create_reconciliation(workspace_id, raw_name, description, lake_table_ids)
+            .await
     }
 
     pub async fn update_dataset(
@@ -78,11 +71,8 @@ impl DatasetApplicationService {
         description: Option<String>,
         lake_table_ids: Vec<Uuid>,
     ) -> Result<DatasetReconciliationJobRecord, String> {
-        let job = self
-            .prepare_update_reconciliation(workspace_id, dataset_id, description, lake_table_ids)
-            .await?;
-        self.dispatch_job(workspace_id, &job).await?;
-        Ok(job)
+        self.prepare_update_reconciliation(workspace_id, dataset_id, description, lake_table_ids)
+            .await
     }
 
     pub async fn delete_dataset(
@@ -90,28 +80,8 @@ impl DatasetApplicationService {
         workspace_id: Uuid,
         dataset_id: Uuid,
     ) -> Result<DatasetReconciliationJobRecord, String> {
-        let job = self
-            .prepare_delete_reconciliation(workspace_id, dataset_id)
-            .await?;
-        self.dispatch_job(workspace_id, &job).await?;
-        Ok(job)
-    }
-
-    async fn dispatch_job(
-        &self,
-        workspace_id: Uuid,
-        job: &DatasetReconciliationJobRecord,
-    ) -> Result<(), String> {
-        if let Some(launcher) = &self.workflow_launcher {
-            if let Err(error) = launcher.start_reconciliation(workspace_id, job.id).await {
-                let _ = self
-                    .dataset_job_repo
-                    .fail_reconciliation_job(job.id, &error)
-                    .await;
-                return Err(format!("Unable to start dataset reconciliation: {error}"));
-            }
-        }
-        Ok(())
+        self.prepare_delete_reconciliation(workspace_id, dataset_id)
+            .await
     }
 
     pub async fn list_datasets(&self, workspace_id: Uuid) -> Result<Vec<Dataset>, String> {
@@ -170,24 +140,12 @@ impl DatasetApplicationService {
                 workspace_id,
                 dataset_id,
                 "CREATE",
-                Some(name.clone()),
-                description.clone().filter(|v| !v.trim().is_empty()),
-                lake_table_ids.clone(),
-                workflow_id.clone(),
+                Some(name),
+                description.filter(|v| !v.trim().is_empty()),
+                lake_table_ids,
+                workflow_id,
             )
             .await?;
-
-        self.enqueue_outbox_if_configured(
-            job_id,
-            workspace_id,
-            dataset_id,
-            "CREATE",
-            Some(name),
-            description.filter(|v| !v.trim().is_empty()),
-            lake_table_ids,
-            workflow_id,
-        )
-        .await?;
 
         Ok(job)
     }
@@ -227,24 +185,12 @@ impl DatasetApplicationService {
                 workspace_id,
                 dataset_id,
                 "UPDATE",
-                Some(operation_name.clone()),
-                desc.clone(),
-                lake_table_ids.clone(),
-                workflow_id.clone(),
+                Some(operation_name),
+                desc,
+                lake_table_ids,
+                workflow_id,
             )
             .await?;
-
-        self.enqueue_outbox_if_configured(
-            job_id,
-            workspace_id,
-            dataset_id,
-            "UPDATE",
-            Some(operation_name),
-            desc,
-            lake_table_ids,
-            workflow_id,
-        )
-        .await?;
 
         Ok(job)
     }
@@ -273,62 +219,11 @@ impl DatasetApplicationService {
                 None,
                 None,
                 vec![],
-                workflow_id.clone(),
+                workflow_id,
             )
             .await?;
 
-        self.enqueue_outbox_if_configured(
-            job_id,
-            workspace_id,
-            dataset_id,
-            "DELETE",
-            None,
-            None,
-            vec![],
-            workflow_id,
-        )
-        .await?;
-
         Ok(job)
-    }
-
-    async fn enqueue_outbox_if_configured(
-        &self,
-        job_id: Uuid,
-        workspace_id: Uuid,
-        dataset_id: Uuid,
-        operation: &str,
-        name: Option<String>,
-        description: Option<String>,
-        table_ids: Vec<Uuid>,
-        workflow_id: String,
-    ) -> Result<(), String> {
-        if let Some(outbox) = &self.workflow_outbox {
-            let command = DatasetReconciliationCommand::new(
-                job_id,
-                workspace_id,
-                dataset_id,
-                operation,
-                name,
-                description,
-                table_ids,
-            )?;
-            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
-                DurableTaskKind::DatasetReconciliation,
-                job_id,
-                workspace_id,
-                workflow_id,
-                &command,
-            )?;
-            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
-                let _ = self
-                    .dataset_job_repo
-                    .fail_reconciliation_job(job_id, &error)
-                    .await;
-                return Err(error);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -711,7 +606,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_dataset_dispatches_workflow_and_handles_failures() {
+    async fn create_dataset_persists_job_without_direct_workflow_launch() {
         let table_id = Uuid::new_v4();
         let lake_repo = Arc::new(MockLakeRepository {
             existing_tables: vec![table_id],
@@ -720,11 +615,11 @@ mod tests {
         let job_repo = Arc::new(MockDatasetJobRepository::default());
         let launcher = Arc::new(MockDatasetLauncher {
             dispatched: Mutex::new(Vec::new()),
-            fail: false,
+            fail: true,
         });
         let service = DatasetApplicationService::with_launcher(
-            dataset_repo.clone(),
-            lake_repo.clone(),
+            dataset_repo,
+            lake_repo,
             job_repo.clone(),
             launcher.clone(),
         );
@@ -741,43 +636,16 @@ mod tests {
             .unwrap();
 
         assert_eq!(job.operation, "CREATE");
-        assert_eq!(launcher.dispatched.lock().unwrap().len(), 1);
-        assert_eq!(
-            launcher.dispatched.lock().unwrap()[0],
-            (workspace_id, job.id)
-        );
-
-        // Test failure rollback
-        let fail_launcher = Arc::new(MockDatasetLauncher {
-            dispatched: Mutex::new(Vec::new()),
-            fail: true,
-        });
-        let fail_service = DatasetApplicationService::with_launcher(
-            dataset_repo,
-            lake_repo,
-            job_repo.clone(),
-            fail_launcher,
-        );
-
-        let err = fail_service
-            .create_dataset(
-                workspace_id,
-                "failed_dataset".to_string(),
-                None,
-                vec![table_id],
-            )
-            .await
-            .unwrap_err();
-
-        assert!(err.contains("temporal worker offline"));
-        let failed_job = job_repo
+        assert_eq!(job.status, "PENDING");
+        assert!(launcher.dispatched.lock().unwrap().is_empty());
+        let stored_job = job_repo
             .jobs
             .lock()
             .unwrap()
             .iter()
-            .find(|j| j.requested_name.as_deref() == Some("failed_dataset"))
+            .find(|j| j.id == job.id)
             .cloned()
             .unwrap();
-        assert_eq!(failed_job.status, "FAILED");
+        assert_eq!(stored_job.requested_name.as_deref(), Some("orders_dataset"));
     }
 }

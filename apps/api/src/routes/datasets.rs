@@ -28,13 +28,11 @@ pub struct UpdateDatasetReq {
 }
 
 fn service(state: &AppState) -> DatasetApplicationService {
-    DatasetApplicationService::with_launcher(
+    DatasetApplicationService::new(
         state.dataset_repo.clone(),
         state.lake_repo.clone(),
         state.dataset_job_repo.clone(),
-        Arc::new(state.temporal.clone()),
     )
-    .with_outbox(state.workflow_dispatch_outbox_repo.clone())
 }
 
 fn map_dataset_error(err: String) -> (StatusCode, String) {
