@@ -3,6 +3,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::temporal::{
+    routing::{DispatchOrchestrator, WorkflowRoute},
     status::DispatchStatus,
     task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
     task_identity::DurableTaskKind,
@@ -16,6 +17,8 @@ pub struct WorkflowDispatchOutboxRow {
     pub workspace_id: Uuid,
     pub workflow_id: String,
     pub schema_version: i32,
+    pub orchestrator: String,
+    pub task_queue: String,
     pub command_payload: serde_json::Value,
     pub status: String,
     pub attempt: i32,
@@ -32,6 +35,8 @@ impl TryFrom<WorkflowDispatchOutboxRow> for WorkflowDispatchEnvelope {
     fn try_from(row: WorkflowDispatchOutboxRow) -> Result<Self, Self::Error> {
         let task_kind: DurableTaskKind = row.task_kind.parse()?;
         let status: DispatchStatus = row.status.parse()?;
+        let orchestrator: DispatchOrchestrator = row.orchestrator.parse()?;
+        let route = WorkflowRoute::new(orchestrator, row.task_queue)?;
 
         Ok(Self {
             id: row.id,
@@ -40,6 +45,8 @@ impl TryFrom<WorkflowDispatchOutboxRow> for WorkflowDispatchEnvelope {
             workspace_id: row.workspace_id,
             workflow_id: row.workflow_id,
             schema_version: row.schema_version,
+            orchestrator: route.orchestrator,
+            task_queue: route.task_queue,
             command_payload: row.command_payload,
             status,
             attempt: row.attempt,
@@ -66,16 +73,17 @@ impl PostgresWorkflowDispatchOutboxRepository {
         conn: &mut sqlx::PgConnection,
         envelope: &WorkflowDispatchEnvelope,
     ) -> Result<(), String> {
+        let route = WorkflowRoute::new(envelope.orchestrator, envelope.task_queue.clone())?;
         sqlx::query(
             r#"
             INSERT INTO workflow_dispatch_outbox (
                 id, task_kind, task_id, workspace_id, workflow_id,
-                schema_version, command_payload, status, attempt,
+                schema_version, orchestrator, task_queue, command_payload, status, attempt,
                 next_attempt_at, leased_until, error_message, created_at, updated_at
             ) VALUES (
                 $1, $2, $3, $4, $5,
-                $6, $7, $8, $9,
-                $10, $11, $12, $13, $14
+                $6, $7, $8, $9, $10, $11,
+                $12, $13, $14, $15, $16
             )
             ON CONFLICT (task_kind, task_id) DO NOTHING
             "#,
@@ -86,6 +94,8 @@ impl PostgresWorkflowDispatchOutboxRepository {
         .bind(envelope.workspace_id)
         .bind(&envelope.workflow_id)
         .bind(envelope.schema_version)
+        .bind(route.orchestrator.as_str())
+        .bind(&route.task_queue)
         .bind(&envelope.command_payload)
         .bind(envelope.status.as_str())
         .bind(envelope.attempt)
@@ -99,6 +109,21 @@ impl PostgresWorkflowDispatchOutboxRepository {
         .map_err(|e| format!("Failed to enqueue workflow dispatch outbox: {e}"))?;
 
         Ok(())
+    }
+
+    pub(crate) async fn exists_for_task_conn(
+        conn: &mut sqlx::PgConnection,
+        kind: DurableTaskKind,
+        task_id: Uuid,
+    ) -> Result<bool, String> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM workflow_dispatch_outbox WHERE task_kind = $1 AND task_id = $2)",
+        )
+        .bind(kind.as_str())
+        .bind(task_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to check workflow dispatch outbox row: {e}"))
     }
 }
 
@@ -115,9 +140,12 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
 
     async fn lease_batch(
         &self,
+        orchestrator: DispatchOrchestrator,
+        task_queue: &str,
         limit: i64,
         lease_duration_secs: i64,
     ) -> Result<Vec<WorkflowDispatchEnvelope>, String> {
+        let route = WorkflowRoute::new(orchestrator, task_queue)?;
         let mut tx = self
             .pool
             .begin()
@@ -126,44 +154,44 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
 
         let rows: Vec<WorkflowDispatchOutboxRow> = sqlx::query_as(
             r#"
-            SELECT * FROM workflow_dispatch_outbox
-            WHERE status IN ('PENDING', 'LEASED')
-              AND next_attempt_at <= NOW()
-              AND (leased_until IS NULL OR leased_until < NOW())
-            ORDER BY next_attempt_at ASC, created_at ASC
-            LIMIT $1
-            FOR UPDATE SKIP LOCKED
+            WITH claimed AS (
+                SELECT id
+                FROM workflow_dispatch_outbox
+                WHERE orchestrator = $1
+                  AND task_queue = $2
+                  AND status IN ('PENDING', 'LEASED')
+                  AND next_attempt_at <= NOW()
+                  AND (leased_until IS NULL OR leased_until < NOW())
+                ORDER BY next_attempt_at ASC, created_at ASC
+                LIMIT $3
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE workflow_dispatch_outbox box
+            SET status = 'LEASED',
+                leased_until = NOW() + ($4 || ' seconds')::INTERVAL,
+                attempt = box.attempt + 1,
+                updated_at = NOW()
+            FROM claimed
+            WHERE box.id = claimed.id
+            RETURNING box.*
             "#,
         )
+        .bind(route.orchestrator.as_str())
+        .bind(&route.task_queue)
         .bind(limit)
+        .bind(lease_duration_secs)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|e| format!("Failed to fetch pending outbox rows: {e}"))?;
-
-        if !rows.is_empty() {
-            let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-            sqlx::query(
-                r#"
-                UPDATE workflow_dispatch_outbox
-                SET status = 'LEASED',
-                    leased_until = NOW() + ($2 || ' seconds')::INTERVAL,
-                    attempt = attempt + 1,
-                    updated_at = NOW()
-                WHERE id = ANY($1)
-                "#,
-            )
-            .bind(&ids)
-            .bind(lease_duration_secs)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| format!("Failed to update leased outbox rows: {e}"))?;
-        }
+        .map_err(|e| format!("Failed to lease pending outbox rows: {e}"))?;
 
         tx.commit()
             .await
             .map_err(|e| format!("Failed to commit lease batch transaction: {e}"))?;
 
-        rows.into_iter().map(TryInto::try_into).collect()
+        let mut envelopes: Vec<WorkflowDispatchEnvelope> =
+            rows.into_iter().map(TryInto::try_into).collect::<Result<_, _>>()?;
+        envelopes.sort_by_key(|env| (env.next_attempt_at, env.created_at));
+        Ok(envelopes)
     }
 
     async fn acknowledge(&self, id: Uuid) -> Result<(), String> {
@@ -256,15 +284,16 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_row_conversion_to_envelope() {
-        let row = WorkflowDispatchOutboxRow {
+    fn make_row(orchestrator: &str, task_queue: &str) -> WorkflowDispatchOutboxRow {
+        WorkflowDispatchOutboxRow {
             id: Uuid::new_v4(),
             task_kind: "query_execution".into(),
             task_id: Uuid::new_v4(),
             workspace_id: Uuid::new_v4(),
             workflow_id: "query-execution-123".into(),
             schema_version: 1,
+            orchestrator: orchestrator.into(),
+            task_queue: task_queue.into(),
             command_payload: serde_json::json!({"sql": "select 1"}),
             status: "PENDING".into(),
             attempt: 0,
@@ -273,10 +302,26 @@ mod tests {
             error_message: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
-        };
+        }
+    }
 
-        let envelope: WorkflowDispatchEnvelope = row.try_into().unwrap();
-        assert_eq!(envelope.task_kind, DurableTaskKind::QueryExecution);
-        assert_eq!(envelope.status, DispatchStatus::Pending);
+    #[test]
+    fn test_row_conversion_to_envelope() {
+        let rust_envelope: WorkflowDispatchEnvelope =
+            make_row("rust", "portia-jobs").try_into().unwrap();
+        assert_eq!(rust_envelope.task_kind, DurableTaskKind::QueryExecution);
+        assert_eq!(rust_envelope.status, DispatchStatus::Pending);
+        assert_eq!(rust_envelope.orchestrator, DispatchOrchestrator::Rust);
+        assert_eq!(rust_envelope.task_queue, "portia-jobs");
+
+        let python_envelope: WorkflowDispatchEnvelope = make_row("python", "portia-jobs-py-v1")
+            .try_into()
+            .unwrap();
+        assert_eq!(python_envelope.orchestrator, DispatchOrchestrator::Python);
+        assert_eq!(python_envelope.task_queue, "portia-jobs-py-v1");
+
+        assert!(WorkflowDispatchEnvelope::try_from(make_row("python", "portia-jobs")).is_err());
+        assert!(WorkflowDispatchEnvelope::try_from(make_row("rust", "portia-jobs-py-v1")).is_err());
+        assert!(WorkflowDispatchEnvelope::try_from(make_row("unknown", "portia-jobs")).is_err());
     }
 }

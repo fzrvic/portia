@@ -44,14 +44,12 @@ fn lake_service(state: &AppState) -> LakeApplicationService {
         state.dataset_repo.clone(),
         state.lake_job_repo.clone(),
         state.lake_catalog_manager.clone(),
-        Arc::new(state.temporal.clone()),
         state.raw_repo.clone(),
         state.raw_storage.clone(),
         state.query_execution_repo.clone(),
         state.environment_repo.clone(),
         Some(state.lake_change_outbox_repo.clone()),
     )
-    .with_workflow_outbox(state.workflow_dispatch_outbox_repo.clone())
 }
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -215,11 +213,10 @@ pub async fn create_table_from_query(
 
     let reconciliation_job = if let Some(mut dataset) = target_dataset {
         dataset.attach_table(lake_table.id);
-        let dataset_service = crate::datasets::DatasetApplicationService::with_launcher(
+        let dataset_service = crate::datasets::DatasetApplicationService::new(
             state.dataset_repo.clone(),
             state.lake_repo.clone(),
             state.dataset_job_repo.clone(),
-            Arc::new(state.temporal.clone()),
         );
         let table_ids = dataset.table_ids_vec();
         match dataset_service

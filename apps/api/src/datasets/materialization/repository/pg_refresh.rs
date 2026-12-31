@@ -1,9 +1,19 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::datasets::materialization::{
-    EnvironmentLakeRefreshState, WorkspaceLakeRefreshJob, WorkspaceLakeRefreshRepository,
+    EnvironmentLakeRefreshState, LakeRefreshScope, WorkspaceLakeRefreshJob,
+    WorkspaceLakeRefreshRepository,
+};
+use crate::temporal::{
+    commands::WorkspaceLakeRefreshCommand,
+    pg_dispatch::PostgresWorkflowDispatchOutboxRepository,
+    routing::{WorkflowRouter, WorkflowRoutingPolicy},
+    task_dispatch::WorkflowDispatchEnvelope,
+    task_identity::DurableTaskKind,
 };
 
 #[derive(Debug, Clone, FromRow)]
@@ -59,11 +69,16 @@ impl From<EnvironmentLakeRefreshStateRow> for EnvironmentLakeRefreshState {
 #[derive(Clone)]
 pub struct PostgresWorkspaceLakeRefreshRepository {
     pool: PgPool,
+    router: Arc<dyn WorkflowRouter>,
 }
 
 impl PostgresWorkspaceLakeRefreshRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self::with_router(pool, Arc::new(WorkflowRoutingPolicy::rust_only()))
+    }
+
+    pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
+        Self { pool, router }
     }
 }
 
@@ -89,32 +104,83 @@ impl WorkspaceLakeRefreshRepository for PostgresWorkspaceLakeRefreshRepository {
         workspace_id: Uuid,
         job_id: Uuid,
         workflow_id: &str,
+        event_ids: &[Uuid],
+        scope: &LakeRefreshScope,
     ) -> Result<WorkspaceLakeRefreshJob, String> {
-        if let Some(job) = self.active_for_workspace(workspace_id).await? {
-            return Ok(job);
+        let kind = DurableTaskKind::WorkspaceLakeRefresh;
+        let expected_workflow_id = kind.format_workflow_id(job_id);
+        if workflow_id != expected_workflow_id {
+            return Err(format!(
+                "Workspace lake refresh workflow_id '{workflow_id}' does not match expected '{expected_workflow_id}'"
+            ));
         }
-        let row = match sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>(
-            "INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) RETURNING *"
+        let command = WorkspaceLakeRefreshCommand::new(
+            job_id,
+            workspace_id,
+            event_ids.to_vec(),
+            scope.clone(),
+        )?;
+        let route = self.router.route(kind, workspace_id);
+        let envelope = WorkflowDispatchEnvelope::from_command_for_route(
+            kind,
+            job_id,
+            workspace_id,
+            workflow_id.to_string(),
+            route,
+            &command,
+        )?;
+
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+        let inserted = sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>(
+            "INSERT INTO workspace_lake_refresh_jobs (id,workspace_id,workflow_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING *",
         )
         .bind(job_id)
         .bind(workspace_id)
         .bind(workflow_id)
-        .fetch_one(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
-        {
-            Ok(row) => row,
-            Err(error)
-                if error
-                    .as_database_error()
-                    .is_some_and(|database_error| database_error.is_unique_violation()) =>
-            {
-                return self
-                    .active_for_workspace(workspace_id)
-                    .await?
-                    .ok_or_else(|| error.to_string());
+        .map_err(|e| e.to_string())?;
+
+        let row = match inserted {
+            Some(row) => {
+                PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope).await?;
+                row
             }
-            Err(error) => return Err(error.to_string()),
+            None => {
+                if let Some(existing) = sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>(
+                    "SELECT * FROM workspace_lake_refresh_jobs WHERE id = $1 AND workspace_id = $2",
+                )
+                .bind(job_id)
+                .bind(workspace_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?
+                {
+                    if !PostgresWorkflowDispatchOutboxRepository::exists_for_task_conn(
+                        &mut tx, kind, job_id,
+                    )
+                    .await?
+                    {
+                        PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                            .await?;
+                    }
+                    existing
+                } else {
+                    sqlx::query_as::<_, WorkspaceLakeRefreshJobRow>(
+                        "SELECT * FROM workspace_lake_refresh_jobs WHERE workspace_id=$1 AND status IN ('QUEUED','RUNNING') ORDER BY created_at DESC LIMIT 1",
+                    )
+                    .bind(workspace_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| {
+                        "Workspace lake refresh job ID conflicts with another workspace".to_string()
+                    })?
+                }
+            }
         };
+
+        tx.commit().await.map_err(|e| e.to_string())?;
         Ok(row.into())
     }
 

@@ -40,12 +40,36 @@ impl QueryExecutionService {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecution, String> {
+        self.submit_query_with_id(
+            Uuid::new_v4(),
+            workspace_id,
+            environment_id,
+            provider,
+            db_path,
+            sql,
+            purpose,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn submit_query_with_id(
+        &self,
+        execution_id: Uuid,
+        workspace_id: Uuid,
+        environment_id: Uuid,
+        provider: &str,
+        db_path: &str,
+        sql: &str,
+        purpose: &str,
+    ) -> Result<QueryExecution, String> {
         let provider = provider.parse::<crate::environments::ProviderType>()?;
         let provider = provider.as_str();
         let valid_sql = validate_sql(sql)?;
         let job = self
             .query_execution_repo
             .submit(
+                execution_id,
                 workspace_id,
                 environment_id,
                 provider,
@@ -55,18 +79,6 @@ impl QueryExecutionService {
             )
             .await?;
 
-        if let Some(launcher) = &self.workflow_launcher {
-            launcher
-                .start_query_execution(
-                    job.id,
-                    workspace_id,
-                    provider.to_string(),
-                    db_path.to_string(),
-                    sql.to_string(),
-                    purpose.to_string(),
-                )
-                .await?;
-        }
         Ok(job)
     }
 
@@ -184,6 +196,7 @@ mod tests {
 
         async fn submit(
             &self,
+            execution_id: Uuid,
             workspace_id: Uuid,
             environment_id: Uuid,
             _provider: &str,
@@ -192,7 +205,7 @@ mod tests {
             purpose: &str,
         ) -> Result<QueryExecution, String> {
             let record = QueryExecution {
-                id: Uuid::new_v4(),
+                id: execution_id,
                 workspace_id,
                 environment_id: Some(environment_id),
                 query_engine_id: None,
@@ -300,6 +313,7 @@ mod tests {
 
         let job = repo
             .submit(
+                Uuid::new_v4(),
                 workspace_id,
                 env_id,
                 "DUCKDB",
@@ -336,6 +350,7 @@ mod tests {
 
         let job = repo
             .submit(
+                Uuid::new_v4(),
                 workspace_id,
                 env_id,
                 "DUCKDB",
@@ -400,15 +415,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn query_execution_service_submits_and_launches_workflow() {
+    async fn query_execution_service_submits_without_direct_workflow_launch() {
         let repo = Arc::new(MockQueryExecutionRepository::default());
         let launcher = Arc::new(MockQueryLauncher::default());
         let service = QueryExecutionService::with_launcher(repo.clone(), launcher.clone());
         let workspace_id = Uuid::new_v4();
         let env_id = Uuid::new_v4();
+        let execution_id = Uuid::new_v4();
 
         let job = service
-            .submit_query(
+            .submit_query_with_id(
+                execution_id,
                 workspace_id,
                 env_id,
                 "DUCKDB",
@@ -419,7 +436,8 @@ mod tests {
             .await
             .unwrap();
 
+        assert_eq!(job.id, execution_id);
         assert_eq!(job.status, "QUEUED");
-        assert_eq!(launcher.launched.lock().unwrap().as_slice(), &[job.id]);
+        assert!(launcher.launched.lock().unwrap().is_empty());
     }
 }

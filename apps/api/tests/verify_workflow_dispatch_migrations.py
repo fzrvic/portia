@@ -87,9 +87,131 @@ BEGIN
     IF to_regclass('idx_workflow_dispatch_pending') IS NULL
        OR to_regclass('idx_workflow_dispatch_task_lookup') IS NULL
        OR to_regclass('idx_workflow_dispatch_workspace') IS NULL
+       OR to_regclass('idx_workflow_dispatch_queue_pending') IS NULL
     THEN
         RAISE EXCEPTION 'expected workflow dispatch indexes are missing';
     END IF;
+END $$;
+""")
+
+    def test_0034_backfills_legacy_rows_and_enforces_routing_constraint(self) -> None:
+        all_migrations = sorted(MIGRATIONS.glob("*.sql"))
+        pre_0034 = [m for m in all_migrations if m.name < "0034_"]
+        from_0034 = [m for m in all_migrations if m.name >= "0034_"]
+        self.assertTrue(any(m.name == "0034_workflow_dispatch_routing.sql" for m in from_0034))
+
+        for migration in pre_0034:
+            self.psql(f"SET search_path TO {self.schema};\n{migration.read_text()}")
+
+        self.psql(f"""
+SET search_path TO {self.schema};
+INSERT INTO users (id,email,name) VALUES ('00000000-0000-0000-0000-000000000001','migration-0034@example.com','Migration 0034');
+INSERT INTO workspaces (id,user_id,name,slug) VALUES ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000001','Migration 0034','migration-0034');
+
+INSERT INTO workflow_dispatch_outbox (
+    id, task_kind, task_id, workspace_id, workflow_id, command_payload, status, attempt, leased_until
+) VALUES
+(
+    '00000000-0000-0000-0000-000000000101',
+    'query_execution',
+    '00000000-0000-0000-0000-000000001001',
+    '00000000-0000-0000-0000-000000000010',
+    'query-execution-00000000-0000-0000-0000-000000001001',
+    '{{"sql": "SELECT 1"}}'::jsonb,
+    'PENDING',
+    0,
+    NULL
+),
+(
+    '00000000-0000-0000-0000-000000000102',
+    'query_execution',
+    '00000000-0000-0000-0000-000000001002',
+    '00000000-0000-0000-0000-000000000010',
+    'query-execution-00000000-0000-0000-0000-000000001002',
+    '{{"sql": "SELECT 2"}}'::jsonb,
+    'LEASED',
+    1,
+    NOW() + INTERVAL '60 seconds'
+);
+""")
+
+        for migration in from_0034:
+            self.psql(f"SET search_path TO {self.schema};\n{migration.read_text()}")
+
+        self.psql(f"""
+SET search_path TO {self.schema};
+DO $$
+DECLARE
+    legacy_count integer;
+BEGIN
+    SELECT COUNT(*) INTO legacy_count
+    FROM workflow_dispatch_outbox
+    WHERE id IN (
+        '00000000-0000-0000-0000-000000000101',
+        '00000000-0000-0000-0000-000000000102'
+    )
+      AND orchestrator = 'rust'
+      AND task_queue = 'portia-jobs';
+    IF legacy_count <> 2 THEN
+        RAISE EXCEPTION 'expected 2 legacy rows backfilled as rust/portia-jobs, got %', legacy_count;
+    END IF;
+
+    IF to_regclass('idx_workflow_dispatch_pending') IS NULL
+       OR to_regclass('idx_workflow_dispatch_task_lookup') IS NULL
+       OR to_regclass('idx_workflow_dispatch_workspace') IS NULL
+       OR to_regclass('idx_workflow_dispatch_queue_pending') IS NULL
+    THEN
+        RAISE EXCEPTION 'expected workflow dispatch indexes are missing after 0034';
+    END IF;
+END $$;
+
+-- Valid python row must succeed
+INSERT INTO workflow_dispatch_outbox (
+    id, task_kind, task_id, workspace_id, workflow_id, command_payload, orchestrator, task_queue
+) VALUES (
+    '00000000-0000-0000-0000-000000000103',
+    'query_execution',
+    '00000000-0000-0000-0000-000000001003',
+    '00000000-0000-0000-0000-000000000010',
+    'query-execution-00000000-0000-0000-0000-000000001003',
+    '{{"sql": "SELECT 3"}}'::jsonb,
+    'python',
+    'portia-jobs-py-v1'
+);
+
+-- Invalid (orchestrator, task_queue) combinations must fail chk_workflow_dispatch_routing
+DO $$
+DECLARE
+    bad_pair text[];
+    bad_pairs text[][] := ARRAY[
+        ARRAY['python', 'portia-jobs'],
+        ARRAY['rust', 'portia-jobs-py-v1'],
+        ARRAY['python', 'portia-dbt-runner'],
+        ARRAY['python', '   '],
+        ARRAY['other', 'portia-jobs']
+    ];
+    idx integer := 0;
+BEGIN
+    FOREACH bad_pair SLICE 1 IN ARRAY bad_pairs LOOP
+        idx := idx + 1;
+        BEGIN
+            INSERT INTO workflow_dispatch_outbox (
+                id, task_kind, task_id, workspace_id, workflow_id, command_payload, orchestrator, task_queue
+            ) VALUES (
+                ('00000000-0000-0000-0000-00000000020' || idx)::uuid,
+                'query_execution',
+                ('00000000-0000-0000-0000-00000000200' || idx)::uuid,
+                '00000000-0000-0000-0000-000000000010',
+                'query-execution-00000000-0000-0000-0000-00000000200' || idx,
+                '{{"sql": "SELECT 0"}}'::jsonb,
+                bad_pair[1],
+                bad_pair[2]
+            );
+            RAISE EXCEPTION 'invalid route (%, %) unexpectedly succeeded', bad_pair[1], bad_pair[2];
+        EXCEPTION WHEN check_violation THEN
+            NULL;
+        END;
+    END LOOP;
 END $$;
 """)
 

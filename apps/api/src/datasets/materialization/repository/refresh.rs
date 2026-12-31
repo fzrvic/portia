@@ -12,6 +12,8 @@ pub trait WorkspaceLakeRefreshRepository: Send + Sync {
         workspace_id: Uuid,
         job_id: Uuid,
         workflow_id: &str,
+        event_ids: &[Uuid],
+        scope: &LakeRefreshScope,
     ) -> Result<WorkspaceLakeRefreshJob, String>;
     async fn start(&self, job_id: Uuid) -> Result<Option<WorkspaceLakeRefreshJob>, String>;
     async fn complete(&self, job_id: Uuid) -> Result<(), String>;

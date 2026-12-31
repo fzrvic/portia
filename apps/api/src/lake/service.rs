@@ -18,11 +18,7 @@ use crate::{
     query_execution::QueryExecutionRepository,
     raw_assets::{RawRepository, RawStorageManager},
 };
-use crate::temporal::{
-    commands::LakeIngestionCommand,
-    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
-    task_identity::DurableTaskKind,
-};
+use crate::temporal::task_dispatch::WorkflowDispatchOutboxRepository;
 
 #[derive(Clone)]
 pub struct LakeApplicationService {
@@ -78,7 +74,6 @@ impl LakeApplicationService {
         dataset_repo: Arc<dyn DatasetRepository>,
         lake_job_repo: Arc<dyn LakeJobRepository>,
         catalog_manager: Arc<dyn LakeCatalogManager>,
-        workflow_launcher: Arc<dyn LakeWorkflowLauncher>,
         raw_repo: Arc<dyn RawRepository>,
         raw_storage: Arc<dyn RawStorageManager>,
         query_repo: Arc<dyn QueryExecutionRepository>,
@@ -90,7 +85,7 @@ impl LakeApplicationService {
             dataset_repo,
             lake_job_repo: Some(lake_job_repo),
             catalog_manager: Some(catalog_manager),
-            workflow_launcher: Some(workflow_launcher),
+            workflow_launcher: None,
             raw_repo: Some(raw_repo),
             raw_storage: Some(raw_storage),
             query_repo: Some(query_repo),
@@ -261,10 +256,6 @@ impl LakeApplicationService {
             .lake_job_repo
             .as_ref()
             .ok_or_else(|| "Lake job repository not configured".to_string())?;
-        let launcher = self
-            .workflow_launcher
-            .as_ref()
-            .ok_or_else(|| "Lake workflow launcher not configured".to_string())?;
 
         let files = raw_repo
             .get_raw_files_by_ids(workspace_id, &raw_file_ids)
@@ -296,32 +287,11 @@ impl LakeApplicationService {
             .create_lake_import_job(
                 job_id,
                 workspace_id,
-                workflow_id.clone(),
-                raw_file_ids.clone(),
-                table_names.clone(),
+                workflow_id,
+                raw_file_ids,
+                table_names,
             )
             .await?;
-
-        if let Some(outbox) = &self.workflow_dispatch_outbox {
-            let command =
-                LakeIngestionCommand::new(job_id, workspace_id, raw_file_ids, table_names)?;
-            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
-                DurableTaskKind::LakeIngestion,
-                job_id,
-                workspace_id,
-                workflow_id,
-                &command,
-            )?;
-            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
-                let _ = job_repo.fail_lake_import_job(job_id, &error).await;
-                return Err(error);
-            }
-        }
-
-        if let Err(error) = launcher.start_ingestion(workspace_id, job_id).await {
-            let _ = job_repo.fail_lake_import_job(job_id, &error).await;
-            return Err(format!("Unable to start lake import: {error}"));
-        }
 
         Ok(job)
     }

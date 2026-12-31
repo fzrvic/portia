@@ -1,7 +1,16 @@
+use std::sync::Arc;
+
 use super::super::model::CancellationOutcome;
 use super::super::model::QueryExecution;
 use super::super::model::QueryExecutionTask;
 use super::*;
+use crate::temporal::{
+    commands::QueryExecutionCommand,
+    pg_dispatch::PostgresWorkflowDispatchOutboxRepository,
+    routing::{WorkflowRouter, WorkflowRoutingPolicy},
+    task_dispatch::WorkflowDispatchEnvelope,
+    task_identity::DurableTaskKind,
+};
 use chrono::Utc;
 use sqlx::FromRow;
 use sqlx::PgPool;
@@ -10,11 +19,16 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct PostgresQueryExecutionRepository {
     pool: PgPool,
+    router: Arc<dyn WorkflowRouter>,
 }
 
 impl PostgresQueryExecutionRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self::with_router(pool, Arc::new(WorkflowRoutingPolicy::rust_only()))
+    }
+
+    pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
+        Self { pool, router }
     }
 }
 
@@ -112,6 +126,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
     async fn submit(
         &self,
+        execution_id: Uuid,
         workspace_id: Uuid,
         environment_id: Uuid,
         provider: &str,
@@ -119,17 +134,38 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         sql: &str,
         purpose: &str,
     ) -> Result<QueryExecution, String> {
+        let command = QueryExecutionCommand::new(
+            execution_id,
+            workspace_id,
+            provider,
+            db_path,
+            sql,
+            purpose,
+        )?;
+        let kind = DurableTaskKind::QueryExecution;
+        let route = self.router.route(kind, workspace_id);
+        let envelope = WorkflowDispatchEnvelope::from_command_for_route(
+            kind,
+            execution_id,
+            workspace_id,
+            kind.format_workflow_id(execution_id),
+            route,
+            &command,
+        )?;
+
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         let engine = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM query_engines WHERE workspace_id = $1 LIMIT 1",
         )
         .bind(workspace_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
-        let row = sqlx::query_as::<_, QueryExecution>(
-            "INSERT INTO query_executions (workspace_id, environment_id, query_engine_id, sql_text, purpose, status, cancel_requested, environment_provider, environment_db_path) VALUES ($1, $2, $3, $4, $5, 'QUEUED', false, $6, $7) RETURNING *",
+        let inserted = sqlx::query_as::<_, QueryExecution>(
+            "INSERT INTO query_executions (id, workspace_id, environment_id, query_engine_id, sql_text, purpose, status, cancel_requested, environment_provider, environment_db_path) VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED', false, $7, $8) ON CONFLICT (id) DO NOTHING RETURNING *",
         )
+        .bind(execution_id)
         .bind(workspace_id)
         .bind(environment_id)
         .bind(engine)
@@ -137,11 +173,43 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         .bind(purpose)
         .bind(provider)
         .bind(db_path)
-        .fetch_one(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
-        notify_query(&self.pool, row.id).await;
+        let (row, inserted_new) = match inserted {
+            Some(row) => {
+                PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope).await?;
+                (row, true)
+            }
+            None => {
+                let existing = sqlx::query_as::<_, QueryExecution>(
+                    "SELECT * FROM query_executions WHERE id = $1 AND workspace_id = $2",
+                )
+                .bind(execution_id)
+                .bind(workspace_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Query execution ID conflicts with another workspace".to_string())?;
+                if !PostgresWorkflowDispatchOutboxRepository::exists_for_task_conn(
+                    &mut tx,
+                    kind,
+                    execution_id,
+                )
+                .await?
+                {
+                    PostgresWorkflowDispatchOutboxRepository::enqueue_conn(&mut tx, &envelope)
+                        .await?;
+                }
+                (existing, false)
+            }
+        };
+
+        tx.commit().await.map_err(|e| e.to_string())?;
+        if inserted_new {
+            notify_query(&self.pool, row.id).await;
+        }
         Ok(row)
     }
 

@@ -5,6 +5,7 @@ pub mod dispatch;
 pub mod identity;
 pub mod pg_dispatch;
 pub mod projection;
+pub mod routing;
 pub mod status;
 pub mod task_dispatch;
 pub mod task_identity;
@@ -24,6 +25,11 @@ pub use dispatch::{
 pub use identity::ExpectedTaskKind;
 pub use pg_dispatch::PostgresWorkflowDispatchOutboxRepository;
 pub use projection::{TaskProjection, TaskProjectionRecord};
+pub use routing::{
+    DispatchOrchestrator, StaticWorkflowRouter, WorkflowRoute, WorkflowRouter,
+    WorkflowRoutingPolicy, WorkspaceScope, DBT_RUNNER_TASK_QUEUE, PYTHON_TASK_QUEUE,
+    RUST_TASK_QUEUE,
+};
 pub use status::{DispatchStatus, TaskProjectionStatus, TaskStatus};
 pub use task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository};
 pub use task_identity::{DurableTaskId, DurableTaskKind};

@@ -12,11 +12,7 @@ use super::{
 use crate::dbt::storage::project_prefix;
 use crate::dbt::storage::revision_prefix;
 use crate::dbt::storage::DbtProjectStore;
-use crate::temporal::{
-    commands::DbtMaterializationCommand,
-    task_dispatch::{WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository},
-    task_identity::DurableTaskKind,
-};
+use crate::temporal::task_dispatch::WorkflowDispatchOutboxRepository;
 
 #[derive(Debug)]
 pub enum StartMaterializationError {
@@ -427,31 +423,6 @@ impl DbtProjectApplicationService {
 
         if run.id != run_id {
             return Err(StartMaterializationError::AlreadyActive(run.id));
-        }
-
-        if let Some(outbox) = &self.workflow_outbox {
-            let command = DbtMaterializationCommand::new(
-                run_id,
-                workspace_id,
-                project_id,
-                model_id,
-                revision_id,
-            )
-            .map_err(StartMaterializationError::Other)?;
-
-            let dispatch_envelope = WorkflowDispatchEnvelope::from_command(
-                DurableTaskKind::DbtMaterialization,
-                run_id,
-                workspace_id,
-                workflow_id,
-                &command,
-            )
-            .map_err(StartMaterializationError::Other)?;
-
-            if let Err(error) = outbox.enqueue(&dispatch_envelope).await {
-                let _ = materialization_repo.fail(run_id, &error).await;
-                return Err(StartMaterializationError::Other(error));
-            }
         }
 
         Ok(run)

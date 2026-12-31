@@ -40,7 +40,15 @@ impl TemporalClient {
     }
 
     fn options(workflow_id: String, timeout: Duration) -> WorkflowStartOptions {
-        WorkflowStartOptions::new(JOB_TASK_QUEUE, workflow_id)
+        Self::options_for_queue(JOB_TASK_QUEUE, workflow_id, timeout)
+    }
+
+    fn options_for_queue(
+        task_queue: &str,
+        workflow_id: String,
+        timeout: Duration,
+    ) -> WorkflowStartOptions {
+        WorkflowStartOptions::new(task_queue, workflow_id)
             .execution_timeout(timeout)
             .build()
     }
@@ -200,8 +208,29 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
         &self,
         envelope: &crate::temporal::task_dispatch::WorkflowDispatchEnvelope,
     ) -> Result<String, crate::temporal::task_dispatch::WorkflowLaunchError> {
+        use crate::temporal::routing::DispatchOrchestrator;
         use crate::temporal::task_dispatch::WorkflowLaunchError;
         use crate::temporal::task_identity::DurableTaskKind;
+
+        if envelope.orchestrator != DispatchOrchestrator::Rust
+            || envelope.task_queue != JOB_TASK_QUEUE
+        {
+            return Err(WorkflowLaunchError::Failed(format!(
+                "Rust launcher refused workflow routed to {}:{}",
+                envelope.orchestrator, envelope.task_queue
+            )));
+        }
+
+        let expected_workflow_id = envelope.task_kind.format_workflow_id(envelope.task_id);
+        if envelope.workflow_id != expected_workflow_id {
+            return Err(WorkflowLaunchError::Failed(format!(
+                "Envelope workflow_id '{}' does not match expected '{}'",
+                envelope.workflow_id, expected_workflow_id
+            )));
+        }
+
+        let workflow_id = envelope.workflow_id.clone();
+        let queue = envelope.task_queue.as_str();
 
         let res = match envelope.task_kind {
             DurableTaskKind::QueryExecution => {
@@ -209,7 +238,15 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                     serde_json::from_value(envelope.command_payload.clone()).map_err(|e| {
                         WorkflowLaunchError::Failed(format!("Invalid query execution payload: {e}"))
                     })?;
-                self.start_query_execution(input).await
+                self.client
+                    .start_workflow(
+                        QueryExecutionWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::DatasetReconciliation => {
                 let input: DatasetReconciliationInput =
@@ -218,14 +255,30 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                             "Invalid dataset reconciliation payload: {e}"
                         ))
                     })?;
-                self.start_dataset_reconciliation(input).await
+                self.client
+                    .start_workflow(
+                        DatasetReconciliationWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::LakeIngestion => {
                 let input: LakeIngestionInput =
                     serde_json::from_value(envelope.command_payload.clone()).map_err(|e| {
                         WorkflowLaunchError::Failed(format!("Invalid lake ingestion payload: {e}"))
                     })?;
-                self.start_lake_ingestion(input).await
+                self.client
+                    .start_workflow(
+                        LakeIngestionWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::WorkspaceLakeRefresh => {
                 let input: WorkspaceLakeRefreshInput =
@@ -234,7 +287,15 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                             "Invalid workspace lake refresh payload: {e}"
                         ))
                     })?;
-                self.start_workspace_lake_refresh(input).await
+                self.client
+                    .start_workflow(
+                        WorkspaceLakeRefreshWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::KaggleRawImport => {
                 let input: KaggleImportInput =
@@ -243,7 +304,15 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                             "Invalid kaggle raw import payload: {e}"
                         ))
                     })?;
-                self.start_kaggle_import(input).await
+                self.client
+                    .start_workflow(
+                        KaggleImportWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::GoogleDriveRawImport => {
                 let input: GoogleDriveImportInput =
@@ -252,17 +321,30 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                             "Invalid google drive raw import payload: {e}"
                         ))
                     })?;
-                self.start_google_drive_import(input).await
+                self.client
+                    .start_workflow(
+                        GoogleDriveImportWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::UrlRawImport => {
                 let input: crate::raw_assets::url::model::UrlImportIdentity =
-                    serde_json::from_value(envelope.command_payload.clone())
-                        .map_err(|_| WorkflowLaunchError::Failed("Invalid URL import payload".into()))?;
-                self.client.start_workflow(
-                    UrlImportWorkflow::run,
-                    input,
-                    Self::options(envelope.workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
-                ).await.map(|_| envelope.workflow_id.clone()).map_err(|error| error.to_string())
+                    serde_json::from_value(envelope.command_payload.clone()).map_err(|_| {
+                        WorkflowLaunchError::Failed("Invalid URL import payload".into())
+                    })?;
+                self.client
+                    .start_workflow(
+                        UrlImportWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
             DurableTaskKind::DbtMaterialization => {
                 let input: DbtMaterializationInput =
@@ -271,7 +353,15 @@ impl crate::temporal::task_dispatch::WorkflowLauncher for TemporalClient {
                             "Invalid dbt materialization payload: {e}"
                         ))
                     })?;
-                self.start_dbt_materialization(input).await
+                self.client
+                    .start_workflow(
+                        DbtMaterializationWorkflow::run,
+                        input,
+                        Self::options_for_queue(queue, workflow_id.clone(), Duration::from_secs(2 * 60 * 60)),
+                    )
+                    .await
+                    .map(|_| workflow_id)
+                    .map_err(|error| error.to_string())
             }
         };
 

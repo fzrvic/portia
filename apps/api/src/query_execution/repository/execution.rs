@@ -20,6 +20,7 @@ pub trait QueryExecutionRepository: Send + Sync {
     ) -> Result<Option<QueryExecution>, String>;
     async fn submit(
         &self,
+        execution_id: Uuid,
         workspace_id: Uuid,
         environment_id: Uuid,
         provider: &str,

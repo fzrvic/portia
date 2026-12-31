@@ -108,9 +108,8 @@ pub async fn schema(
 fn query_service(
     state: &AppState,
 ) -> crate::query_execution::QueryExecutionApplicationService {
-    crate::query_execution::QueryExecutionApplicationService::with_launcher(
+    crate::query_execution::QueryExecutionApplicationService::new(
         state.query_execution_repo.clone(),
-        Arc::new(state.temporal.clone()),
     )
 }
 

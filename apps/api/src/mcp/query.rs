@@ -51,9 +51,8 @@ pub(super) async fn submit(
         .get("db_path")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let query_service = crate::query_execution::QueryExecutionApplicationService::with_launcher(
+    let query_service = crate::query_execution::QueryExecutionApplicationService::new(
         server.state.query_execution_repo.clone(),
-        Arc::new(server.state.temporal.clone()),
     );
 
     let job = query_service

@@ -267,18 +267,6 @@ pub async fn create_kaggle_import(
         .await
         .map_err(kaggle_error)?;
 
-    let input = crate::workflows::kaggle_import::KaggleImportInput {
-        workspace_id,
-        job_id: job.id,
-        dataset_ref: job.dataset_ref.clone(),
-        file_name: job.file_name.clone(),
-        display_name: job.display_name.clone(),
-        description: job.description.clone(),
-        source_metadata: job.source_metadata.clone(),
-        max_bytes: job.max_bytes as u64,
-    };
-    let _ = state.temporal.start_kaggle_import(input).await;
-
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
@@ -330,18 +318,6 @@ pub async fn create_google_drive_import(
         .submit(workspace_id, payload.file_id, name, payload.description)
         .await
         .map_err(bad)?;
-
-    let input = crate::workflows::google_drive_import::GoogleDriveImportInput {
-        workspace_id,
-        job_id: job.id,
-        file_id: job.file_id.clone(),
-        file_name: job.file_name.clone(),
-        display_name: job.display_name.clone(),
-        description: job.description.clone(),
-        source_metadata: job.source_metadata.clone(),
-        max_bytes: job.max_bytes as u64,
-    };
-    let _ = state.temporal.start_google_drive_import(input).await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
 }

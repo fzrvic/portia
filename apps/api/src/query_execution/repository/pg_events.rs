@@ -2,44 +2,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::query_execution::repository::QueryExecutionRow;
-use crate::{
-    environments::DataEnvironment, query_execution::QueryExecution as QueryExecutionRecord,
-};
+use crate::query_execution::QueryExecution as QueryExecutionRecord;
 
-use super::super::manager::{QueryJobManager, SubmitError};
+use super::super::manager::QueryJobManager;
 impl QueryJobManager {
-    pub async fn submit(
-        &self,
-        workspace_id: Uuid,
-        environment: &DataEnvironment,
-        sql_text: String,
-        purpose: String,
-    ) -> Result<QueryExecutionRecord, SubmitError> {
-        let db_path = environment
-            .config
-            .get("db_path")
-            .and_then(|value| value.as_str())
-            .ok_or_else(|| {
-                SubmitError::Database(sqlx::Error::Protocol(
-                    "Environment database path is not configured".to_string(),
-                ))
-            })?;
-        let row = sqlx::query_as::<_, QueryExecutionRow>(
-            "INSERT INTO query_executions (workspace_id, environment_id, environment_provider, environment_db_path, sql_text, purpose, status) VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED') RETURNING *",
-        )
-        .bind(workspace_id)
-        .bind(environment.id)
-        .bind(environment.provider_type.as_str())
-        .bind(db_path)
-        .bind(sql_text)
-        .bind(purpose)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(SubmitError::Database)?;
-        let job: QueryExecutionRecord = row.into();
-        self.broadcast(&job);
-        Ok(job)
-    }
     pub async fn cancel(
         &self,
         workspace_id: Uuid,
