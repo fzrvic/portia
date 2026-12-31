@@ -1,9 +1,41 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 use super::model::{validate_sql, QueryExecution};
-use super::repository::QueryExecutionRepository;
+use super::repository::{PostgresQueryExecutionRepository, QueryExecutionRepository};
 use crate::query_execution::workflow::QueryWorkflowLauncher;
+use crate::temporal::{
+    task_identity::DurableTaskKind,
+    workflow_execution::{WorkflowCanceller, WorkflowStatusDescriber},
+};
+
+/// Retry persisted cancellations if the immediate Temporal signal was lost.
+pub async fn reconcile_rust_query_cancellations(
+    repository: &PostgresQueryExecutionRepository,
+    temporal: &(impl WorkflowStatusDescriber + WorkflowCanceller),
+) -> Result<(), String> {
+    let queries = repository.pending_rust_cancellations().await?;
+    let reconcile = |id| async move {
+        let workflow_id = DurableTaskKind::QueryExecution.format_workflow_id(id);
+        let status = temporal.describe_workflow(&workflow_id).await?.status;
+        if status.is_terminal() {
+            repository.cancel_execution(id).await
+        } else {
+            temporal.cancel_workflow(&workflow_id).await
+        }
+    };
+    use futures_util::{stream, StreamExt};
+    stream::iter(queries)
+        .map(|id| async move {
+            if let Ok(Err(error)) = tokio::time::timeout(Duration::from_secs(3), reconcile(id)).await {
+                tracing::debug!(%id, %error, "Could not reconcile Rust query cancellation");
+            }
+        })
+        .buffer_unordered(8)
+        .for_each(|()| async {})
+        .await;
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct QueryExecutionService {

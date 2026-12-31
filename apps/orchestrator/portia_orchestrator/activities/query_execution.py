@@ -89,6 +89,10 @@ class QueryExecutionActivities:
         self._poll_interval = poll_interval
         self._heartbeat = heartbeat
 
+    @activity.defn(name="portia.query.execute_durable")
+    async def execute_for_workflow(self, payload: dict[str, Any]) -> None:
+        await self.execute(payload)
+
     @activity.defn(name="portia.query.execute_private")
     async def execute(self, payload: dict[str, Any]) -> dict[str, Any]:
         command = QueryExecutionCommand.from_dict(payload)
@@ -131,11 +135,22 @@ class QueryExecutionActivities:
             if operation["lease_active"] and observed and observed != last_heartbeat:
                 self._heartbeat({"operation_id": operation["operation_id"], "heartbeat_at": observed})
                 last_heartbeat = observed
+            if status == "RUNNING" and not operation["lease_active"]:
+                raise ApplicationError("Rust query attempt lost its lease")
+            operation = await self._inspect(command)
+
+    async def _inspect(self, command: QueryExecutionCommand) -> dict[str, Any]:
+        while True:
             await asyncio.sleep(self._poll_interval)
-            if operation["lease_active"]:
-                operation = await self._client.inspect(command)
-            else:
-                operation = await self._client.submit(command)
+            try:
+                return await self._client.inspect(command)
+            except ApplicationError as error:
+                if error.non_retryable:
+                    raise
+            except OSError:
+                pass
+            # A missing Rust worker supplies no progress. Temporal applies
+            # the heartbeat timeout if its execution endpoint stays offline.
 
     async def _cancel(self, command: QueryExecutionCommand) -> None:
         for attempt in range(2):

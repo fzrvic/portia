@@ -194,17 +194,19 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
         Ok(envelopes)
     }
 
-    async fn acknowledge(&self, id: Uuid) -> Result<(), String> {
+    async fn acknowledge(&self, id: Uuid, attempt: i32) -> Result<(), String> {
         sqlx::query(
             r#"
             UPDATE workflow_dispatch_outbox
             SET status = 'ACKNOWLEDGED',
                 leased_until = NULL,
                 updated_at = NOW()
-            WHERE id = $1
+            WHERE id = $1 AND attempt = $2 AND status = 'LEASED'
+              AND leased_until > clock_timestamp() AND lease_owner IS NULL
             "#,
         )
         .bind(id)
+        .bind(attempt)
         .execute(&self.pool)
         .await
         .map_err(|e| format!("Failed to acknowledge outbox item {id}: {e}"))?;
@@ -215,6 +217,7 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
     async fn record_retry(
         &self,
         id: Uuid,
+        attempt: i32,
         error: &str,
         next_attempt_at: DateTime<Utc>,
     ) -> Result<(), String> {
@@ -222,14 +225,16 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
             r#"
             UPDATE workflow_dispatch_outbox
             SET status = 'PENDING',
-                error_message = $2,
-                next_attempt_at = $3,
+                error_message = $3,
+                next_attempt_at = $4,
                 leased_until = NULL,
                 updated_at = NOW()
-            WHERE id = $1
+            WHERE id = $1 AND attempt = $2 AND status = 'LEASED'
+              AND leased_until > clock_timestamp() AND lease_owner IS NULL
             "#,
         )
         .bind(id)
+        .bind(attempt)
         .bind(error)
         .bind(next_attempt_at)
         .execute(&self.pool)
@@ -239,18 +244,20 @@ impl WorkflowDispatchOutboxRepository for PostgresWorkflowDispatchOutboxReposito
         Ok(())
     }
 
-    async fn fail(&self, id: Uuid, error: &str) -> Result<(), String> {
+    async fn fail(&self, id: Uuid, attempt: i32, error: &str) -> Result<(), String> {
         sqlx::query(
             r#"
             UPDATE workflow_dispatch_outbox
             SET status = 'FAILED',
-                error_message = $2,
+                error_message = $3,
                 leased_until = NULL,
                 updated_at = NOW()
-            WHERE id = $1
+            WHERE id = $1 AND attempt = $2 AND status = 'LEASED'
+              AND leased_until > clock_timestamp() AND lease_owner IS NULL
             "#,
         )
         .bind(id)
+        .bind(attempt)
         .bind(error)
         .execute(&self.pool)
         .await

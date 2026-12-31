@@ -169,7 +169,16 @@ pub(super) async fn cancel_task(
         .get(&request.task_id)
         .cloned()
     {
-        let _ = server.state.temporal.cancel_workflow(&workflow_id).await;
+        if let Some(execution_id) = execution_id {
+            server
+                .state
+                .query_jobs
+                .cancel_and_signal(workspace_id, execution_id, &server.state.temporal)
+                .await
+                .map_err(|error| mcp_error(error.to_string()))?;
+        } else {
+            let _ = server.state.temporal.cancel_workflow(&workflow_id).await;
+        }
         if let Some(run_id) = workflow_id
             .strip_prefix("dbt-materialization-")
             .and_then(|value| Uuid::parse_str(value).ok())
@@ -178,13 +187,6 @@ pub(super) async fn cancel_task(
                 .state
                 .dbt_materialization_repo
                 .cancel(run_id, "cancelled through MCP task")
-                .await;
-        }
-        if let Some(execution_id) = execution_id {
-            let _ = server
-                .state
-                .query_jobs
-                .cancel(workspace_id, execution_id)
                 .await;
         }
     }

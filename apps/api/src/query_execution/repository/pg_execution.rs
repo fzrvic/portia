@@ -30,6 +30,23 @@ impl PostgresQueryExecutionRepository {
     pub fn with_router(pool: PgPool, router: Arc<dyn WorkflowRouter>) -> Self {
         Self { pool, router }
     }
+
+    pub(crate) async fn pending_rust_cancellations(&self) -> Result<Vec<Uuid>, String> {
+        sqlx::query_scalar(
+            "SELECT q.id FROM query_executions q
+             WHERE q.status = 'RUNNING' AND q.cancel_requested
+               AND NOT EXISTS (
+                   SELECT 1 FROM workflow_dispatch_outbox d
+                   WHERE d.task_kind = 'query_execution' AND d.task_id = q.id
+                     AND d.workspace_id = q.workspace_id AND d.orchestrator = 'python'
+               )
+             ORDER BY q.executed_at, q.id
+             LIMIT 50",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| error.to_string())
+    }
 }
 
 #[async_trait::async_trait]
@@ -257,7 +274,8 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
     async fn start_execution(&self, execution_id: Uuid) -> Result<(), String> {
         sqlx::query(
-            "UPDATE query_executions SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), error_message = NULL WHERE id = $1",
+            "UPDATE query_executions SET status = 'RUNNING', started_at = COALESCE(started_at, NOW()), error_message = NULL
+             WHERE id = $1 AND status IN ('QUEUED', 'RUNNING', 'FAILED') AND NOT cancel_requested",
         )
         .bind(execution_id)
         .execute(&self.pool)
@@ -276,7 +294,12 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
         error_message: Option<&str>,
     ) -> Result<(), String> {
         sqlx::query(
-            "UPDATE query_executions SET status = $2, result = $3, error_message = $4, completed_at = NOW() WHERE id = $1",
+            "UPDATE query_executions
+             SET status = CASE WHEN cancel_requested THEN 'CANCELLED' ELSE $2 END,
+                 result = CASE WHEN cancel_requested THEN NULL ELSE $3::jsonb END,
+                 error_message = CASE WHEN cancel_requested THEN 'Query cancelled' ELSE $4 END,
+                 completed_at = NOW()
+             WHERE id = $1 AND status = 'RUNNING'",
         )
         .bind(execution_id)
         .bind(status)
@@ -292,7 +315,8 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
     async fn cancel_execution(&self, execution_id: Uuid) -> Result<(), String> {
         sqlx::query(
-            "UPDATE query_executions SET status = 'CANCELLED', error_message = 'Query cancelled', completed_at = NOW() WHERE id = $1",
+            "UPDATE query_executions SET status = 'CANCELLED', error_message = 'Query cancelled', completed_at = NOW()
+             WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')",
         )
         .bind(execution_id)
         .execute(&self.pool)
@@ -305,7 +329,11 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
     async fn fail_execution(&self, execution_id: Uuid, error_message: &str) -> Result<(), String> {
         sqlx::query(
-            "UPDATE query_executions SET status = 'FAILED', error_message = $2, completed_at = NOW() WHERE id = $1 AND status NOT IN ('COMPLETED', 'CANCELLED')",
+            "UPDATE query_executions
+             SET status = CASE WHEN cancel_requested THEN 'CANCELLED' ELSE 'FAILED' END,
+                 error_message = CASE WHEN cancel_requested THEN 'Query cancelled' ELSE $2 END,
+                 completed_at = NOW()
+             WHERE id = $1 AND status NOT IN ('COMPLETED', 'CANCELLED')",
         )
         .bind(execution_id)
         .bind(error_message)

@@ -21,7 +21,7 @@ use portia_api::temporal::routing::{
     DispatchOrchestrator, WorkflowRoute, WorkflowRouter, PYTHON_TASK_QUEUE, RUST_TASK_QUEUE,
 };
 use portia_api::temporal::task_dispatch::{
-    WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository,
+    DispatchStatus, WorkflowDispatchEnvelope, WorkflowDispatchOutboxRepository,
 };
 use portia_api::temporal::task_identity::DurableTaskKind;
 use reqwest::Url;
@@ -595,8 +595,13 @@ async fn retried_request_for_same_task_keeps_one_workflow_id_and_queue_across_fl
     assert_eq!(py_rows[0].orchestrator, DispatchOrchestrator::Python);
     assert_eq!(py_rows[0].task_queue, PYTHON_TASK_QUEUE);
 
+    let leased = outbox
+        .lease_batch(DispatchOrchestrator::Python, PYTHON_TASK_QUEUE, 1, 60)
+        .await
+        .unwrap();
+    assert_eq!(leased[0].id, py_rows[0].id);
     outbox
-        .record_retry(py_rows[0].id, "transient error", Utc::now() + Duration::seconds(5))
+        .record_retry(leased[0].id, leased[0].attempt, "transient error", Utc::now() + Duration::seconds(5))
         .await
         .unwrap();
     let after_retry = outbox
@@ -604,6 +609,7 @@ async fn retried_request_for_same_task_keeps_one_workflow_id_and_queue_across_fl
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(after_retry.status, DispatchStatus::Pending);
     assert_eq!(after_retry.orchestrator, DispatchOrchestrator::Python);
     assert_eq!(after_retry.task_queue, PYTHON_TASK_QUEUE);
     assert_eq!(after_retry.workflow_id, DurableTaskKind::QueryExecution.format_workflow_id(q_py));
@@ -720,6 +726,21 @@ async fn pre_migration_pending_and_leased_rows_are_rust_owned_and_python_rows_ex
     assert_eq!(rust_batch_2.len(), 1);
     assert_eq!(rust_batch_2[0].id, active_legacy_id);
     assert_eq!(rust_batch_2[0].attempt, 2);
+
+    outbox.acknowledge(active_legacy_id, 1).await.unwrap();
+    let still_leased = outbox
+        .find_by_task(DurableTaskKind::QueryExecution, active_legacy_task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(still_leased.status, DispatchStatus::Leased);
+    outbox.acknowledge(active_legacy_id, 2).await.unwrap();
+    let acknowledged = outbox
+        .find_by_task(DurableTaskKind::QueryExecution, active_legacy_task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(acknowledged.status, DispatchStatus::Acknowledged);
 
     // Python polling claims only the two Python rows.
     let py_batch = outbox

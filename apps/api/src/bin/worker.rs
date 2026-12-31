@@ -9,7 +9,7 @@ use temporalio_common::telemetry::{
 };
 use temporalio_sdk::{Worker, WorkerOptions};
 use temporalio_sdk_core::{CoreRuntime, RuntimeOptions, Url};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use portia_api::workflows::{
@@ -218,6 +218,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let query_execution_repo = Arc::new(
         portia_api::query_execution::PostgresQueryExecutionRepository::new(pool.clone()),
     );
+    {
+        let repository = query_execution_repo.clone();
+        let client = dispatcher_client.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(5));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(error) =
+                    portia_api::query_execution::service::reconcile_rust_query_cancellations(
+                        &repository, &client,
+                    )
+                    .await
+                {
+                    warn!(%error, "Could not load pending Rust query cancellations");
+                }
+            }
+        });
+    }
     let raw_repo =
         Arc::new(portia_api::raw_assets::PostgresRawRepository::new(pool.clone()));
     let raw_job_repo =

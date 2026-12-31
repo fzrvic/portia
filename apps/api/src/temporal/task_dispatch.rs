@@ -101,14 +101,15 @@ pub trait WorkflowDispatchOutboxRepository: Send + Sync {
         limit: i64,
         lease_duration_secs: i64,
     ) -> Result<Vec<WorkflowDispatchEnvelope>, String>;
-    async fn acknowledge(&self, id: Uuid) -> Result<(), String>;
+    async fn acknowledge(&self, id: Uuid, attempt: i32) -> Result<(), String>;
     async fn record_retry(
         &self,
         id: Uuid,
+        attempt: i32,
         error: &str,
         next_attempt_at: DateTime<Utc>,
     ) -> Result<(), String>;
-    async fn fail(&self, id: Uuid, error: &str) -> Result<(), String>;
+    async fn fail(&self, id: Uuid, attempt: i32, error: &str) -> Result<(), String>;
     async fn find_by_task(
         &self,
         kind: DurableTaskKind,

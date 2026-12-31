@@ -112,6 +112,16 @@ Set the same `RUST_EXECUTION_TOKEN` in the Rust worker and Python orchestrator t
 
 The Python activity `portia.query.execute_private` uses the accepted query ID as its operation handle. It submits the accepted versioned command, polls for Rust progress, and cancels by the same handle. Recent Python-routed outcomes stay recoverable for at least one day, including during query history pruning. Enabling the listener does not change workflow routing.
 
+### Read-only query pilot
+
+Use an isolated Compose project and a DuckDB environment in one test workspace. Build the API, Rust worker and Python orchestrator, apply migrations through API startup, and set the same `RUST_EXECUTION_TOKEN` for both workers. Set `MCP_API_TOKEN` and `MCP_LEGACY_SESSION_MODE=true` in this test stack so the verifier can negotiate MCP tasks across requests. The orchestrator uses `DATABASE_URL` and polls the same dedicated queue selected by `WORKFLOW_PYTHON_TASK_QUEUE`.
+
+Start with `WORKFLOW_PYTHON_TASK_KINDS` and `WORKFLOW_PYTHON_WORKSPACE_IDS` empty for the Rust baseline. To enable the pilot for new queries, set `WORKFLOW_PYTHON_TASK_KINDS=query_execution` and set `WORKFLOW_PYTHON_WORKSPACE_IDS` to the single test workspace UUID, then recreate the API. Python starts the accepted workflow with its existing query ID. The Rust engine writes the existing result and progress records. Temporal permits two query activity attempts with a 10-second heartbeat timeout.
+
+Run `python3 apps/api/tests/verify_query_pilot.py` with `QUERY_PILOT_WORKSPACE_ID`, `QUERY_PILOT_ENVIRONMENT_ID`, `MCP_API_TOKEN`, and `QUERY_PILOT_ORCHESTRATOR=rust` for the baseline or `python` for the pilot. Set `QUERY_PILOT_LATENCY_SAMPLES` to at least 20 to report p95 accepted-to-completed latency per interface. With the Python route enabled, set `COMPOSE_PROJECT_NAME` to the isolated project and opt into cancellation, worker-loss and rollback drills with `QUERY_PILOT_DISRUPTION_TESTS=1`. These drills restart test services.
+
+To roll back, clear both routing variables and recreate the API. New queries go to Rust. Keep the Python orchestrator and the private Rust endpoint running until Python-owned outbox rows and active queries drain.
+
 ## API documentation
 
 The README documents system behavior and how to run it, not a hand-maintained endpoint reference. The versioned [OpenAPI specification](docs/openapi.yaml) covers the Raw, Lake, Dataset, environment, and query APIs and can be opened by Swagger UI or another OpenAPI viewer.

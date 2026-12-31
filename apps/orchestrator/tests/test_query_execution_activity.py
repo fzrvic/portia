@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from temporalio.activity import ActivityCancellationDetails
+from temporalio.exceptions import ApplicationError
 
 from portia_orchestrator.activities.query_execution import QueryExecutionActivities, RustQueryClient
 from portia_orchestrator.contracts.payloads import QueryExecutionCommand
@@ -30,10 +31,11 @@ class QueryExecutionActivityTest(unittest.IsolatedAsyncioTestCase):
             "lease_active": lease_active,
         }
 
-    async def test_heartbeats_only_for_new_observations_and_reclaims_expired_work(self):
+    async def test_expired_lease_requires_another_temporal_attempt(self):
         self.client.submit.side_effect = [self.running("one"), self.running("three")]
         self.client.inspect.side_effect = [
-            self.running("one"), self.running("two"), self.running("two", False),
+            self.running("one"), OSError("worker restarting"), self.running("two"),
+            self.running("two", False),
             {
                 "status": "COMPLETED",
                 "result": {
@@ -42,6 +44,10 @@ class QueryExecutionActivityTest(unittest.IsolatedAsyncioTestCase):
                 },
             },
         ]
+        with self.assertRaisesRegex(ApplicationError, "lost its lease"):
+            await self.activity.execute(self.command.to_dict())
+        self.assertEqual(self.client.submit.await_count, 1)
+
         result = await self.activity.execute(self.command.to_dict())
         self.assertEqual(result["rows"], [{"answer": 1}])
         self.assertEqual([beat["heartbeat_at"] for beat in self.heartbeats], ["one", "two", "three"])

@@ -5,6 +5,7 @@ import asyncio
 import logging
 import signal
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack, suppress
 from datetime import timedelta
 from typing import Any
 
@@ -15,9 +16,11 @@ from temporalio.worker import Worker
 from .activities import SmokeActivities, SmokeMetrics
 from .activities.query_execution import QueryExecutionActivities, RustQueryClient
 from .config import OrchestratorConfig
+from .dispatch import connect_dispatcher
 from .logging import configure_logging
 from .readiness import ProbeServer, ReadinessState
 from .workflows import WORKFLOWS
+from .workflows.query_execution import QueryExecutionWorkflow
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +46,7 @@ def _default_worker_factory(
     return Worker(
         client,
         task_queue=config.task_queue,
-        workflows=WORKFLOWS,
+        workflows=[*WORKFLOWS, QueryExecutionWorkflow] if config.rust_execution_token else WORKFLOWS,
         activities=activities,
         max_concurrent_activities=config.max_concurrent_activities,
         max_concurrent_workflow_tasks=config.max_concurrent_workflow_tasks,
@@ -141,13 +144,30 @@ class OrchestratorWorkerApp:
                 query_activities = QueryExecutionActivities(
                     RustQueryClient(self.config.rust_execution_url, self.config.rust_execution_token)
                 )
-                activities.append(query_activities.execute)
+                activities.extend([query_activities.execute, query_activities.execute_for_workflow])
             worker = self._worker_factory(
                 client,
                 self.config,
                 activities,
             )
-            async with worker:
+            async with AsyncExitStack() as stack:
+                dispatcher = None
+                if self.config.dispatch_database_url and self.config.rust_execution_token:
+                    dispatcher = await stack.enter_async_context(connect_dispatcher(
+                        self.config.dispatch_database_url, client, self.config.task_queue,
+                    ))
+                await stack.enter_async_context(worker)
+                if dispatcher is not None:
+                    task = asyncio.create_task(dispatcher.run(
+                        stop_event, self.config.dispatch_poll_seconds,
+                    ))
+
+                    async def stop_dispatcher() -> None:
+                        task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await task
+
+                    stack.push_async_callback(stop_dispatcher)
                 self.readiness.mark_ready()
                 logger.info(
                     "worker started",
