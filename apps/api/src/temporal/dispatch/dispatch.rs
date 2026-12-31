@@ -106,7 +106,7 @@ impl DurableTaskDispatchService {
                     run_id = %run_id,
                     "Successfully launched workflow from outbox"
                 );
-                self.outbox.acknowledge(envelope.id).await?;
+                self.outbox.acknowledge(envelope.id, envelope.attempt).await?;
                 Ok(true)
             }
             Err(WorkflowLaunchError::AlreadyStarted(msg)) => {
@@ -119,7 +119,7 @@ impl DurableTaskDispatchService {
                     msg = %msg,
                     "Workflow already started in execution engine; acknowledging outbox row"
                 );
-                self.outbox.acknowledge(envelope.id).await?;
+                self.outbox.acknowledge(envelope.id, envelope.attempt).await?;
                 Ok(true)
             }
             Err(WorkflowLaunchError::Failed(err)) => {
@@ -134,12 +134,12 @@ impl DurableTaskDispatchService {
                         error = %err,
                         "Workflow dispatch exceeded max attempts; marking outbox item as failed"
                     );
-                    self.outbox.fail(envelope.id, &err).await?;
+                    self.outbox.fail(envelope.id, envelope.attempt, &err).await?;
                 } else {
                     let backoff_secs = 2_i64.pow(envelope.attempt.min(6) as u32) * 5;
                     let next_attempt = Utc::now() + Duration::seconds(backoff_secs);
                     self.outbox
-                        .record_retry(envelope.id, &err, next_attempt)
+                        .record_retry(envelope.id, envelope.attempt, &err, next_attempt)
                         .await?;
                 }
                 Ok(false)
@@ -203,8 +203,8 @@ mod tests {
             });
         outbox
             .expect_acknowledge()
-            .with(mockall::predicate::eq(id))
-            .returning(|_| Box::pin(async { Ok(()) }));
+            .with(mockall::predicate::eq(id), mockall::predicate::eq(1))
+            .returning(|_, _| Box::pin(async { Ok(()) }));
 
         let mut launcher = MockWorkflowLauncher::new();
         launcher
@@ -231,8 +231,8 @@ mod tests {
             });
         outbox
             .expect_acknowledge()
-            .with(mockall::predicate::eq(id))
-            .returning(|_| Box::pin(async { Ok(()) }));
+            .with(mockall::predicate::eq(id), mockall::predicate::eq(1))
+            .returning(|_, _| Box::pin(async { Ok(()) }));
 
         let mut launcher = MockWorkflowLauncher::new();
         launcher.expect_launch_workflow().returning(|_| {
@@ -259,8 +259,8 @@ mod tests {
             });
         outbox
             .expect_record_retry()
-            .withf(move |env_id, err, _| *env_id == id && err == "network error")
-            .returning(|_, _, _| Box::pin(async { Ok(()) }));
+            .withf(move |env_id, attempt, err, _| *env_id == id && *attempt == 2 && err == "network error")
+            .returning(|_, _, _, _| Box::pin(async { Ok(()) }));
 
         let mut launcher = MockWorkflowLauncher::new();
         launcher.expect_launch_workflow().returning(|_| {
@@ -287,8 +287,8 @@ mod tests {
             });
         outbox
             .expect_fail()
-            .withf(move |env_id, err| *env_id == id && err == "fatal error")
-            .returning(|_, _| Box::pin(async { Ok(()) }));
+            .withf(move |env_id, attempt, err| *env_id == id && *attempt == MAX_DISPATCH_ATTEMPTS && err == "fatal error")
+            .returning(|_, _, _| Box::pin(async { Ok(()) }));
 
         let mut launcher = MockWorkflowLauncher::new();
         launcher.expect_launch_workflow().returning(|_| {

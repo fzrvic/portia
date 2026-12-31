@@ -41,6 +41,8 @@ class OrchestratorConfig:
     max_concurrent_workflow_tasks: int = 10
     graceful_shutdown_timeout_seconds: float = 15.0
     connect_retry_interval_seconds: float = 2.0
+    dispatch_database_url: str = field(default="", repr=False)
+    dispatch_poll_seconds: float = 0.25
     rust_execution_url: str = "http://127.0.0.1:4001"
     rust_execution_token: str = field(default="", repr=False)
 
@@ -82,6 +84,8 @@ class OrchestratorConfig:
             raise ValueError("max_concurrent_workflow_tasks must be at least 1")
         if self.graceful_shutdown_timeout_seconds <= 0:
             raise ValueError("graceful_shutdown_timeout_seconds must be positive")
+        if not self.dispatch_poll_seconds > 0:
+            raise ValueError("dispatch_poll_seconds must be positive")
         if self.connect_retry_interval_seconds <= 0:
             raise ValueError("connect_retry_interval_seconds must be positive")
 
@@ -89,6 +93,8 @@ class OrchestratorConfig:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "OrchestratorConfig":
         source = os.environ if env is None else env
         return cls(
+            dispatch_database_url=source.get("DATABASE_URL", ""),
+            dispatch_poll_seconds=int(source.get("WORKFLOW_DISPATCH_POLL_INTERVAL_MS", "250")) / 1000,
             rust_execution_url=source.get("RUST_EXECUTION_URL", "http://127.0.0.1:4001"),
             rust_execution_token=source.get("RUST_EXECUTION_TOKEN", ""),
             temporal_address=source.get("TEMPORAL_ADDRESS", "localhost:7233"),

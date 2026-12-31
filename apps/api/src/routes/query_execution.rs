@@ -114,12 +114,9 @@ pub async fn cancel(
     State(state): State<Arc<AppState>>,
     Path((workspace_id, job_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<QueryExecution>> {
-    let workflow_id = format!("query-execution-{job_id}");
-    let _ = state.temporal.cancel_workflow(&workflow_id).await;
-
     state
         .query_jobs
-        .cancel(workspace_id, job_id)
+        .cancel_and_signal(workspace_id, job_id, &state.temporal)
         .await
         .map_err(internal_error)?
         .map(Json)

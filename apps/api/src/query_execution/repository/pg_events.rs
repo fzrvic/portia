@@ -6,6 +6,23 @@ use crate::query_execution::QueryExecution as QueryExecutionRecord;
 
 use super::super::manager::QueryJobManager;
 impl QueryJobManager {
+    pub(crate) async fn cancel_and_signal(
+        &self,
+        workspace_id: Uuid,
+        job_id: Uuid,
+        canceller: &dyn crate::temporal::workflow_execution::WorkflowCanceller,
+    ) -> Result<Option<QueryExecutionRecord>, sqlx::Error> {
+        let job = self.cancel(workspace_id, job_id).await?;
+        if job.as_ref().is_some_and(|job| job.cancel_requested) {
+            let kind = crate::temporal::task_identity::DurableTaskKind::QueryExecution;
+            let workflow_id = kind.format_workflow_id(job_id);
+            if let Err(error) = canceller.cancel_workflow(&workflow_id).await {
+                tracing::debug!(%job_id, %error, "Query cancellation recorded before Temporal signal");
+            }
+        }
+        Ok(job)
+    }
+
     pub async fn cancel(
         &self,
         workspace_id: Uuid,
