@@ -106,6 +106,12 @@ Kaggle search and download run only in the API container. Set `KAGGLE_API_TOKEN`
 
 Compose starts the Temporal server, UI, API, and worker. The API and worker connect through `TEMPORAL_ADDRESS` (default `temporal:7233`) and use the `default` namespace unless `TEMPORAL_NAMESPACE` is set. Lake imports and database reconciliations return `202 Accepted` job resources; poll their `status` until `COMPLETED`, `FAILED`, or `CANCELLED`. Workflow IDs are deterministic (`kaggle-import-<job-id>`, `lake-import-<job-id>`, `dataset-reconciliation-<job-id>`, and `query-execution-<execution-id>`), so a request cannot silently create a second execution for the same persisted job.
 
+### Private Rust query execution
+
+Set the same `RUST_EXECUTION_TOKEN` in the Rust worker and Python orchestrator to enable private query execution. Compose passes it to both services and keeps the listener on its internal network. For host development, the worker defaults to `RUST_EXECUTION_ADDRESS=127.0.0.1:4001` and Python defaults to `RUST_EXECUTION_URL=http://127.0.0.1:4001`.
+
+The Python activity `portia.query.execute_private` uses the accepted query ID as its operation handle. It submits the accepted versioned command, polls for Rust progress, and cancels by the same handle. Recent Python-routed outcomes stay recoverable for at least one day, including during query history pruning. Enabling the listener does not change workflow routing.
+
 ## API documentation
 
 The README documents system behavior and how to run it, not a hand-maintained endpoint reference. The versioned [OpenAPI specification](docs/openapi.yaml) covers the Raw, Lake, Dataset, environment, and query APIs and can be opened by Swagger UI or another OpenAPI viewer.

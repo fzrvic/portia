@@ -305,6 +305,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 portia_api::workload::WorkloadClass::Query,
             ),
         );
+    if let Some(token) = env::var("RUST_EXECUTION_TOKEN")
+        .ok()
+        .filter(|value| !value.is_empty())
+    {
+        if !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(std::io::Error::other("Invalid RUST_EXECUTION_TOKEN").into());
+        }
+        let address: SocketAddr = env::var("RUST_EXECUTION_ADDRESS")
+            .unwrap_or_else(|_| "127.0.0.1:4001".into())
+            .parse()?;
+        let listener = tokio::net::TcpListener::bind(address).await?;
+        let service = portia_api::query_execution::operation::QueryOperationService::new(
+            pool.clone(),
+            query_execution_runner_service.clone(),
+        );
+        let router = portia_api::routes::query_operation::router(service, token);
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, router).await {
+                error!(%error, "private query execution server stopped");
+            }
+        });
+        info!(%address, "private query execution listening");
+    }
     let kaggle_raw_import_service =
         portia_api::raw_assets::kaggle::runner::KaggleRawImportService::new(
             raw_job_repo,

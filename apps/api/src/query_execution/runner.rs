@@ -178,15 +178,7 @@ impl QueryExecutionRunnerService {
 
         self.executions.start_execution(execution_id).await?;
 
-        let result = self
-            .engine
-            .execute_query(
-                &command.environment_provider,
-                &command.environment_db_path,
-                &command.sql_text,
-                Some(context.cancellation()),
-            )
-            .await;
+        let result = self.execute_command(&command, context).await;
 
         if context.is_cancelled() {
             self.executions.cancel_execution(execution_id).await?;
@@ -225,6 +217,45 @@ impl QueryExecutionRunnerService {
         })
     }
 
+    /// Executes the already-authorized command under the same workload limit as
+    /// Temporal. The private operation owns the fenced lifecycle writes.
+    pub(super) async fn execute_operation(
+        &self,
+        command: &QueryExecutionCommand,
+        context: &dyn TaskContext,
+    ) -> Result<QueryOutput, super::model::QueryEngineError> {
+        use super::model::QueryEngineError;
+
+        let _permit = tokio::select! {
+            biased;
+            () = context.cancellation().cancelled() => {
+                return Err(QueryEngineError::new("Query cancelled", 0.0));
+            }
+            permit = self.workload.acquire() => permit.map_err(|error| QueryEngineError::new(error, 0.0))?,
+        };
+        context.heartbeat();
+        self.execute_command(command, context).await
+    }
+
+    async fn execute_command(
+        &self,
+        command: &QueryExecutionCommand,
+        context: &dyn TaskContext,
+    ) -> Result<QueryOutput, super::model::QueryEngineError> {
+        self.engine
+            .execute_query(
+                &command.environment_provider,
+                &command.environment_db_path,
+                &command.sql_text,
+                Some(context.cancellation()),
+            )
+            .await
+    }
+
+    pub(super) async fn prune_historical(&self, workspace: Uuid) {
+        let _ = self.executions.prune_historical(workspace).await;
+    }
+
     fn output(execution_id: Uuid, result: QueryOutput) -> QueryExecutionRunResult {
         QueryExecutionRunResult {
             execution_id,
@@ -248,14 +279,10 @@ mod tests {
 
     #[cfg(test)]
     use crate::query_execution::executor::MockQueryEngineExecutor;
-    use crate::query_execution::model::{
-        QueryEngineError, QueryExecutionTask, QueryOutput,
-    };
+    use crate::query_execution::model::{QueryEngineError, QueryExecutionTask, QueryOutput};
     use crate::query_execution::repository::MockQueryExecutionRepository;
     use crate::temporal::{TaskContext, UncancellableTask};
-    use crate::workload::{
-        LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit,
-    };
+    use crate::workload::{LimitedWorkloadService, WorkloadClass, WorkloadLimiter, WorkloadPermit};
 
     struct Permit;
     impl WorkloadPermit for Permit {}

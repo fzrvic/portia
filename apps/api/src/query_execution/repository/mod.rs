@@ -1,5 +1,6 @@
 mod execution;
 mod pg_execution;
+pub(crate) mod pg_operation;
 
 #[cfg(test)]
 pub use execution::MockQueryExecutionRepository;
