@@ -319,7 +319,20 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
 
     async fn prune_historical(&self, workspace_id: Uuid) -> Result<(), String> {
         sqlx::query(
-            "DELETE FROM query_executions WHERE id IN (SELECT id FROM query_executions WHERE workspace_id = $1 AND status IN ('COMPLETED', 'FAILED', 'CANCELLED') ORDER BY executed_at DESC OFFSET 100)",
+            "DELETE FROM query_executions q
+             WHERE id IN (
+                 SELECT id FROM query_executions
+                 WHERE workspace_id = $1 AND status IN ('COMPLETED', 'FAILED', 'CANCELLED')
+                 ORDER BY executed_at DESC OFFSET 100
+             )
+             AND NOT (
+                 COALESCE(q.completed_at > NOW() - INTERVAL '1 day', false)
+                 AND EXISTS (
+                     SELECT 1 FROM workflow_dispatch_outbox d
+                     WHERE d.task_kind = 'query_execution' AND d.task_id = q.id
+                       AND d.workspace_id = q.workspace_id AND d.orchestrator = 'python'
+                 )
+             )",
         )
         .bind(workspace_id)
         .execute(&self.pool)
@@ -330,7 +343,7 @@ impl QueryExecutionRepository for PostgresQueryExecutionRepository {
     }
 }
 
-async fn notify_query(pool: &PgPool, execution_id: Uuid) {
+pub(super) async fn notify_query(pool: &PgPool, execution_id: Uuid) {
     let _ = sqlx::query("SELECT pg_notify('query_execution_events', $1)")
         .bind(execution_id.to_string())
         .execute(pool)

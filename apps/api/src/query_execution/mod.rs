@@ -1,5 +1,6 @@
 pub mod executor;
 pub mod model;
+pub mod operation;
 pub mod repository;
 pub mod runner;
 pub mod service;

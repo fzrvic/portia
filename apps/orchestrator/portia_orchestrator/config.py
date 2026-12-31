@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import socket
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .contracts.queues import (
     FORBIDDEN_ORCHESTRATOR_QUEUES,
@@ -41,6 +41,8 @@ class OrchestratorConfig:
     max_concurrent_workflow_tasks: int = 10
     graceful_shutdown_timeout_seconds: float = 15.0
     connect_retry_interval_seconds: float = 2.0
+    rust_execution_url: str = "http://127.0.0.1:4001"
+    rust_execution_token: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         normalized_address = normalize_temporal_address(self.temporal_address)
@@ -87,6 +89,8 @@ class OrchestratorConfig:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "OrchestratorConfig":
         source = os.environ if env is None else env
         return cls(
+            rust_execution_url=source.get("RUST_EXECUTION_URL", "http://127.0.0.1:4001"),
+            rust_execution_token=source.get("RUST_EXECUTION_TOKEN", ""),
             temporal_address=source.get("TEMPORAL_ADDRESS", "localhost:7233"),
             temporal_namespace=source.get("TEMPORAL_NAMESPACE", TEMPORAL_NAMESPACE),
             task_queue=source.get("TEMPORAL_TASK_QUEUE", PYTHON_TASK_QUEUE),

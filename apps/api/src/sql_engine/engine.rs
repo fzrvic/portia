@@ -145,9 +145,17 @@ impl crate::query_execution::QueryEngineExecutor for DuckDbSqlEngine {
         let cancel_task = cancellation.map(|signal| {
             tokio::spawn(async move {
                 signal.cancelled().await;
-                if let Ok(guard) = cancel_interrupt.lock() {
-                    if let Some(handle) = guard.as_ref() {
-                        handle.interrupt();
+                // Cancellation can arrive while the blocking thread is still
+                // opening the database or between DuckDB prepare and execution.
+                // Keep interrupting until the engine returns and aborts this task.
+                let mut checks = tokio::time::interval(std::time::Duration::from_millis(50));
+                checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    checks.tick().await;
+                    if let Ok(guard) = cancel_interrupt.lock() {
+                        if let Some(handle) = guard.as_ref() {
+                            handle.interrupt();
+                        }
                     }
                 }
             })

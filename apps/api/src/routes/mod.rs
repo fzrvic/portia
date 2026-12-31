@@ -4,6 +4,7 @@ mod environments;
 mod error;
 mod lake;
 mod query_execution;
+pub mod query_operation;
 mod raw_assets;
 mod workspaces;
 

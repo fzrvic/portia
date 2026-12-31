@@ -13,6 +13,7 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 
 from .activities import SmokeActivities, SmokeMetrics
+from .activities.query_execution import QueryExecutionActivities, RustQueryClient
 from .config import OrchestratorConfig
 from .logging import configure_logging
 from .readiness import ProbeServer, ReadinessState
@@ -135,10 +136,16 @@ class OrchestratorWorkerApp:
                 task_queue=self.config.task_queue,
                 metrics=self.smoke_metrics,
             )
+            activities = [smoke_activities.echo]
+            if self.config.rust_execution_token:
+                query_activities = QueryExecutionActivities(
+                    RustQueryClient(self.config.rust_execution_url, self.config.rust_execution_token)
+                )
+                activities.append(query_activities.execute)
             worker = self._worker_factory(
                 client,
                 self.config,
-                [smoke_activities.echo],
+                activities,
             )
             async with worker:
                 self.readiness.mark_ready()
